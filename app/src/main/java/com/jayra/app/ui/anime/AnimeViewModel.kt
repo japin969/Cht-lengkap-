@@ -549,8 +549,8 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                         when {
                             srv.url.contains("pixeldrain.com", ignoreCase = true) -> 10
                             srv.name.contains("Pixel", ignoreCase = true) -> 9
-                            srv.quality.contains("1080") -> 8
-                            srv.quality.contains("720") -> 7
+                            srv.quality?.contains("1080") == true -> 8
+                            srv.quality?.contains("720") == true -> 7
                             else -> 5
                         }
                     }

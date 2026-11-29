@@ -6,7 +6,6 @@ import android.os.Build
 import android.util.Log
 import coil.Coil
 import coil.ImageLoader
-import coil.Coil
 import coil.ImageLoaderFactory
 import com.google.firebase.FirebaseApp
 import com.google.firebase.crashlytics.FirebaseCrashlytics
