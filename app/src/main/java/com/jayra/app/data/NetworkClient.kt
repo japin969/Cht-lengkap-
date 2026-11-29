@@ -1,5 +1,10 @@
 package com.jayra.app.data
 
+import android.content.Context
+import android.graphics.Bitmap
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.Dns
@@ -40,7 +45,7 @@ object NetworkClient {
             h.contains("vidhide") ||
             h.contains("abyssplayer") ||
             h.contains("filelions") ||
-            h.contains("streamwish")
+            h.contains("streamwish") || h.contains("mecdn") || h.contains("ok.ru") || h.contains("okcdn.ru") || h.contains("dailymotion")
     }
 
     private fun fallbackCloudflareAddresses(hostname: String): List<InetAddress> {
@@ -155,6 +160,34 @@ object NetworkClient {
                 chain.proceed(reqBuilder.build())
             }
             .build()
+    }
+
+
+    @Volatile
+    private var sharedImageLoader: ImageLoader? = null
+
+    fun imageLoader(context: Context): ImageLoader {
+        sharedImageLoader?.let { return it }
+        return synchronized(this) {
+            sharedImageLoader ?: ImageLoader.Builder(context.applicationContext)
+                .okHttpClient(okHttpClient)
+                .bitmapConfig(Bitmap.Config.RGB_565)
+                .allowRgb565(true)
+                .crossfade(180)
+                .memoryCache {
+                    MemoryCache.Builder(context.applicationContext)
+                        .maxSizePercent(0.20)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(context.applicationContext.cacheDir.resolve("anime_image_cache"))
+                        .maxSizeBytes(48L * 1024L * 1024L)
+                        .build()
+                }
+                .build()
+                .also { sharedImageLoader = it }
+        }
     }
 
     val moshi: Moshi by lazy {

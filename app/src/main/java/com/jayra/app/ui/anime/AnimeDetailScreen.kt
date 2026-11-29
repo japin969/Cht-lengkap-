@@ -48,6 +48,8 @@ import com.jayra.app.data.AnimeEpisodeItem
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.jayra.app.data.NetworkClient
 import androidx.media3.exoplayer.ExoPlayer
@@ -129,7 +131,8 @@ fun AnimeDetailScreen(
                                 .height(420.dp)
                         ) {
                             AsyncImage(
-                                model = ImageRequest.Builder(context)
+            imageLoader = NetworkClient.imageLoader(context),
+            model = ImageRequest.Builder(context)
                                     .data(detail.bestBackdrop)
                                     .crossfade(true)
                                     .build(),
@@ -510,7 +513,8 @@ private fun NetflixEpisodeRowItem(
                 .background(NetflixColors.SurfaceElevated)
         ) {
             AsyncImage(
-                model = ImageRequest.Builder(context).data(backdropUrl).crossfade(true).build(),
+            imageLoader = NetworkClient.imageLoader(context),
+            model = ImageRequest.Builder(context).data(backdropUrl).crossfade(true).build(),
                 contentDescription = episode.displayTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -1006,17 +1010,30 @@ fun JayraCustomExoPlayer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var isBuffering by remember(videoUrl) { mutableStateOf(true) }
+    var playerErrorMsg by remember(videoUrl) { mutableStateOf<String?>(null) }
+
     val exoPlayer = remember(videoUrl) {
         val httpFactory = OkHttpDataSource.Factory(NetworkClient.okHttpClient)
             .setUserAgent(NetworkClient.BROWSER_UA)
-            .setDefaultRequestProperties(
-                mapOf("Referer" to "https://v10.animekompi.sbs/")
-            )
 
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .build()
             .apply {
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
+                        if (playbackState == Player.STATE_READY) {
+                            playerErrorMsg = null
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        isBuffering = false
+                        playerErrorMsg = "Stream gagal dimuat (${error.errorCodeName}). Pilih server lain."
+                    }
+                })
                 setMediaItem(MediaItem.fromUri(videoUrl))
                 prepare()
                 playWhenReady = true
@@ -1029,20 +1046,61 @@ fun JayraCustomExoPlayer(
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                player = exoPlayer
-                useController = true
-                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                contentDescription = title
+    Box(modifier = modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = true
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    contentDescription = title
+                }
+            },
+            update = { view ->
+                if (view.player !== exoPlayer) {
+                    view.player = exoPlayer
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (isBuffering && playerErrorMsg == null) {
+            CircularProgressIndicator(
+                color = Color(0xFFE50914),
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+
+        playerErrorMsg?.let { msg ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .background(Color(0xDD141416), RoundedCornerShape(14.dp))
+                    .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = msg,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        playerErrorMsg = null
+                        isBuffering = true
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914)),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Muat Ulang Stream", color = Color.White, fontSize = 12.sp)
+                }
             }
-        },
-        update = { view ->
-            if (view.player !== exoPlayer) {
-                view.player = exoPlayer
-            }
-        },
-        modifier = modifier
-    )
+        }
+    }
 }

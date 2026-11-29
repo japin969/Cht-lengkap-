@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.jayra.app.data.NetworkClient
 import com.jayra.app.data.AnimeCardItem
 import com.jayra.app.data.AnimeEpisodeItem
 import com.jayra.app.data.AnimeTaxonomyItem
@@ -624,6 +625,7 @@ private fun NetflixBillboardHero(
             .border(0.6.dp, NetflixColors.HairlineBorder, RoundedCornerShape(24.dp))
     ) {
         AsyncImage(
+            imageLoader = NetworkClient.imageLoader(context),
             model = ImageRequest.Builder(context)
                 .data(anime.bestBanner)
                 .crossfade(true)
@@ -807,7 +809,8 @@ private fun NetflixContinueWatchingRow(
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().height(94.dp)) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context).data(cw.posterUrl).crossfade(true).build(),
+            imageLoader = NetworkClient.imageLoader(context),
+            model = ImageRequest.Builder(context).data(cw.posterUrl).crossfade(true).build(),
                             contentDescription = cw.animeTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -999,7 +1002,8 @@ private fun NetflixNewAndHotTab(
                             .iosSpringClickable(pressedScale = 0.97f) { viewModel.openDetail(item.resolvedSlug) }
                     ) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context).data(item.bestBanner).crossfade(true).build(),
+            imageLoader = NetworkClient.imageLoader(context),
+            model = ImageRequest.Builder(context).data(item.bestBanner).crossfade(true).build(),
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxWidth().height(195.dp)
@@ -1733,7 +1737,8 @@ private fun NetflixTooltipModal(
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     AsyncImage(
-                        model = ImageRequest.Builder(context)
+            imageLoader = NetworkClient.imageLoader(context),
+            model = ImageRequest.Builder(context)
                             .data(tooltip.poster ?: tooltip.image)
                             .crossfade(true)
                             .build(),

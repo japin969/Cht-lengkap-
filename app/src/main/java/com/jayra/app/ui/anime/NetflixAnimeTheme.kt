@@ -38,13 +38,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.jayra.app.data.NetworkClient
 import com.jayra.app.data.AnimeCardItem
 import com.jayra.app.ui.theme.SFProFontFamily
 import com.jayra.app.ui.theme.Typography
@@ -91,17 +100,19 @@ fun NetflixAnimeTheme(content: @Composable () -> Unit) {
 fun Modifier.iosSpringClickable(
     pressedScale: Float = 0.95f,
     enabled: Boolean = true,
+    hapticFeedback: Boolean = true,
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = 0.76f,
+            dampingRatio = 0.80f,
             stiffness = Spring.StiffnessMediumLow
         ),
-        label = "ios_spring_scale"
+        label = "auralyse_spring_scale"
     )
     this
         .graphicsLayer {
@@ -112,8 +123,45 @@ fun Modifier.iosSpringClickable(
             interactionSource = interactionSource,
             indication = null,
             enabled = enabled,
-            onClick = onClick
+            onClick = {
+                if (hapticFeedback) {
+                    runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                }
+                onClick()
+            }
         )
+}
+
+@Composable
+fun AuralyseShimmerBox(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(14.dp)
+) {
+    val transition = rememberInfiniteTransition(label = "auralyse_shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1150),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_offset"
+    )
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF151519),
+            Color(0xFF24242B),
+            Color(0xFF151519)
+        ),
+        start = Offset(translateAnim - 300f, 0f),
+        end = Offset(translateAnim, 300f)
+    )
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(shimmerBrush)
+            .border(0.5.dp, NetflixColors.HairlineBorder, shape)
+    )
 }
 
 enum class NetflixTab(
@@ -191,9 +239,11 @@ fun NetflixPosterTile(
                 .border(0.5.dp, NetflixColors.HairlineBorder, cardShape)
         ) {
             AsyncImage(
-                model = ImageRequest.Builder(context)
+            imageLoader = NetworkClient.imageLoader(context),
+            model = ImageRequest.Builder(context)
                     .data(anime.bestImage)
-                    .crossfade(true)
+                    .size(320, 460)
+                    .crossfade(180)
                     .build(),
                 contentDescription = anime.title,
                 contentScale = ContentScale.Crop,

@@ -39,10 +39,16 @@ object BloggerStreamExtractor {
         if (!resolvedDirect.isNullOrBlank() && isDirectVideoUrl(resolvedDirect)) {
             val cleanName = mirror.resolvedName
                 .replace("(Tanpa Iklan)", "", ignoreCase = true)
+                .replace("[ADS]", "", ignoreCase = true)
+                .replace("[ADS", "", ignoreCase = true)
                 .trim()
                 .ifBlank { "Native HD" }
             val quality = mirror.quality?.takeIf { it.isNotBlank() }
-                ?: if (resolvedDirect.contains("pixeldrain.com", ignoreCase = true)) "720p HD" else "Auto"
+                ?: when {
+                    resolvedDirect.contains("pixeldrain.com", ignoreCase = true) -> "720p HD"
+                    resolvedDirect.contains(".m3u8", ignoreCase = true) -> "HLS Auto"
+                    else -> "HD"
+                }
             return listOf(
                 AnimeStreamServer(
                     name = cleanName,
@@ -93,28 +99,99 @@ object BloggerStreamExtractor {
                     if (direct.isNotBlank()) return direct
                 }
 
-                // Pixeldrain og:video direct MP4 extraction
                 val ogVideoRegex = Regex(
-                    """<meta[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']""",
+                    "<meta[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']",
                     RegexOption.IGNORE_CASE
                 )
                 ogVideoRegex.find(body)?.groupValues?.getOrNull(1)?.let { ogUrl ->
                     if (ogUrl.isNotBlank()) return ogUrl.replace("&amp;", "&")
                 }
 
-                val pixelApiRegex = Regex("""https?://pixeldrain\.com/api/file/[A-Za-z0-9_-]+""", RegexOption.IGNORE_CASE)
+                val pixelApiRegex = Regex("https?://pixeldrain\.com/api/file/[A-Za-z0-9_-]+", RegexOption.IGNORE_CASE)
                 pixelApiRegex.find(body)?.value?.let { return it }
 
-                // Generic MP4 / HLS stream URL (skipping static assets)
-                val mediaRegex = Regex("""https?://[^\s"'<>\\]+?\.(?:mp4|m3u8)(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
-                mediaRegex.findAll(body)
-                    .map { it.value.replace("\\/", "/") }
-                    .firstOrNull { candidate ->
-                        val l = candidate.lowercase()
-                        !l.contains("thumbnail") && !l.contains("preview") && !l.contains("ads")
-                    }
+                if (finalUrl.contains("ok.ru", ignoreCase = true)) {
+                    extractOkRuStream(body)?.let { return it }
+                }
+
+                if (body.contains("eval(function(p,a,c,k,e,")) {
+                    val unpacked = unpackDeanEdwards(body)
+                    extractMediaUrlFromText(unpacked)?.let { return it }
+                }
+
+                extractMediaUrlFromText(body)
             }
         }.getOrNull()
+    }
+
+    private fun extractOkRuStream(html: String): String? {
+        val decoded = html
+            .replace("&quot;", """)
+            .replace("&amp;", "&")
+            .replace("\u0026", "&")
+            .replace("\/", "/")
+        val hlsRegex = Regex("https?://[^"'\s<>]+?(?:ondemandHls|m3u8)[^"'\s<>]*", RegexOption.IGNORE_CASE)
+        hlsRegex.find(decoded)?.value?.let { return it }
+        val mp4Regex = Regex("https?://[^"'\s<>]+?\.mp4(?:\?[^"'\s<>]*)?", RegexOption.IGNORE_CASE)
+        return mp4Regex.findAll(decoded)
+            .map { it.value }
+            .firstOrNull { !it.contains("adman", ignoreCase = true) }
+    }
+
+    private fun unpackDeanEdwards(html: String): String {
+        val packerRegex = Regex(
+            "eval\(function\(p,a,c,k,e,[dr]\)\{.*?\}\('(.*?)',\s*(\d+),\s*(\d+),\s*'(.*?)'\.split\('\|'\)",
+            setOf(RegexOption.DOT_MATCHES_ALL)
+        )
+        val match = packerRegex.find(html) ?: return ""
+        val payload = match.groupValues[1]
+        val radix = match.groupValues[2].toIntOrNull() ?: return ""
+        val count = match.groupValues[3].toIntOrNull() ?: return ""
+        val symtab = match.groupValues[4].split("|")
+
+        fun encodeBase(num: Int, base: Int): String {
+            val chars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            if (num == 0) return "0"
+            var n = num
+            val sb = StringBuilder()
+            while (n > 0) {
+                sb.append(chars[n % base])
+                n /= base
+            }
+            return sb.reverse().toString()
+        }
+
+        val dict = HashMap<String, String>(count)
+        for (i in 0 until count) {
+            val key = encodeBase(i, radix)
+            val word = symtab.getOrNull(i).orEmpty()
+            dict[key] = word.ifEmpty { key }
+        }
+
+        return Regex("\b\w+\b").replace(payload) { m ->
+            dict[m.value] ?: m.value
+        }
+    }
+
+    private fun extractMediaUrlFromText(text: String): String? {
+        val normalized = text
+            .replace("\u002F", "/")
+            .replace("\u003d", "=")
+            .replace("\u0026", "&")
+            .replace("\/", "/")
+            .replace("&amp;", "&")
+
+        val mediaRegex = Regex("https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?", RegexOption.IGNORE_CASE)
+        val candidates = mediaRegex.findAll(normalized)
+            .map { it.value }
+            .filter { candidate ->
+                val l = candidate.lowercase()
+                !l.contains("thumbnail") && !l.contains("preview") && !l.contains("ads") && !l.contains("candy.min")
+            }
+            .toList()
+
+        return candidates.firstOrNull { it.contains(".m3u8", ignoreCase = true) }
+            ?: candidates.firstOrNull()
     }
 
     fun extract(bloggerUrl: String): List<AnimeStreamServer> {
@@ -130,7 +207,6 @@ object BloggerStreamExtractor {
                 response.body?.string().orEmpty()
             }
 
-            // 1. Legacy VIDEO_CONFIG format
             val configJson = extractVideoConfigJson(html)
             if (configJson != null) {
                 val root = JSONObject(configJson)
@@ -173,8 +249,7 @@ object BloggerStreamExtractor {
                 }
             }
 
-            // 2. Modern WIZ_global_data / googlevideo playback URLs
-            val gvRegex = Regex("""https?:(?://|\\u002F\\u002F|\\/)[^"'\\\s<>]*googlevideo\.com(?:/|\\u002F|\\/)videoplayback[^"'\\\s<>]*""")
+            val gvRegex = Regex("https?:(?://|\\u002F\\u002F|\\/)[^"'\\\s<>]*googlevideo\.com(?:/|\\u002F|\\/)videoplayback[^"'\\\s<>]*")
             val gvUrls = gvRegex.findAll(html)
                 .map { unescapeGoogleUrl(it.value) }
                 .filter { it.contains("expire=") }
@@ -200,10 +275,10 @@ object BloggerStreamExtractor {
 
     private fun unescapeGoogleUrl(raw: String): String {
         return raw
-            .replace("\\u003d", "=")
-            .replace("\\u0026", "&")
-            .replace("\\u002F", "/")
-            .replace("\\/", "/")
+            .replace("\u003d", "=")
+            .replace("\u0026", "&")
+            .replace("\u002F", "/")
+            .replace("\/", "/")
             .replace("&amp;", "&")
             .replace("&quot;", "")
             .trim()
@@ -225,7 +300,7 @@ object BloggerStreamExtractor {
                 escaped = false
                 continue
             }
-            if (ch == '\\' && inString) {
+            if (ch == '\' && inString) {
                 escaped = true
                 continue
             }
