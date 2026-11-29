@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -43,7 +42,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,18 +98,23 @@ fun KomikHomeScreen(
     val borderColor = if (isDark) LiquidGlassSpecV2.DarkBorderTop else Color(0x14000000)
 
     val keyboardController = LocalSoftwareKeyboardController.current
-    val categories = remember {
+    val filters = remember {
         listOf(
-            "home" to "Beranda",
-            "komik-terbaru" to "Terbaru",
-            "pustaka" to "Pustaka",
-            "berwarna" to "Berwarna",
-            "genre" to "Genre",
-            "daftar-manga" to "Daftar"
+            "all" to "Semua",
+            "manga" to "Manga",
+            "manhwa" to "Manhwa",
+            "manhua" to "Manhua"
         )
     }
-    val genres = remember {
-        listOf("action", "adventure", "comedy", "drama", "fantasy", "isekai", "martial-arts", "romance")
+    var selectedFilter by remember { mutableStateOf("all") }
+    var isRequestingNext by remember(state.items.size, state.error) { mutableStateOf(false) }
+
+    val filteredItems = remember(state.items, selectedFilter) {
+        if (selectedFilter == "all") {
+            state.items
+        } else {
+            state.items.filter { it.type?.equals(selectedFilter, ignoreCase = true) == true }
+        }
     }
 
     Column(
@@ -203,19 +209,19 @@ fun KomikHomeScreen(
             return
         }
 
-        // Filter Chips
+        // Filter Chips Tipe Komik
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(categories, key = { it.first }) { (key, label) ->
-                val active = state.activeCategory == key
+            items(filters, key = { it.first }) { (key, label) ->
+                val active = selectedFilter == key
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (active) accentBlue else cardBg)
                         .border(0.75.dp, if (active) accentBlue else borderColor, RoundedCornerShape(20.dp))
-                        .clickable { viewModel.loadCategory(key, page = 1) }
+                        .clickable { selectedFilter = key }
                         .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Text(
@@ -228,39 +234,13 @@ fun KomikHomeScreen(
             }
         }
 
-        if (state.activeCategory == "genre") {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(genres, key = { it }) { g ->
-                    val active = state.activeGenre == g
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) accentBlue.copy(alpha = 0.16f) else cardBg)
-                            .border(0.75.dp, if (active) accentBlue else borderColor, RoundedCornerShape(14.dp))
-                            .clickable { viewModel.selectGenre(g) }
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = g.replaceFirstChar { it.uppercase() },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (active) accentBlue else labelColor
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         when {
             state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = accentBlue)
             }
-            state.error != null -> Box(
+            state.error != null && state.items.isEmpty() -> Box(
                 modifier = Modifier.fillMaxSize().padding(24.dp).padding(bottom = 84.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -270,7 +250,7 @@ fun KomikHomeScreen(
                     Text(state.error ?: "Gagal memuat komik", color = labelColor, fontSize = 15.sp, textAlign = TextAlign.Center)
                     Spacer(modifier = Modifier.height(14.dp))
                     Button(
-                        onClick = { viewModel.loadCategory(state.activeCategory, page = 1) },
+                        onClick = { viewModel.loadHome(page = 1) },
                         colors = ButtonDefaults.buttonColors(containerColor = accentBlue),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -278,72 +258,81 @@ fun KomikHomeScreen(
                     }
                 }
             }
-            state.activeCategory == "home" -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    val hero = state.popular.firstOrNull() ?: state.latest.firstOrNull()
-                    if (hero != null) {
-                        item(key = "komik_hero") {
-                            KomikHeroCard(hero, accentBlue) { onKomikClick(hero.resolvedSlug) }
-                        }
-                    }
-                    if (state.popular.isNotEmpty()) {
-                        item(key = "komik_popular") {
-                            KomikSectionHeader("Komik Populer", labelColor, accentBlue) {
-                                viewModel.loadCategory("pustaka", page = 1)
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(state.popular, key = { "pop_${it.resolvedSlug.ifBlank { it.cleanTitle }}" }) { komik ->
-                                    KomikPosterCard(komik, isDark, labelColor, subLabelColor, accentBlue, onKomikClick)
-                                }
-                            }
-                        }
-                    }
-                    if (state.latest.isNotEmpty()) {
-                        item(key = "komik_latest") {
-                            KomikSectionHeader("Update Terbaru", labelColor, accentBlue) {
-                                viewModel.loadCategory("komik-terbaru", page = 1)
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(state.latest, key = { "lat_${it.resolvedSlug.ifBlank { it.cleanTitle }}" }) { komik ->
-                                    KomikPosterCard(komik, isDark, labelColor, subLabelColor, accentBlue, onKomikClick)
-                                }
-                            }
-                        }
-                    }
-                }
+            filteredItems.isEmpty() -> Box(
+                modifier = Modifier.fillMaxSize().padding(24.dp).padding(bottom = 84.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Belum ada komik untuk kategori ini",
+                    color = subLabelColor,
+                    fontSize = 15.sp
+                )
             }
             else -> {
+                val showHighlight = selectedFilter == "all" && filteredItems.size > 4
+                val hero = if (showHighlight) filteredItems.first() else null
+                val highlightList = if (showHighlight) filteredItems.drop(1).take(8) else emptyList()
+                val gridList = if (showHighlight) filteredItems.drop(9) else filteredItems
+
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(state.items, key = { "grid_${it.resolvedSlug.ifBlank { it.cleanTitle }}" }) { komik ->
+                    if (hero != null) {
+                        item(key = "komik_hero", span = { GridItemSpan(3) }) {
+                            KomikHeroCard(hero, accentBlue) { onKomikClick(hero.resolvedSlug) }
+                        }
+                    }
+
+                    if (highlightList.isNotEmpty()) {
+                        item(key = "komik_highlight", span = { GridItemSpan(3) }) {
+                            Column {
+                                KomikSectionHeader("Update Pilihan", labelColor, accentBlue) {
+                                    viewModel.loadHome(page = 1)
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(
+                                        highlightList,
+                                        key = { "hl_${it.resolvedSlug.ifBlank { it.cleanTitle }}" }
+                                    ) { komik ->
+                                        KomikPosterCard(komik, isDark, labelColor, subLabelColor, accentBlue, onKomikClick)
+                                    }
+                                }
+                                if (gridList.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Text(
+                                        text = "Katalog Komik",
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = labelColor
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    items(gridList, key = { "grid_${it.resolvedSlug.ifBlank { it.cleanTitle }}" }) { komik ->
                         KomikGridCard(komik, isDark, labelColor, subLabelColor, accentBlue, onKomikClick)
                     }
+
                     if (state.hasNext) {
                         item(span = { GridItemSpan(3) }) {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (state.isLoadingMore) {
+                                if (isRequestingNext) {
                                     CircularProgressIndicator(modifier = Modifier.size(28.dp), color = accentBlue)
                                 } else {
-                                    TextButton(onClick = { viewModel.loadNextPage() }) {
+                                    TextButton(onClick = {
+                                        isRequestingNext = true
+                                        viewModel.loadNextPage()
+                                    }) {
                                         Text("Muat Halaman Berikutnya", color = accentBlue, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
@@ -357,19 +346,19 @@ fun KomikHomeScreen(
 }
 
 @Composable
-private fun KomikSectionHeader(title: String, labelColor: Color, accentBlue: Color, onSeeAll: () -> Unit) {
+private fun KomikSectionHeader(title: String, labelColor: Color, accentBlue: Color, onRefresh: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = labelColor)
         Text(
-            text = "Lihat Semua",
+            text = "Muat Ulang",
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = accentBlue,
-            modifier = Modifier.clickable { onSeeAll() }
+            modifier = Modifier.clickable { onRefresh() }
         )
     }
 }
@@ -380,7 +369,6 @@ private fun KomikHeroCard(komik: KomikItem, accentBlue: Color, onClick: () -> Un
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
             .height(200.dp)
             .clip(squircle(20))
             .clickable { onClick() }
@@ -497,8 +485,8 @@ private fun KomikPosterCard(
             color = labelColor,
             lineHeight = 17.sp
         )
-        komik.updatedAt?.takeIf { it.isNotBlank() }?.let { upd ->
-            Text(upd, fontSize = 11.sp, color = subLabelColor, maxLines = 1)
+        komik.rating?.takeIf { it.isNotBlank() }?.let { rate ->
+            Text("★ $rate", fontSize = 11.sp, color = subLabelColor, maxLines = 1)
         }
     }
 }
@@ -561,8 +549,8 @@ private fun KomikGridCard(
             color = labelColor,
             lineHeight = 15.sp
         )
-        komik.updatedAt?.takeIf { it.isNotBlank() }?.let { upd ->
-            Text(upd, fontSize = 10.sp, color = subLabelColor, maxLines = 1)
+        komik.type?.takeIf { it.isNotBlank() }?.let { t ->
+            Text(t, fontSize = 10.sp, color = subLabelColor, maxLines = 1)
         }
     }
 }
