@@ -740,7 +740,7 @@ fun AnimeNativePlayerScreen(
                                     .background(NetflixColors.SurfaceElevated)
                                     .border(0.5.dp, NetflixColors.HairlineBorder, RoundedCornerShape(14.dp))
                                     .iosSpringClickable(pressedScale = 0.95f) {
-                                        viewModel.loadEpisodePlayer(prevEp.resolvedSlug, animeSlug, animeTitle)
+                                        viewModel.loadEpisodePlayer(prevEp.trimEnd('/').substringAfterLast('/'), animeSlug, animeTitle)
                                     }
                             ) {
                                 Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White)
@@ -764,7 +764,7 @@ fun AnimeNativePlayerScreen(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Color.White)
                                     .iosSpringClickable(pressedScale = 0.95f) {
-                                        viewModel.loadEpisodePlayer(nextEp.resolvedSlug, animeSlug, animeTitle)
+                                        viewModel.loadEpisodePlayer(nextEp.trimEnd('/').substringAfterLast('/'), animeSlug, animeTitle)
                                     }
                             ) {
                                 Text(
