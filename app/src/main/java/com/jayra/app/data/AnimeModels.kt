@@ -1,144 +1,309 @@
 package com.jayra.app.data
 
-import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
 import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
 
-@JsonClass(generateAdapter = true)
-data class AnimeSearchResponse(
-    @Json(name = "success") val success: Boolean? = null,
-    @Json(name = "data") val data: AnimeSearchData? = null
-)
-
-@JsonClass(generateAdapter = true)
-data class AnimeSearchData(
-    @Json(name = "query") val query: String? = null,
-    @Json(name = "total") val total: Int? = null,
-    @Json(name = "results") val results: List<AnimeSearchItem>? = null
+data class AnimeApiEnvelope<T>(
+    @Json(name = "status") val status: String? = null,
+    @Json(name = "creator") val creator: String? = null,
+    @Json(name = "source") val source: String? = null,
+    @Json(name = "data") val data: T? = null
 )
 
 @Immutable
-@JsonClass(generateAdapter = true)
-data class AnimeSearchItem(
+data class AnimeGenreTag(
+    @Json(name = "slug") val slug: String? = null,
+    @Json(name = "name") val name: String? = null
+)
+
+@Immutable
+data class AnimeCardItem(
+    @Json(name = "id") val id: Int? = null,
     @Json(name = "title") val title: String? = null,
-    @Json(name = "link") val link: String? = null,
+    @Json(name = "slug") val slug: String? = null,
+    @Json(name = "alt_title") val altTitle: String? = null,
+    @Json(name = "poster") val poster: String? = null,
     @Json(name = "image") val image: String? = null,
-    @Json(name = "latestEpisode") val latestEpisode: String? = null,
-    @Json(name = "episode") val episode: String? = null,
-    @Json(name = "time") val time: String? = null,
+    @Json(name = "cover") val cover: String? = null,
+    @Json(name = "banner") val banner: String? = null,
+    @Json(name = "rating") val rating: String? = null,
+    @Json(name = "views") val views: Int? = null,
     @Json(name = "type") val type: String? = null,
-    @Json(name = "rating") val rating: Double? = null
-) {
-    val displayBadge: String?
-        get() = latestEpisode?.takeIf { it.isNotBlank() }
-            ?: episode?.takeIf { it.isNotBlank() }
-}
-
-@JsonClass(generateAdapter = true)
-data class AnimeDetailResponse(
-    @Json(name = "success") val success: Boolean? = null,
-    @Json(name = "data") val data: AnimeDetailData? = null
-)
-
-@Immutable
-@JsonClass(generateAdapter = true)
-data class AnimeDetailData(
-    @Json(name = "title") val title: String? = null,
-    @Json(name = "image") val image: String? = null,
-    @Json(name = "sinopsis") val sinopsis: String? = null,
-    @Json(name = "synopsis") val synopsisAlt: String? = null,
-    @Json(name = "rating") val rating: Double? = null,
-    @Json(name = "totalEpisodes") val totalEpisodes: Int? = null,
-    @Json(name = "genres") val genres: List<String>? = null,
-    @Json(name = "info") val info: Map<String, String>? = null,
-    @Json(name = "episodes") val episodes: List<AnimeEpisode>? = null,
+    @Json(name = "status") val status: String? = null,
+    @Json(name = "year") val year: Int? = null,
+    @Json(name = "studio") val studio: String? = null,
+    @Json(name = "synopsis") val synopsis: String? = null,
+    @Json(name = "genres") val genres: List<AnimeGenreTag>? = null,
+    @Json(name = "episode") val episode: String? = null,
+    @Json(name = "latestEpisode") val latestEpisode: String? = null,
+    @Json(name = "latest_episode") val latestEpisodeAlt: String? = null,
     @Json(name = "url") val url: String? = null
 ) {
-    val displaySynopsis: String
-        get() = sinopsis?.takeIf { it.isNotBlank() }
-            ?: synopsisAlt?.takeIf { it.isNotBlank() }
-            ?: "Sinopsis belum tersedia."
+    val bestImage: String?
+        get() = poster?.takeIf { it.isNotBlank() }
+            ?: image?.takeIf { it.isNotBlank() }
+            ?: cover?.takeIf { it.isNotBlank() }
+            ?: banner?.takeIf { it.isNotBlank() }
 
-    val displayEpisodeCount: Int
-        get() = totalEpisodes?.takeIf { it > 0 }
-            ?: episodes?.size?.takeIf { it > 0 }
-            ?: info?.get("Episode")?.toIntOrNull()
-            ?: 0
+    val bestBanner: String?
+        get() = banner?.takeIf { it.isNotBlank() } ?: bestImage
+
+    val resolvedSlug: String
+        get() = slug?.takeIf { it.isNotBlank() }
+            ?: url?.trimEnd('/')?.substringAfterLast('/').orEmpty()
+
+    val displayBadge: String?
+        get() = latestEpisode?.takeIf { it.isNotBlank() }
+            ?: latestEpisodeAlt?.takeIf { it.isNotBlank() }
+            ?: episode?.takeIf { it.isNotBlank() }
+
+    val matchPercent: Int
+        get() {
+            val score = rating?.toDoubleOrNull() ?: return 94
+            return (score * 10.0).toInt().coerceIn(72, 99)
+        }
+}
+
+data class AnimeHomeData(
+    @Json(name = "featured") val featured: List<AnimeCardItem>? = null,
+    @Json(name = "latest") val latest: List<AnimeCardItem>? = null,
+    @Json(name = "terbaru") val terbaru: List<AnimeCardItem>? = null,
+    @Json(name = "ongoing") val ongoing: List<AnimeCardItem>? = null,
+    @Json(name = "popular") val popular: List<AnimeCardItem>? = null,
+    @Json(name = "trending") val trending: List<AnimeCardItem>? = null,
+    @Json(name = "batch") val batch: List<AnimeCardItem>? = null,
+    @Json(name = "movie") val movie: List<AnimeCardItem>? = null,
+    @Json(name = "upcoming") val upcoming: List<AnimeCardItem>? = null
+)
+
+data class AnimeCatalogData(
+    @Json(name = "animes") val animes: List<AnimeCardItem>? = null,
+    @Json(name = "results") val results: List<AnimeCardItem>? = null,
+    @Json(name = "items") val items: List<AnimeCardItem>? = null,
+    @Json(name = "list") val list: List<AnimeCardItem>? = null,
+    @Json(name = "data") val nestedList: List<AnimeCardItem>? = null,
+    @Json(name = "page") val page: Int? = null,
+    @Json(name = "totalPages") val totalPages: Int? = null,
+    @Json(name = "hasNext") val hasNext: Boolean? = null
+) {
+    fun resolveItems(): List<AnimeCardItem> =
+        animes ?: results ?: items ?: list ?: nestedList ?: emptyList()
+}
+
+data class AnimeScheduleData(
+    @Json(name = "schedule") val schedule: Map<String, List<AnimeCardItem>>? = null,
+    @Json(name = "days") val days: Map<String, List<AnimeCardItem>>? = null
+)
+
+@Immutable
+data class AnimeTaxonomyItem(
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "title") val title: String? = null,
+    @Json(name = "slug") val slug: String? = null,
+    @Json(name = "value") val value: String? = null,
+    @Json(name = "count") val count: Int? = null
+) {
+    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: title.orEmpty()
+    val resolvedSlug: String get() = slug?.takeIf { it.isNotBlank() } ?: value.orEmpty()
+}
+
+data class AnimeFilterListData(
+    @Json(name = "genres") val genres: List<AnimeTaxonomyItem>? = null,
+    @Json(name = "seasons") val seasons: List<AnimeTaxonomyItem>? = null,
+    @Json(name = "studios") val studios: List<AnimeTaxonomyItem>? = null,
+    @Json(name = "status") val status: List<AnimeTaxonomyItem>? = null,
+    @Json(name = "types") val types: List<AnimeTaxonomyItem>? = null,
+    @Json(name = "orders") val orders: List<AnimeTaxonomyItem>? = null
+)
+
+data class AnimeGenreDetailData(
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "slug") val slug: String? = null,
+    @Json(name = "description") val description: String? = null,
+    @Json(name = "count") val count: Int? = null,
+    @Json(name = "animes") val animes: List<AnimeCardItem>? = null,
+    @Json(name = "results") val results: List<AnimeCardItem>? = null
+)
+
+@Immutable
+data class AnimeEpisodeItem(
+    @Json(name = "id") val id: Int? = null,
+    @Json(name = "episode") val episode: String? = null,
+    @Json(name = "number") val number: Int? = null,
+    @Json(name = "numberLabel") val numberLabel: String? = null,
+    @Json(name = "title") val title: String? = null,
+    @Json(name = "slug") val slug: String? = null,
+    @Json(name = "date") val date: String? = null,
+    @Json(name = "release_date") val releaseDate: String? = null,
+    @Json(name = "url") val url: String? = null
+) {
+    val resolvedSlug: String
+        get() = slug?.takeIf { it.isNotBlank() }
+            ?: url?.trimEnd('/')?.substringAfterLast('/').orEmpty()
+
+    val displayNumber: String
+        get() = numberLabel?.takeIf { it.isNotBlank() }
+            ?: episode?.takeIf { it.isNotBlank() }
+            ?: number?.toString()
+            ?: "-"
 }
 
 @Immutable
-@JsonClass(generateAdapter = true)
-data class AnimeEpisode(
-    @Json(name = "episode") val episode: String? = null,
+data class AnimeDetailData(
+    @Json(name = "id") val id: Int? = null,
     @Json(name = "title") val title: String? = null,
-    @Json(name = "episodeUrl") val episodeUrl: String? = null,
-    @Json(name = "date") val date: String? = null
-)
-
-@Keep
-data class AnimeStreamResponse(
-    @Json(name = "success") val success: Boolean? = null,
-    @Json(name = "data") val data: AnimeStreamData? = null
-)
-
-@Keep
-data class AnimeStreamData(
-    @Json(name = "streamUrl") val streamUrl: String? = null,
-    @Json(name = "alternativeLinks") val alternativeLinks: List<Any>? = null,
-    @Json(name = "episodeInfo") val episodeInfo: AnimeEpisodeInfo? = null
+    @Json(name = "alter_title") val alterTitle: String? = null,
+    @Json(name = "alt_titles") val altTitles: String? = null,
+    @Json(name = "slug") val slug: String? = null,
+    @Json(name = "image") val image: String? = null,
+    @Json(name = "cover") val cover: String? = null,
+    @Json(name = "poster") val poster: String? = null,
+    @Json(name = "banner") val banner: String? = null,
+    @Json(name = "rating") val rating: String? = null,
+    @Json(name = "views") val views: Int? = null,
+    @Json(name = "type") val type: String? = null,
+    @Json(name = "status") val status: String? = null,
+    @Json(name = "year") val year: Int? = null,
+    @Json(name = "studio") val studio: String? = null,
+    @Json(name = "duration") val duration: String? = null,
+    @Json(name = "season") val season: String? = null,
+    @Json(name = "director") val director: String? = null,
+    @Json(name = "fansub") val fansub: String? = null,
+    @Json(name = "subtitle") val subtitle: String? = null,
+    @Json(name = "trailer") val trailer: String? = null,
+    @Json(name = "synopsis") val synopsis: String? = null,
+    @Json(name = "sinopsis") val sinopsis: String? = null,
+    @Json(name = "metadata") val metadata: Map<String, String?>? = null,
+    @Json(name = "genres") val genres: List<AnimeGenreTag>? = null,
+    @Json(name = "episodes") val episodes: List<AnimeEpisodeItem>? = null,
+    @Json(name = "recommendations") val recommendations: List<AnimeCardItem>? = null,
+    @Json(name = "related") val related: List<AnimeCardItem>? = null
 ) {
-    fun parsedServers(): List<AnimeStreamServer> {
-        val list = mutableListOf<AnimeStreamServer>()
-        streamUrl?.takeIf { it.isNotBlank() }?.let { url ->
-            list.add(AnimeStreamServer(name = "Server Utama", quality = "HD", url = url))
+    val bestBackdrop: String?
+        get() = banner?.takeIf { it.isNotBlank() }
+            ?: cover?.takeIf { it.isNotBlank() }
+            ?: image?.takeIf { it.isNotBlank() }
+            ?: poster?.takeIf { it.isNotBlank() }
+
+    val displaySynopsis: String
+        get() = synopsis?.takeIf { it.isNotBlank() }
+            ?: sinopsis?.takeIf { it.isNotBlank() }
+            ?: "Sinopsis belum tersedia."
+
+    val matchPercent: Int
+        get() {
+            val score = rating?.toDoubleOrNull() ?: return 95
+            return (score * 10.0).toInt().coerceIn(70, 99)
         }
-        alternativeLinks?.forEachIndexed { idx, raw ->
-            when (raw) {
-                is String -> {
-                    if (raw.isNotBlank() && raw != streamUrl) {
-                        list.add(AnimeStreamServer(name = "Mirror ${idx + 1}", url = raw))
-                    }
-                }
-                is Map<*, *> -> {
-                    val u = (raw["url"] ?: raw["link"] ?: raw["streamUrl"])?.toString()?.trim()
-                    if (!u.isNullOrBlank() && u != streamUrl) {
-                        val n = (raw["name"] ?: raw["server"] ?: raw["label"])?.toString()?.trim()
-                            ?: "Mirror ${idx + 1}"
-                        val q = raw["quality"]?.toString()?.trim()
-                        list.add(AnimeStreamServer(name = n, quality = q, url = u))
-                    }
-                }
-            }
-        }
-        return list.distinctBy { it.url }
-    }
 }
+
+@Immutable
+data class AnimeTooltipData(
+    @Json(name = "id") val id: Int? = null,
+    @Json(name = "title") val title: String? = null,
+    @Json(name = "slug") val slug: String? = null,
+    @Json(name = "image") val image: String? = null,
+    @Json(name = "poster") val poster: String? = null,
+    @Json(name = "rating") val rating: String? = null,
+    @Json(name = "type") val type: String? = null,
+    @Json(name = "status") val status: String? = null,
+    @Json(name = "year") val year: Int? = null,
+    @Json(name = "synopsis") val synopsis: String? = null,
+    @Json(name = "genres") val genres: List<AnimeGenreTag>? = null
+)
+
+@Immutable
+data class AnimeMirrorRaw(
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "server") val server: String? = null,
+    @Json(name = "serverName") val serverName: String? = null,
+    @Json(name = "url") val url: String? = null,
+    @Json(name = "embedUrl") val embedUrl: String? = null,
+    @Json(name = "type") val type: String? = null,
+    @Json(name = "embedType") val embedType: String? = null,
+    @Json(name = "quality") val quality: String? = null
+) {
+    val resolvedName: String
+        get() = name?.takeIf { it.isNotBlank() }
+            ?: serverName?.takeIf { it.isNotBlank() }
+            ?: server?.takeIf { it.isNotBlank() }
+            ?: "Server"
+
+    val resolvedUrl: String
+        get() = url?.takeIf { it.isNotBlank() } ?: embedUrl.orEmpty()
+
+    val resolvedType: String
+        get() = type?.takeIf { it.isNotBlank() } ?: embedType.orEmpty()
+}
+
+data class AnimeEpisodeStreamData(
+    @Json(name = "id") val id: Int? = null,
+    @Json(name = "title") val title: String? = null,
+    @Json(name = "episode") val episode: String? = null,
+    @Json(name = "slug") val slug: String? = null,
+    @Json(name = "detail_slug") val detailSlug: String? = null,
+    @Json(name = "anime_slug") val animeSlug: String? = null,
+    @Json(name = "anime_title") val animeTitle: String? = null,
+    @Json(name = "prev_episode") val prevEpisode: String? = null,
+    @Json(name = "next_episode") val nextEpisode: String? = null,
+    @Json(name = "prev") val prev: AnimeEpisodeItem? = null,
+    @Json(name = "next") val next: AnimeEpisodeItem? = null,
+    @Json(name = "default_iframe") val defaultIframe: String? = null,
+    @Json(name = "mirrors") val mirrors: List<AnimeMirrorRaw>? = null
+)
+
+data class AnimeMirrorsWrapper(
+    @Json(name = "mirrors") val mirrors: List<AnimeMirrorRaw>? = null
+)
 
 @Immutable
 data class AnimeStreamServer(
     val name: String,
     val quality: String? = null,
-    val url: String
+    val url: String,
+    val isDirectStream: Boolean = true
 )
 
-@Keep
-@JsonClass(generateAdapter = true)
-data class AnimeEpisodeInfo(
-    @Json(name = "title") val title: String? = null,
-    @Json(name = "heading") val heading: String? = null
+@Immutable
+data class AnimeDanmakuItem(
+    @Json(name = "id") val id: Int? = null,
+    @Json(name = "text") val text: String? = null,
+    @Json(name = "body") val body: String? = null,
+    @Json(name = "message") val message: String? = null,
+    @Json(name = "time") val time: Double? = null,
+    @Json(name = "color") val color: String? = null,
+    @Json(name = "name") val name: String? = null
+) {
+    val displayText: String get() = text ?: body ?: message ?: ""
+}
+
+@Immutable
+data class AnimeCommentItem(
+    @Json(name = "id") val id: Int? = null,
+    @Json(name = "body") val body: String? = null,
+    @Json(name = "parentId") val parentId: Int? = null,
+    @Json(name = "likes") val likes: Int? = null,
+    @Json(name = "createdAt") val createdAt: String? = null,
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "isMember") val isMember: Boolean? = null,
+    @Json(name = "avatar") val avatar: String? = null,
+    @Json(name = "replyToName") val replyToName: String? = null,
+    @Json(name = "replyCount") val replyCount: Int? = null
 )
 
-@JsonClass(generateAdapter = true)
-data class AnimeListResponse(
-    @Json(name = "success") val success: Boolean? = null,
-    @Json(name = "data") val data: AnimeListData? = null
+@Immutable
+data class AnimeReactionsData(
+    @Json(name = "likes") val likes: Int = 0,
+    @Json(name = "dislikes") val dislikes: Int = 0,
+    @Json(name = "mine") val mine: String? = null
 )
 
-@JsonClass(generateAdapter = true)
-data class AnimeListData(
-    @Json(name = "page") val page: Int? = null,
-    @Json(name = "total") val total: Int? = null,
-    @Json(name = "animeList") val animeList: List<AnimeSearchItem>? = null,
-    @Json(name = "schedule") val schedule: Map<String, List<AnimeSearchItem>>? = null
+@Immutable
+data class AnimeSettingsData(
+    @Json(name = "siteName") val siteName: String? = null,
+    @Json(name = "tagline") val tagline: String? = null,
+    @Json(name = "telegramUrl") val telegramUrl: String? = null,
+    @Json(name = "websiteUrl") val websiteUrl: String? = null,
+    @Json(name = "notice") val notice: String? = null,
+    @Json(name = "promoEnabled") val promoEnabled: Boolean? = null
 )

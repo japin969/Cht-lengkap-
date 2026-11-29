@@ -10,6 +10,88 @@ object BloggerStreamExtractor {
         return url.contains("blogger.com/video.g", ignoreCase = true)
     }
 
+    fun isDirectVideoUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val lower = url.lowercase()
+        return lower.contains("googlevideo.com/videoplayback") ||
+            lower.contains(".mp4") ||
+            lower.contains(".m3u8") ||
+            lower.contains(".mkv")
+    }
+
+    fun resolveMirrorToDirectStreams(mirror: AnimeMirrorRaw): List<AnimeStreamServer> {
+        val rawUrl = mirror.resolvedUrl.trim()
+        if (rawUrl.isBlank()) return emptyList()
+
+        val normalizedUrl = when {
+            rawUrl.startsWith("//") -> "https:$rawUrl"
+            rawUrl.startsWith("/") -> "https://v10.animekompi.sbs$rawUrl"
+            else -> rawUrl
+        }
+
+        if (isBloggerUrl(normalizedUrl)) {
+            val bloggerStreams = extract(normalizedUrl)
+            if (bloggerStreams.isNotEmpty()) return bloggerStreams
+        }
+
+        if (isDirectVideoUrl(normalizedUrl) || mirror.resolvedType.equals("mp4", ignoreCase = true)) {
+            val resolvedDirect = followRedirectOrExtractDirect(normalizedUrl)
+            if (!resolvedDirect.isNullOrBlank()) {
+                return listOf(
+                    AnimeStreamServer(
+                        name = mirror.resolvedName,
+                        quality = mirror.quality?.takeIf { it.isNotBlank() } ?: "HD",
+                        url = resolvedDirect,
+                        isDirectStream = true
+                    )
+                )
+            }
+        }
+
+        val scraped = followRedirectOrExtractDirect(normalizedUrl)
+        if (!scraped.isNullOrBlank() && isDirectVideoUrl(scraped)) {
+            return listOf(
+                AnimeStreamServer(
+                    name = mirror.resolvedName,
+                    quality = mirror.quality?.takeIf { it.isNotBlank() } ?: "Auto",
+                    url = scraped,
+                    isDirectStream = true
+                )
+            )
+        }
+
+        return emptyList()
+    }
+
+    private fun followRedirectOrExtractDirect(url: String): String? {
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", NetworkClient.BROWSER_UA)
+                .header("Referer", "https://v10.animekompi.sbs/")
+                .build()
+
+            NetworkClient.okHttpClient.newCall(req).execute().use { res ->
+                val finalUrl = res.request.url.toString()
+                val contentType = res.header("Content-Type").orEmpty().lowercase()
+                if (contentType.startsWith("video/") || contentType.contains("mpegurl") || isDirectVideoUrl(finalUrl)) {
+                    return finalUrl
+                }
+                val body = res.body?.string().orEmpty()
+                if (body.startsWith("{")) {
+                    val json = JSONObject(body)
+                    val direct = json.optString("url")
+                        .ifBlank { json.optString("streamUrl") }
+                        .ifBlank { json.optString("file") }
+                        .ifBlank { json.optJSONObject("data")?.optString("url").orEmpty() }
+                    if (direct.isNotBlank()) return direct
+                }
+                val mediaRegex = Regex("""https?://[^\s"'<>]+?\.(mp4|m3u8)(\?[^\s"'<>]*)?""", RegexOption.IGNORE_CASE)
+                mediaRegex.find(body)?.value
+            }
+        }.getOrNull()
+    }
+
     fun extract(bloggerUrl: String): List<AnimeStreamServer> {
         return runCatching {
             val request = Request.Builder()
@@ -53,9 +135,10 @@ object BloggerStreamExtractor {
                 }
                 extracted.add(
                     priority to AnimeStreamServer(
-                        name = "Jayra Stream",
+                        name = "Netflix Stream",
                         quality = qualityLabel,
-                        url = cleanUrl
+                        url = cleanUrl,
+                        isDirectStream = true
                     )
                 )
             }

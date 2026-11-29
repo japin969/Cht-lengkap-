@@ -1,249 +1,689 @@
 package com.jayra.app.ui.anime
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jayra.app.data.AnimeApi
+import com.jayra.app.data.AnimeCardItem
+import com.jayra.app.data.AnimeCommentItem
+import com.jayra.app.data.AnimeDanmakuItem
 import com.jayra.app.data.AnimeDetailData
-import com.jayra.app.data.AnimeEpisode
-import com.jayra.app.data.AnimeSearchItem
+import com.jayra.app.data.AnimeEpisodeItem
+import com.jayra.app.data.AnimeEpisodeStreamData
+import com.jayra.app.data.AnimeFilterListData
+import com.jayra.app.data.AnimeGenreDetailData
+import com.jayra.app.data.AnimeHomeData
+import com.jayra.app.data.AnimeReactionsData
+import com.jayra.app.data.AnimeSettingsData
 import com.jayra.app.data.AnimeStreamServer
+import com.jayra.app.data.AnimeTaxonomyItem
+import com.jayra.app.data.AnimeTooltipData
 import com.jayra.app.data.BloggerStreamExtractor
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
-data class AnimeUiState(
-    val isLoading: Boolean = false,
-    val isSearching: Boolean = false,
-    val searchQuery: String = "",
-    val searchResults: List<AnimeSearchItem> = emptyList(),
-    val ongoing: List<AnimeSearchItem> = emptyList(),
-    val popular: List<AnimeSearchItem> = emptyList(),
-    val completed: List<AnimeSearchItem> = emptyList(),
-    val detail: AnimeDetailData? = null,
-    val episodes: List<AnimeEpisode> = emptyList(),
-    val isDetailLoading: Boolean = false,
-    val isStreamLoading: Boolean = false,
-    val streamUrl: String? = null,
-    val streamTitle: String? = null,
-    val streamServers: List<AnimeStreamServer> = emptyList(),
-    val error: String? = null,
-    val detailError: String? = null,
-    val streamError: String? = null
+data class ContinueWatchingItem(
+    val animeSlug: String,
+    val animeTitle: String,
+    val posterUrl: String,
+    val episodeSlug: String,
+    val episodeLabel: String,
+    val progressFraction: Float = 0.35f
 )
 
-@OptIn(FlowPreview::class)
-class AnimeViewModel : ViewModel() {
-    private val api = AnimeApi.create()
-    private val _uiState = MutableStateFlow(AnimeUiState())
-    val uiState: StateFlow<AnimeUiState> = _uiState.asStateFlow()
+data class AnimeNetflixUiState(
+    val selectedTab: NetflixTab = NetflixTab.HOME,
+    val navStack: List<NetflixRoute> = listOf(NetflixRoute.MainTabs),
+    val homeCategoryFilter: String = "Semua",
 
-    private val _searchFlow = MutableStateFlow("")
-    private var streamJob: Job? = null
+    // Home & Curated Rows
+    val isHomeLoading: Boolean = true,
+    val homeError: String? = null,
+    val homeData: AnimeHomeData? = null,
+    val terbaruList: List<AnimeCardItem> = emptyList(),
+    val movieList: List<AnimeCardItem> = emptyList(),
+    val batchList: List<AnimeCardItem> = emptyList(),
+    val liveActionList: List<AnimeCardItem> = emptyList(),
+    val donghuaList: List<AnimeCardItem> = emptyList(),
+    val tokusatsuList: List<AnimeCardItem> = emptyList(),
+    val upcomingList: List<AnimeCardItem> = emptyList(),
+    val scheduleMap: Map<String, List<AnimeCardItem>> = emptyMap(),
+    val selectedScheduleDay: String = "",
+    val settings: AnimeSettingsData? = null,
+
+    // Explore, Taxonomies & Multi-Filter
+    val isExploreLoading: Boolean = false,
+    val filterListData: AnimeFilterListData? = null,
+    val genres: List<AnimeTaxonomyItem> = emptyList(),
+    val seasons: List<AnimeTaxonomyItem> = emptyList(),
+    val studios: List<AnimeTaxonomyItem> = emptyList(),
+    val statuses: List<AnimeTaxonomyItem> = emptyList(),
+    val types: List<AnimeTaxonomyItem> = emptyList(),
+    val orders: List<AnimeTaxonomyItem> = emptyList(),
+    val allAnimeList: List<AnimeCardItem> = emptyList(),
+    val azAnimeList: List<AnimeCardItem> = emptyList(),
+    val selectedAzLetter: String = "A",
+
+    // Active Filter Selections
+    val selectedGenre: String? = null,
+    val selectedSeason: String? = null,
+    val selectedStudio: String? = null,
+    val selectedStatus: String? = null,
+    val selectedType: String? = null,
+    val selectedOrder: String? = null,
+    val filteredResults: List<AnimeCardItem> = emptyList(),
+    val isFiltering: Boolean = false,
+
+    // Search & Instant Suggest
+    val searchQuery: String = "",
+    val isSearching: Boolean = false,
+    val searchSuggestions: List<AnimeCardItem> = emptyList(),
+    val searchResults: List<AnimeCardItem> = emptyList(),
+
+    // Catalog Drilldown Screen
+    val isCatalogLoading: Boolean = false,
+    val catalogTitle: String = "",
+    val catalogEndpointKey: String = "",
+    val catalogSlug: String = "",
+    val catalogPage: Int = 1,
+    val catalogHasNext: Boolean = false,
+    val catalogItems: List<AnimeCardItem> = emptyList(),
+    val genreDetail: AnimeGenreDetailData? = null,
+
+    // Tooltip Preview Modal
+    val isTooltipLoading: Boolean = false,
+    val tooltipData: AnimeTooltipData? = null,
+
+    // Detail Screen
+    val isDetailLoading: Boolean = false,
+    val detailError: String? = null,
+    val detailData: AnimeDetailData? = null,
+
+    // Native Episode Player & Social Layer
+    val isPlayerLoading: Boolean = false,
+    val playerError: String? = null,
+    val episodeStreamData: AnimeEpisodeStreamData? = null,
+    val resolvedServers: List<AnimeStreamServer> = emptyList(),
+    val activeStreamUrl: String? = null,
+    val danmakuList: List<AnimeDanmakuItem> = emptyList(),
+    val commentsList: List<AnimeCommentItem> = emptyList(),
+    val reactionsData: AnimeReactionsData = AnimeReactionsData(),
+    val localReactionChoice: String? = null,
+    val danmakuEnabled: Boolean = true,
+
+    // Personal Library (Persisted)
+    val myList: List<AnimeCardItem> = emptyList(),
+    val continueWatching: List<ContinueWatchingItem> = emptyList()
+) {
+    val currentRoute: NetflixRoute
+        get() = navStack.lastOrNull() ?: NetflixRoute.MainTabs
+}
+
+class AnimeViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val api = AnimeApi.create()
+    private val prefs = application.getSharedPreferences("jayra_netflix_anime_prefs", Context.MODE_PRIVATE)
+
+    private val _uiState = MutableStateFlow(AnimeNetflixUiState())
+    val uiState: StateFlow<AnimeNetflixUiState> = _uiState.asStateFlow()
+
+    private var searchJob: Job? = null
 
     init {
-        loadHome()
-        viewModelScope.launch {
-            _searchFlow
-                .debounce(450L)
-                .distinctUntilChanged()
-                .collect { q ->
-                    if (q.isNotBlank()) {
-                        performSearch(q)
-                    } else {
-                        _uiState.value = _uiState.value.copy(
-                            isSearching = false,
-                            searchResults = emptyList()
-                        )
-                    }
-                }
-        }
+        restorePersonalData()
+        loadHomeDashboard()
+        loadExploreTaxonomies()
     }
 
-    fun onSearchQueryChange(query: String) {
-        _uiState.value = _uiState.value.copy(searchQuery = query)
-        _searchFlow.value = query.trim()
-    }
+    // ==================== NAVIGATION ENGINE ====================
 
-    fun searchNow() {
-        val q = _uiState.value.searchQuery.trim()
-        if (q.isNotBlank()) {
-            viewModelScope.launch { performSearch(q) }
-        }
-    }
-
-    private suspend fun performSearch(query: String) {
-        _uiState.value = _uiState.value.copy(isSearching = true, error = null)
-        try {
-            val res = withContext(Dispatchers.IO) { api.search(query) }
-            if (res.isSuccessful && res.body()?.success == true) {
-                val items = res.body()?.data?.results.orEmpty()
-                _uiState.value = _uiState.value.copy(
-                    isSearching = false,
-                    searchResults = items
-                )
-            } else {
-                _uiState.value = _uiState.value.copy(
-                    isSearching = false,
-                    searchResults = emptyList()
-                )
-            }
-        } catch (e: Exception) {
-            _uiState.value = _uiState.value.copy(
-                isSearching = false,
-                error = e.localizedMessage ?: "Gagal mencari anime"
+    fun selectTab(tab: NetflixTab) {
+        _uiState.update {
+            it.copy(
+                selectedTab = tab,
+                navStack = listOf(NetflixRoute.MainTabs)
             )
         }
     }
 
-    fun loadHome() {
+    fun navigateTo(route: NetflixRoute) {
+        _uiState.update { state ->
+            state.copy(navStack = state.navStack + route)
+        }
+    }
+
+    fun popBack(): Boolean {
+        val current = _uiState.value.navStack
+        if (current.size > 1) {
+            _uiState.update { it.copy(navStack = current.dropLast(1)) }
+            return true
+        }
+        return false
+    }
+
+    fun setHomeCategoryFilter(category: String) {
+        _uiState.update { it.copy(homeCategoryFilter = category) }
+    }
+
+    // ==================== HOME & CURATED ENDPOINTS ====================
+
+    fun loadHomeDashboard() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            try {
-                val ongoingDef = async(Dispatchers.IO) {
-                    runCatching { api.ongoing().body()?.data?.animeList.orEmpty() }.getOrDefault(emptyList())
-                }
-                val popularDef = async(Dispatchers.IO) {
-                    runCatching { api.popular().body()?.data?.animeList.orEmpty() }.getOrDefault(emptyList())
-                }
-                val completedDef = async(Dispatchers.IO) {
-                    runCatching { api.completed().body()?.data?.animeList.orEmpty() }.getOrDefault(emptyList())
-                }
+            _uiState.update { it.copy(isHomeLoading = true, homeError = null) }
 
-                val ongoing = ongoingDef.await()
-                val popular = popularDef.await()
-                val completed = completedDef.await()
+            val homeDef = async(Dispatchers.IO) { runCatching { api.getHome().body()?.data }.getOrNull() }
+            val terbaruDef = async(Dispatchers.IO) { runCatching { api.getTerbaru(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            val movieDef = async(Dispatchers.IO) { runCatching { api.getMovie(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            val batchDef = async(Dispatchers.IO) { runCatching { api.getBatch(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            val liveActionDef = async(Dispatchers.IO) { runCatching { api.getLiveAction(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            val donghuaDef = async(Dispatchers.IO) { runCatching { api.getDonghua(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            val tokusatsuDef = async(Dispatchers.IO) { runCatching { api.getTokusatsu(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            val upcomingDef = async(Dispatchers.IO) { runCatching { api.getUpcoming(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            val scheduleDef = async(Dispatchers.IO) {
+                runCatching {
+                    val data = api.getSchedule().body()?.data
+                    data?.schedule ?: data?.days ?: emptyMap()
+                }.getOrDefault(emptyMap())
+            }
+            val settingsDef = async(Dispatchers.IO) { runCatching { api.getSettings().body()?.data }.getOrNull() }
 
-                val hasAny = ongoing.isNotEmpty() || popular.isNotEmpty() || completed.isNotEmpty()
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    ongoing = ongoing,
-                    popular = popular,
-                    completed = completed,
-                    error = if (!hasAny) "Gagal memuat daftar anime. Periksa koneksi atau coba lagi." else null
-                )
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = e.localizedMessage ?: "Terjadi kesalahan jaringan"
+            val home = homeDef.await()
+            val terbaru = terbaruDef.await()
+            val movie = movieDef.await()
+            val batch = batchDef.await()
+            val liveAction = liveActionDef.await()
+            val donghua = donghuaDef.await()
+            val tokusatsu = tokusatsuDef.await()
+            val upcoming = upcomingDef.await()
+            val schedule = scheduleDef.await()
+            val settings = settingsDef.await()
+
+            val hasData = (home?.featured?.isNotEmpty() == true) || terbaru.isNotEmpty() || movie.isNotEmpty()
+            val firstDay = schedule.keys.firstOrNull().orEmpty()
+
+            _uiState.update {
+                it.copy(
+                    isHomeLoading = false,
+                    homeError = if (!hasData) "Gagal memuat katalog Netflix Anime. Periksa koneksi internet." else null,
+                    homeData = home,
+                    terbaruList = terbaru,
+                    movieList = movie,
+                    batchList = batch,
+                    liveActionList = liveAction,
+                    donghuaList = donghua,
+                    tokusatsuList = tokusatsu,
+                    upcomingList = upcoming,
+                    scheduleMap = schedule,
+                    selectedScheduleDay = it.selectedScheduleDay.ifBlank { firstDay },
+                    settings = settings
                 )
             }
         }
     }
 
-    fun loadDetail(url: String) {
-        if (url.isBlank()) {
-            _uiState.value = _uiState.value.copy(detailError = "URL anime tidak valid")
+    fun selectScheduleDay(day: String) {
+        _uiState.update { it.copy(selectedScheduleDay = day) }
+    }
+
+    // ==================== EXPLORE, TAXONOMY & FILTER ENDPOINTS ====================
+
+    fun loadExploreTaxonomies() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExploreLoading = true) }
+
+            val filterListDef = async(Dispatchers.IO) { runCatching { api.getFilterList().body()?.data }.getOrNull() }
+            val genresDef = async(Dispatchers.IO) { runCatching { api.getGenres().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
+            val seasonsDef = async(Dispatchers.IO) { runCatching { api.getSeasons().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
+            val studiosDef = async(Dispatchers.IO) { runCatching { api.getStudios().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
+            val statusDef = async(Dispatchers.IO) { runCatching { api.getStatus().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
+            val typesDef = async(Dispatchers.IO) { runCatching { api.getTypes().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
+            val ordersDef = async(Dispatchers.IO) { runCatching { api.getOrders().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
+            val listDef = async(Dispatchers.IO) { runCatching { api.getList(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            val azDef = async(Dispatchers.IO) { runCatching { api.getAz("A", 1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+
+            val fList = filterListDef.await()
+            val genres = genresDef.await().ifEmpty { fList?.genres.orEmpty() }
+            val seasons = seasonsDef.await().ifEmpty { fList?.seasons.orEmpty() }
+            val studios = studiosDef.await().ifEmpty { fList?.studios.orEmpty() }
+            val statuses = statusDef.await().ifEmpty { fList?.status.orEmpty() }
+            val types = typesDef.await().ifEmpty { fList?.types.orEmpty() }
+            val orders = ordersDef.await().ifEmpty { fList?.orders.orEmpty() }
+
+            _uiState.update {
+                it.copy(
+                    isExploreLoading = false,
+                    filterListData = fList,
+                    genres = genres,
+                    seasons = seasons,
+                    studios = studios,
+                    statuses = statuses,
+                    types = types,
+                    orders = orders,
+                    allAnimeList = listDef.await(),
+                    azAnimeList = azDef.await()
+                )
+            }
+        }
+    }
+
+    fun selectAzLetter(letter: String) {
+        _uiState.update { it.copy(selectedAzLetter = letter, isExploreLoading = true) }
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                runCatching { api.getAz(letter, 1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+            }
+            _uiState.update { it.copy(azAnimeList = items, isExploreLoading = false) }
+        }
+    }
+
+    fun updateFilterAndFetch(
+        genre: String? = _uiState.value.selectedGenre,
+        season: String? = _uiState.value.selectedSeason,
+        studio: String? = _uiState.value.selectedStudio,
+        status: String? = _uiState.value.selectedStatus,
+        type: String? = _uiState.value.selectedType,
+        order: String? = _uiState.value.selectedOrder
+    ) {
+        _uiState.update {
+            it.copy(
+                selectedGenre = genre,
+                selectedSeason = season,
+                selectedStudio = studio,
+                selectedStatus = status,
+                selectedType = type,
+                selectedOrder = order,
+                isFiltering = true
+            )
+        }
+        viewModelScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                runCatching {
+                    api.filter(
+                        genre = genre?.takeIf { it.isNotBlank() },
+                        season = season?.takeIf { it.isNotBlank() },
+                        studio = studio?.takeIf { it.isNotBlank() },
+                        status = status?.takeIf { it.isNotBlank() },
+                        type = type?.takeIf { it.isNotBlank() },
+                        order = order?.takeIf { it.isNotBlank() },
+                        page = 1
+                    ).body()?.data?.resolveItems().orEmpty()
+                }.getOrDefault(emptyList())
+            }
+            _uiState.update { it.copy(filteredResults = results, isFiltering = false) }
+        }
+    }
+
+    fun clearFilters() {
+        _uiState.update {
+            it.copy(
+                selectedGenre = null,
+                selectedSeason = null,
+                selectedStudio = null,
+                selectedStatus = null,
+                selectedType = null,
+                selectedOrder = null,
+                filteredResults = emptyList()
+            )
+        }
+    }
+
+    // ==================== SEARCH & SUGGEST ENDPOINTS ====================
+
+    fun onSearchQueryChanged(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            _uiState.update { it.copy(searchSuggestions = emptyList(), searchResults = emptyList(), isSearching = false) }
             return
         }
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isDetailLoading = true, detailError = null)
-            try {
-                val res = withContext(Dispatchers.IO) { api.detail(url) }
-                val body = res.body()
-                if (res.isSuccessful && body?.success == true && body.data != null) {
-                    _uiState.value = _uiState.value.copy(
-                        isDetailLoading = false,
-                        detail = body.data,
-                        episodes = body.data.episodes.orEmpty()
-                    )
-                } else {
-                    _uiState.value = _uiState.value.copy(
-                        isDetailLoading = false,
-                        detailError = "Gagal memuat detail anime"
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isDetailLoading = false,
-                    detailError = e.localizedMessage ?: "Gagal memuat detail"
+        searchJob = viewModelScope.launch {
+            delay(300L)
+            _uiState.update { it.copy(isSearching = true) }
+            val suggestDef = async(Dispatchers.IO) {
+                runCatching { api.searchSuggest(query).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+            }
+            val searchDef = async(Dispatchers.IO) {
+                runCatching { api.search(query, 1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+            }
+            val suggestions = suggestDef.await()
+            val results = searchDef.await()
+            _uiState.update {
+                it.copy(
+                    isSearching = false,
+                    searchSuggestions = suggestions,
+                    searchResults = results.ifEmpty { suggestions }
                 )
             }
         }
     }
 
-    fun loadStream(url: String) {
-        if (url.isBlank()) return
-        streamJob?.cancel()
-        streamJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isStreamLoading = true,
-                streamError = null,
-                streamUrl = null,
-                streamServers = emptyList()
-            )
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val res = api.stream(url)
-                    val data = res.body()?.data
-                    if (!res.isSuccessful || res.body()?.success != true || data == null) {
-                        return@withContext null
+    // ==================== CATALOG DRILLDOWN (ALL SLUG & LIST ENDPOINTS) ====================
+
+    fun openCatalog(title: String, endpointKey: String, slug: String = "") {
+        navigateTo(NetflixRoute.Catalog(title = title, endpointKey = endpointKey, slug = slug))
+        loadCatalogPage(title = title, endpointKey = endpointKey, slug = slug, page = 1)
+    }
+
+    fun loadCatalogPage(title: String, endpointKey: String, slug: String, page: Int) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCatalogLoading = true,
+                    catalogTitle = title,
+                    catalogEndpointKey = endpointKey,
+                    catalogSlug = slug,
+                    catalogPage = page,
+                    genreDetail = if (page == 1) null else it.genreDetail
+                )
+            }
+            val genreDetailDef = if (endpointKey == "genre" && slug.isNotBlank() && page == 1) {
+                async(Dispatchers.IO) { runCatching { api.getGenreDetail(slug).body()?.data }.getOrNull() }
+            } else null
+
+            val catalogData = withContext(Dispatchers.IO) {
+                runCatching {
+                    when (endpointKey) {
+                        "terbaru" -> api.getTerbaru(page).body()?.data
+                        "batch" -> api.getBatch(page).body()?.data
+                        "movie" -> api.getMovie(page).body()?.data
+                        "live-action" -> api.getLiveAction(page).body()?.data
+                        "donghua" -> api.getDonghua(page).body()?.data
+                        "tokusatsu" -> api.getTokusatsu(page).body()?.data
+                        "upcoming" -> api.getUpcoming(page).body()?.data
+                        "list" -> api.getList(page).body()?.data
+                        "az" -> api.getAz(slug.takeIf { it.isNotBlank() }, page).body()?.data
+                        "genre" -> api.getByGenre(slug, page).body()?.data
+                        "season" -> api.getBySeason(slug, page).body()?.data
+                        "studio" -> api.getByStudio(slug, page).body()?.data
+                        "status" -> api.getByStatus(slug, page).body()?.data
+                        "type" -> api.getByType(slug, page).body()?.data
+                        "order" -> api.getByOrder(slug, page).body()?.data
+                        else -> api.getTerbaru(page).body()?.data
                     }
+                }.getOrNull()
+            }
+            val gDetail = genreDetailDef?.await()
+            val newItems = catalogData?.resolveItems().orEmpty()
+                .ifEmpty { gDetail?.animes ?: gDetail?.results ?: emptyList() }
 
-                    val rawServers = data.parsedServers()
-                    val finalServers = mutableListOf<AnimeStreamServer>()
+            _uiState.update { state ->
+                val merged = if (page == 1) newItems else (state.catalogItems + newItems).distinctBy { it.resolvedSlug }
+                state.copy(
+                    isCatalogLoading = false,
+                    catalogItems = merged,
+                    catalogHasNext = catalogData?.hasNext ?: (newItems.size >= 10),
+                    genreDetail = gDetail ?: state.genreDetail
+                )
+            }
+        }
+    }
 
-                    for (srv in rawServers) {
-                        if (BloggerStreamExtractor.isBloggerUrl(srv.url)) {
-                            val mp4List = BloggerStreamExtractor.extract(srv.url)
-                            if (mp4List.isNotEmpty()) {
-                                finalServers.addAll(mp4List)
-                            } else {
-                                finalServers.add(srv)
-                            }
-                        } else {
-                            finalServers.add(srv)
-                        }
+    // ==================== TOOLTIP & DETAIL ENDPOINTS ====================
+
+    fun openTooltip(slug: String) {
+        if (slug.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTooltipLoading = true, tooltipData = null) }
+            val tip = withContext(Dispatchers.IO) {
+                runCatching { api.getTooltip(slug).body()?.data }.getOrNull()
+            }
+            _uiState.update { it.copy(isTooltipLoading = false, tooltipData = tip) }
+        }
+    }
+
+    fun dismissTooltip() {
+        _uiState.update { it.copy(tooltipData = null, isTooltipLoading = false) }
+    }
+
+    fun openDetail(slug: String) {
+        if (slug.isBlank()) return
+        dismissTooltip()
+        navigateTo(NetflixRoute.Detail(slug))
+        loadDetail(slug)
+    }
+
+    fun loadDetail(slug: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDetailLoading = true, detailError = null, detailData = null) }
+            val detail = withContext(Dispatchers.IO) {
+                runCatching { api.getDetail(slug).body()?.data }.getOrNull()
+            }
+            _uiState.update {
+                it.copy(
+                    isDetailLoading = false,
+                    detailData = detail,
+                    detailError = if (detail == null) "Gagal memuat detail serial anime." else null
+                )
+            }
+        }
+    }
+
+    // ==================== NATIVE PLAYER & EPISODE SOCIAL ENDPOINTS ====================
+
+    fun playEpisode(episode: AnimeEpisodeItem, animeSlug: String = "", animeTitle: String = "") {
+        val epSlug = episode.resolvedSlug
+        if (epSlug.isBlank()) return
+        navigateTo(NetflixRoute.Player(episodeSlug = epSlug, animeSlug = animeSlug, animeTitle = animeTitle))
+        loadEpisodePlayer(epSlug, animeSlug, animeTitle)
+    }
+
+    fun loadEpisodePlayer(episodeSlug: String, fallbackAnimeSlug: String = "", fallbackAnimeTitle: String = "") {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isPlayerLoading = true,
+                    playerError = null,
+                    resolvedServers = emptyList(),
+                    activeStreamUrl = null,
+                    danmakuList = emptyList(),
+                    commentsList = emptyList(),
+                    localReactionChoice = null
+                )
+            }
+
+            val epDef = async(Dispatchers.IO) { runCatching { api.getEpisode(episodeSlug).body()?.data }.getOrNull() }
+            val mirrorsDef = async(Dispatchers.IO) { runCatching { api.getEpisodeMirrors(episodeSlug).body()?.data?.mirrors.orEmpty() }.getOrDefault(emptyList()) }
+            val danmakuDef = async(Dispatchers.IO) { runCatching { api.getEpisodeDanmaku(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList()) }
+            val commentsDef = async(Dispatchers.IO) { runCatching { api.getEpisodeComments(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList()) }
+            val reactionsDef = async(Dispatchers.IO) { runCatching { api.getEpisodeReactions(episodeSlug).body()?.data ?: AnimeReactionsData() }.getOrDefault(AnimeReactionsData()) }
+
+            val epData = epDef.await()
+            val extraMirrors = mirrorsDef.await()
+            val danmaku = danmakuDef.await()
+            val comments = commentsDef.await()
+            val reactions = reactionsDef.await()
+
+            val allRawMirrors = buildList {
+                epData?.mirrors?.let { addAll(it) }
+                addAll(extraMirrors)
+                epData?.defaultIframe?.takeIf { it.isNotBlank() }?.let { iframe ->
+                    if (none { it.resolvedUrl == iframe }) {
+                        add(com.jayra.app.data.AnimeMirrorRaw(name = "Server Utama", url = iframe, type = "embed"))
                     }
-
-                    val distinctServers = finalServers.distinctBy { it.url }
-                    val primary = distinctServers.firstOrNull()?.url ?: data.streamUrl
-                    val title = data.episodeInfo?.heading ?: data.episodeInfo?.title
-                    Triple(primary, title, distinctServers)
                 }
+            }
 
-                if (result != null && !result.first.isNullOrBlank()) {
-                    _uiState.value = _uiState.value.copy(
-                        isStreamLoading = false,
-                        streamUrl = result.first,
-                        streamTitle = result.second,
-                        streamServers = result.third
-                    )
-                } else {
-                    _uiState.value = _uiState.value.copy(
-                        isStreamLoading = false,
-                        streamError = "Stream video belum tersedia untuk episode ini"
-                    )
+            val directStreams = withContext(Dispatchers.IO) {
+                val resolved = mutableListOf<AnimeStreamServer>()
+                for (mirror in allRawMirrors) {
+                    val streams = BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
+                    resolved.addAll(streams)
                 }
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isStreamLoading = false,
-                    streamError = e.localizedMessage ?: "Gagal memuat stream"
+                resolved.distinctBy { it.url }
+            }
+
+            val resolvedAnimeSlug = epData?.detailSlug ?: epData?.animeSlug ?: fallbackAnimeSlug
+            val resolvedAnimeTitle = epData?.animeTitle ?: fallbackAnimeTitle
+            val poster = _uiState.value.detailData?.bestBackdrop.orEmpty()
+            if (resolvedAnimeSlug.isNotBlank()) {
+                recordContinueWatching(
+                    ContinueWatchingItem(
+                        animeSlug = resolvedAnimeSlug,
+                        animeTitle = resolvedAnimeTitle.ifBlank { epData?.title.orEmpty() },
+                        posterUrl = poster,
+                        episodeSlug = episodeSlug,
+                        episodeLabel = epData?.title ?: "Episode ${epData?.episode.orEmpty()}"
+                    )
+                )
+            }
+
+            _uiState.update {
+                it.copy(
+                    isPlayerLoading = false,
+                    episodeStreamData = epData,
+                    resolvedServers = directStreams,
+                    activeStreamUrl = directStreams.firstOrNull()?.url,
+                    playerError = if (directStreams.isEmpty()) {
+                        "Stream video native langsung (MP4/HLS) belum tersedia untuk episode ini. Coba episode lain."
+                    } else null,
+                    danmakuList = danmaku,
+                    commentsList = comments,
+                    reactionsData = reactions
                 )
             }
         }
     }
 
     fun selectStreamServer(url: String) {
-        _uiState.value = _uiState.value.copy(streamUrl = url)
+        _uiState.update { it.copy(activeStreamUrl = url) }
     }
 
-    fun clearStream() {
-        streamJob?.cancel()
-        _uiState.value = _uiState.value.copy(
-            isStreamLoading = false,
-            streamUrl = null,
-            streamTitle = null,
-            streamServers = emptyList(),
-            streamError = null
-        )
+    fun toggleDanmaku() {
+        _uiState.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
+    }
+
+    fun reactToEpisode(type: String) {
+        _uiState.update { state ->
+            val prev = state.localReactionChoice
+            val current = state.reactionsData
+            val nextChoice = if (prev == type) null else type
+            var likes = current.likes
+            var dislikes = current.dislikes
+            if (prev == "like") likes = (likes - 1).coerceAtLeast(0)
+            if (prev == "dislike") dislikes = (dislikes - 1).coerceAtLeast(0)
+            if (nextChoice == "like") likes += 1
+            if (nextChoice == "dislike") dislikes += 1
+            state.copy(
+                localReactionChoice = nextChoice,
+                reactionsData = current.copy(likes = likes, dislikes = dislikes, mine = nextChoice)
+            )
+        }
+    }
+
+    // ==================== MY LIST & CONTINUE WATCHING PERSISTENCE ====================
+
+    fun isInMyList(slug: String): Boolean {
+        return _uiState.value.myList.any { it.resolvedSlug == slug }
+    }
+
+    fun toggleMyList(item: AnimeCardItem) {
+        val slug = item.resolvedSlug
+        if (slug.isBlank()) return
+        val current = _uiState.value.myList.toMutableList()
+        val idx = current.indexOfFirst { it.resolvedSlug == slug }
+        if (idx >= 0) {
+            current.removeAt(idx)
+        } else {
+            current.add(0, item)
+        }
+        _uiState.update { it.copy(myList = current) }
+        saveMyList(current)
+    }
+
+    private fun recordContinueWatching(entry: ContinueWatchingItem) {
+        val current = _uiState.value.continueWatching.toMutableList()
+        current.removeAll { it.animeSlug == entry.animeSlug }
+        current.add(0, entry)
+        val trimmed = current.take(15)
+        _uiState.update { it.copy(continueWatching = trimmed) }
+        saveContinueWatching(trimmed)
+    }
+
+    private fun restorePersonalData() {
+        runCatching {
+            val rawList = prefs.getString("my_list_json", null)
+            if (!rawList.isNullOrBlank()) {
+                val arr = JSONArray(rawList)
+                val restored = mutableListOf<AnimeCardItem>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    restored.add(
+                        AnimeCardItem(
+                            title = o.optString("title"),
+                            slug = o.optString("slug"),
+                            poster = o.optString("poster"),
+                            rating = o.optString("rating").takeIf { it.isNotBlank() },
+                            type = o.optString("type").takeIf { it.isNotBlank() },
+                            episode = o.optString("episode").takeIf { it.isNotBlank() }
+                        )
+                    )
+                }
+                _uiState.update { it.copy(myList = restored) }
+            }
+        }
+        runCatching {
+            val rawCw = prefs.getString("cw_list_json", null)
+            if (!rawCw.isNullOrBlank()) {
+                val arr = JSONArray(rawCw)
+                val restored = mutableListOf<ContinueWatchingItem>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    restored.add(
+                        ContinueWatchingItem(
+                            animeSlug = o.optString("animeSlug"),
+                            animeTitle = o.optString("animeTitle"),
+                            posterUrl = o.optString("posterUrl"),
+                            episodeSlug = o.optString("episodeSlug"),
+                            episodeLabel = o.optString("episodeLabel")
+                        )
+                    )
+                }
+                _uiState.update { it.copy(continueWatching = restored) }
+            }
+        }
+    }
+
+    private fun saveMyList(list: List<AnimeCardItem>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("title", item.title.orEmpty())
+                    put("slug", item.resolvedSlug)
+                    put("poster", item.bestImage.orEmpty())
+                    put("rating", item.rating.orEmpty())
+                    put("type", item.type.orEmpty())
+                    put("episode", item.displayBadge.orEmpty())
+                }
+            )
+        }
+        prefs.edit().putString("my_list_json", arr.toString()).apply()
+    }
+
+    private fun saveContinueWatching(list: List<ContinueWatchingItem>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("animeSlug", item.animeSlug)
+                    put("animeTitle", item.animeTitle)
+                    put("posterUrl", item.posterUrl)
+                    put("episodeSlug", item.episodeSlug)
+                    put("episodeLabel", item.episodeLabel)
+                }
+            )
+        }
+        prefs.edit().putString("cw_list_json", arr.toString()).apply()
     }
 }

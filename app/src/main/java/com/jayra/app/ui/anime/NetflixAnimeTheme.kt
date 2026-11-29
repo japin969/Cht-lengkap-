@@ -1,0 +1,388 @@
+package com.jayra.app.ui.anime
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Whatshot
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.jayra.app.data.AnimeCardItem
+import com.jayra.app.ui.theme.SFProFontFamily
+import com.jayra.app.ui.theme.Typography
+
+object NetflixColors {
+    val Black = Color(0xFF000000)
+    val Background = Color(0xFF08080A)
+    val Surface = Color(0xFF141416)
+    val SurfaceElevated = Color(0xFF1E1E22)
+    val SurfaceHighlight = Color(0xFF2C2C32)
+    val FrostedBar = Color(0xEB101013)
+    val Red = Color(0xFFE50914)
+    val RedDark = Color(0xFFB20710)
+    val MatchGreen = Color(0xFF34C759)
+    val TextPrimary = Color(0xFFFFFFFF)
+    val TextSecondary = Color(0xFFAEAEB2)
+    val TextMuted = Color(0xFF6E6E73)
+    val HairlineBorder = Color(0x26FFFFFF)
+}
+
+private val NetflixColorScheme = darkColorScheme(
+    primary = NetflixColors.Red,
+    onPrimary = Color.White,
+    secondary = NetflixColors.SurfaceElevated,
+    onSecondary = Color.White,
+    background = NetflixColors.Black,
+    onBackground = NetflixColors.TextPrimary,
+    surface = NetflixColors.Surface,
+    onSurface = NetflixColors.TextPrimary,
+    surfaceVariant = NetflixColors.SurfaceElevated,
+    onSurfaceVariant = NetflixColors.TextSecondary,
+    outline = NetflixColors.HairlineBorder
+)
+
+@Composable
+fun NetflixAnimeTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = NetflixColorScheme,
+        typography = Typography,
+        content = content
+    )
+}
+
+fun Modifier.iosSpringClickable(
+    pressedScale: Float = 0.95f,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.76f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "ios_spring_scale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick
+        )
+}
+
+enum class NetflixTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    HOME("Beranda", Icons.Rounded.Home, Icons.Outlined.Home),
+    NEW_HOT("Baru & Populer", Icons.Rounded.Whatshot, Icons.Outlined.Whatshot),
+    EXPLORE("Jelajah", Icons.Rounded.Explore, Icons.Outlined.Explore),
+    MY_NETFLIX("Daftar Saya", Icons.Rounded.VideoLibrary, Icons.Outlined.VideoLibrary)
+}
+
+sealed interface NetflixRoute {
+    data object MainTabs : NetflixRoute
+    data class Detail(val slug: String) : NetflixRoute
+    data class Player(
+        val episodeSlug: String,
+        val animeSlug: String = "",
+        val animeTitle: String = ""
+    ) : NetflixRoute
+    data class Catalog(
+        val title: String,
+        val endpointKey: String,
+        val slug: String = ""
+    ) : NetflixRoute
+}
+
+@Composable
+fun NetflixMonogramBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(NetflixColors.Red, NetflixColors.RedDark)
+                )
+            )
+            .border(0.5.dp, Color(0x44FFFFFF), RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "J",
+            fontFamily = SFProFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 17.sp,
+            color = Color.White
+        )
+    }
+}
+
+@Composable
+fun NetflixPosterTile(
+    anime: AnimeCardItem,
+    onClick: () -> Unit,
+    onQuickInfo: (() -> Unit)? = null,
+    rankNumber: Int? = null,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val cardShape = RoundedCornerShape(14.dp)
+
+    Column(
+        modifier = modifier
+            .width(if (rankNumber != null) 144.dp else 116.dp)
+            .iosSpringClickable(pressedScale = 0.94f, onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .clip(cardShape)
+                .background(NetflixColors.SurfaceElevated)
+                .border(0.5.dp, NetflixColors.HairlineBorder, cardShape)
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(anime.bestImage)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = anime.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0x40000000),
+                            0.45f to Color.Transparent,
+                            1.0f to Color(0xD9000000)
+                        )
+                    )
+            )
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(NetflixColors.Red),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "J",
+                        fontFamily = SFProFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = Color.White
+                    )
+                }
+                anime.type?.takeIf { it.isNotBlank() }?.let { t ->
+                    Text(
+                        text = t.uppercase(),
+                        fontFamily = SFProFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 9.sp,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x88000000))
+                            .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            if (rankNumber != null) {
+                Text(
+                    text = rankNumber.toString(),
+                    fontFamily = SFProFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 44.sp,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 8.dp, bottom = 22.dp)
+                )
+            }
+
+            anime.displayBadge?.let { badge ->
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 7.dp, vertical = 7.dp)
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(NetflixColors.Red.copy(alpha = 0.94f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = badge,
+                        fontFamily = SFProFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
+        ) {
+            Text(
+                text = anime.title ?: "Tanpa Judul",
+                fontFamily = SFProFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                color = NetflixColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (onQuickInfo != null) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(NetflixColors.SurfaceElevated)
+                        .iosSpringClickable(pressedScale = 0.88f, onClick = onQuickInfo),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = "Info Cepat",
+                        tint = NetflixColors.TextSecondary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NetflixBottomNavBar(
+    selectedTab: NetflixTab,
+    onSelectTab: (NetflixTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(NetflixColors.FrostedBar)
+            .border(0.5.dp, NetflixColors.HairlineBorder)
+            .navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NetflixTab.entries.forEach { tab ->
+                val selected = tab == selectedTab
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) Color(0x24FFFFFF) else Color.Transparent,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+                    label = "tab_pill_bg"
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) NetflixColors.TextPrimary else NetflixColors.TextMuted,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+                    label = "tab_content_color"
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(pillBg)
+                        .iosSpringClickable(pressedScale = 0.92f) { onSelectTab(tab) }
+                        .padding(vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = tab.label,
+                        tint = contentColor,
+                        modifier = Modifier.size(21.dp)
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = tab.label,
+                        fontFamily = SFProFontFamily,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 10.sp,
+                        color = contentColor,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
