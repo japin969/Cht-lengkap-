@@ -1,8 +1,15 @@
 name: Build Jayra APK
+
 on:
   push:
-    branches: [main]
+    branches:
+      - '**'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
