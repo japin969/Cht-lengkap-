@@ -7,6 +7,8 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,11 +30,14 @@ object NetworkClient {
     )
 
     private val dnsCache = ConcurrentHashMap<String, DnsCacheEntry>()
+    private val dohLocks = HashMap<String, Any>()
+    private val redirectHostCache = ConcurrentHashMap<String, String>()
 
     private val dohBootstrapClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
             .build()
     }
 
@@ -42,10 +47,20 @@ object NetworkClient {
             h.endsWith("sankavollerei.web.id") ||
             h.endsWith("pixeldrain.com") ||
             h.endsWith("mp4upload.com") ||
+            h.endsWith("anichin-player.web.id") ||
             h.contains("vidhide") ||
             h.contains("abyssplayer") ||
             h.contains("filelions") ||
-            h.contains("streamwish") || h.contains("mecdn") || h.contains("ok.ru") || h.contains("okcdn.ru") || h.contains("dailymotion")
+            h.contains("streamwish") ||
+            h.contains("mecdn") ||
+            h.contains("ok.ru") ||
+            h.contains("okcdn.ru") ||
+            h.contains("vkuser.net") ||
+            h.contains("vk.com") ||
+            h.contains("rumble.com") ||
+            h.contains("rmbl.ws") ||
+            h.contains("dailymotion") ||
+            h.contains("dmcdn.net")
     }
 
     private fun fallbackCloudflareAddresses(hostname: String): List<InetAddress> {
@@ -61,67 +76,84 @@ object NetworkClient {
         }
     }
 
+    private fun getHostLock(hostname: String): Any {
+        synchronized(dohLocks) {
+            return dohLocks.getOrPut(hostname) { Any() }
+        }
+    }
+
     private fun resolveViaDoh(hostname: String): List<InetAddress> {
+        val key = hostname.lowercase()
         val now = System.currentTimeMillis()
-        dnsCache[hostname]?.let { cached ->
+        dnsCache[key]?.let { cached ->
             if (cached.expiresAtMillis > now && cached.addresses.isNotEmpty()) {
                 return cached.addresses
             }
         }
 
-        val encoded = URLEncoder.encode(hostname, "UTF-8")
-        val dohEndpoints = listOf(
-            "https://1.0.0.1/dns-query?name=$encoded&type=A",
-            "https://1.1.1.1/dns-query?name=$encoded&type=A",
-            "https://8.8.8.8/resolve?name=$encoded&type=A",
-            "https://9.9.9.9:5053/dns-query?name=$encoded&type=A"
-        )
+        synchronized(getHostLock(key)) {
+            val recheckNow = System.currentTimeMillis()
+            dnsCache[key]?.let { cached ->
+                if (cached.expiresAtMillis > recheckNow && cached.addresses.isNotEmpty()) {
+                    return cached.addresses
+                }
+            }
 
-        for (endpoint in dohEndpoints) {
-            val resolved = runCatching {
-                val req = Request.Builder()
-                    .url(endpoint)
-                    .header("Accept", "application/dns-json")
-                    .header("User-Agent", BROWSER_UA)
-                    .build()
-                dohBootstrapClient.newCall(req).execute().use { res ->
-                    if (!res.isSuccessful) return@use emptyList()
-                    val body = res.body?.string().orEmpty()
-                    val json = JSONObject(body)
-                    val answers = json.optJSONArray("Answer") ?: return@use emptyList()
-                    val list = mutableListOf<InetAddress>()
-                    for (i in 0 until answers.length()) {
-                        val ans = answers.optJSONObject(i) ?: continue
-                        if (ans.optInt("type") == 1) {
-                            val ip = ans.optString("data").trim()
-                            if (ip.isNotBlank()) {
-                                list.add(InetAddress.getByAddress(hostname, InetAddress.getByName(ip).address))
+            val encoded = URLEncoder.encode(key, "UTF-8")
+            val dohEndpoints = listOf(
+                "https://1.0.0.1/dns-query?name=$encoded&type=A",
+                "https://1.1.1.1/dns-query?name=$encoded&type=A",
+                "https://8.8.8.8/resolve?name=$encoded&type=A",
+                "https://cloudflare-dns.com/dns-query?name=$encoded&type=A",
+                "https://dns.google/resolve?name=$encoded&type=A"
+            )
+
+            for (endpoint in dohEndpoints) {
+                val resolved = runCatching {
+                    val req = Request.Builder()
+                        .url(endpoint)
+                        .header("Accept", "application/dns-json")
+                        .header("User-Agent", BROWSER_UA)
+                        .build()
+                    dohBootstrapClient.newCall(req).execute().use { res ->
+                        if (!res.isSuccessful) return@use emptyList()
+                        val body = res.body?.string().orEmpty()
+                        val json = JSONObject(body)
+                        val answers = json.optJSONArray("Answer") ?: return@use emptyList()
+                        val list = mutableListOf<InetAddress>()
+                        for (i in 0 until answers.length()) {
+                            val ans = answers.optJSONObject(i) ?: continue
+                            if (ans.optInt("type") == 1) {
+                                val ip = ans.optString("data").trim()
+                                if (ip.isNotBlank()) {
+                                    list.add(InetAddress.getByAddress(hostname, InetAddress.getByName(ip).address))
+                                }
                             }
                         }
+                        list
                     }
-                    list
+                }.getOrDefault(emptyList())
+
+                if (resolved.isNotEmpty()) {
+                    dnsCache[key] = DnsCacheEntry(
+                        addresses = resolved,
+                        expiresAtMillis = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(20)
+                    )
+                    return resolved
                 }
-            }.getOrDefault(emptyList())
-
-            if (resolved.isNotEmpty()) {
-                dnsCache[hostname] = DnsCacheEntry(
-                    addresses = resolved,
-                    expiresAtMillis = now + TimeUnit.MINUTES.toMillis(20)
-                )
-                return resolved
             }
-        }
 
-        val cfFallback = fallbackCloudflareAddresses(hostname)
-        if (cfFallback.isNotEmpty()) {
-            dnsCache[hostname] = DnsCacheEntry(
-                addresses = cfFallback,
-                expiresAtMillis = now + TimeUnit.MINUTES.toMillis(10)
-            )
-            return cfFallback
-        }
+            val cfFallback = fallbackCloudflareAddresses(key)
+            if (cfFallback.isNotEmpty()) {
+                dnsCache[key] = DnsCacheEntry(
+                    addresses = cfFallback,
+                    expiresAtMillis = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(10)
+                )
+                return cfFallback
+            }
 
-        return emptyList()
+            return emptyList()
+        }
     }
 
     private val smartDns = object : Dns {
@@ -136,32 +168,77 @@ object NetworkClient {
         }
     }
 
-    val okHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+    private fun buildClient(
+        maxRequestsPerHost: Int,
+        connectTimeoutSec: Long,
+        readTimeoutSec: Long,
+        defaultAccept: String
+    ): OkHttpClient {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 64
+            this.maxRequestsPerHost = maxRequestsPerHost
+        }
+        return OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
             .dns(smartDns)
-            .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(35, TimeUnit.SECONDS)
-            .writeTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(connectTimeoutSec, TimeUnit.SECONDS)
+            .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .addInterceptor { chain ->
                 val original = chain.request()
-                val host = original.url.host.lowercase()
+                val origHost = original.url.host.lowercase()
+                val mappedHost = redirectHostCache[origHost] ?: origHost
+                val targetUrl = if (mappedHost != origHost) {
+                    original.url.newBuilder().host(mappedHost).build()
+                } else {
+                    original.url
+                }
+
                 val reqBuilder = original.newBuilder()
+                    .url(targetUrl)
                     .header("User-Agent", BROWSER_UA)
                 if (original.header("Accept") == null) {
-                    reqBuilder.header("Accept", "*/*")
+                    reqBuilder.header("Accept", defaultAccept)
                 }
-                if (host.endsWith("animekompi.sbs") && original.header("Referer") == null) {
-                    reqBuilder.header("Referer", "https://v10.animekompi.sbs/")
-                } else if (host.endsWith("pixeldrain.com") && original.header("Referer") == null) {
+                if (mappedHost.endsWith("animekompi.sbs") && original.header("Referer") == null) {
+                    reqBuilder.header("Referer", "https://$mappedHost/")
+                } else if (mappedHost.endsWith("pixeldrain.com") && original.header("Referer") == null) {
                     reqBuilder.header("Referer", "https://pixeldrain.com/")
                 }
-                chain.proceed(reqBuilder.build())
+
+                val response = chain.proceed(reqBuilder.build())
+                val finalHost = response.request.url.host.lowercase()
+                if (origHost.endsWith("animekompi.sbs") &&
+                    finalHost.endsWith("animekompi.sbs") &&
+                    finalHost != origHost
+                ) {
+                    redirectHostCache[origHost] = finalHost
+                }
+                response
             }
             .build()
     }
 
+    val okHttpClient: OkHttpClient by lazy {
+        buildClient(
+            maxRequestsPerHost = 8,
+            connectTimeoutSec = 15,
+            readTimeoutSec = 25,
+            defaultAccept = "*/*"
+        )
+    }
+
+    private val imageOkHttpClient: OkHttpClient by lazy {
+        buildClient(
+            maxRequestsPerHost = 16,
+            connectTimeoutSec = 12,
+            readTimeoutSec = 18,
+            defaultAccept = "image/avif,image/webp,image/jpeg,image/*,*/*;q=0.8"
+        )
+    }
 
     @Volatile
     private var sharedImageLoader: ImageLoader? = null
@@ -170,19 +247,19 @@ object NetworkClient {
         sharedImageLoader?.let { return it }
         return synchronized(this) {
             sharedImageLoader ?: ImageLoader.Builder(context.applicationContext)
-                .okHttpClient(okHttpClient)
+                .okHttpClient(imageOkHttpClient)
                 .bitmapConfig(Bitmap.Config.RGB_565)
                 .allowRgb565(true)
-                .crossfade(180)
+                .crossfade(160)
                 .memoryCache {
                     MemoryCache.Builder(context.applicationContext)
-                        .maxSizePercent(0.20)
+                        .maxSizePercent(0.18)
                         .build()
                 }
                 .diskCache {
                     DiskCache.Builder()
                         .directory(context.applicationContext.cacheDir.resolve("anime_image_cache"))
-                        .maxSizeBytes(48L * 1024L * 1024L)
+                        .maxSizeBytes(64L * 1024L * 1024L)
                         .build()
                 }
                 .build()
