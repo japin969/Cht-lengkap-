@@ -1,77 +1,353 @@
 package com.jayra.app.ui.hub
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
-fun HubHomeScreen(onOpenCategory: (String) -> Unit, viewModel: HubHomeViewModel = viewModel()) {
+fun HubHomeScreen(
+    onOpenCategory: (String) -> Unit,
+    viewModel: HubHomeViewModel = viewModel()
+) {
     val uiState by viewModel.uiState.collectAsState()
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // Material 1: Liquid Water Caustic Backdrop
         WaterSurfaceBackground(modifier = Modifier.fillMaxSize())
 
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Spacer(modifier = Modifier.height(44.dp))
-            Text(text = "Hub", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2B2B2BL))
-            Spacer(modifier = Modifier.height(28.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)
+        ) {
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(
+                text = "Hub",
+                fontSize = 28.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.4).sp,
+                color = Color(0xFF2B2729)
+            )
+            Spacer(modifier = Modifier.height(22.dp))
 
             if (uiState.isLoading) {
-                Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFFD48BA0L))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(240.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = Color(0xFFC47E94))
                 }
             } else {
                 uiState.categories.forEach { category ->
+                    // Material 2: Thick Refractive Water-Glass Card
                     WaterGlassCard(onClick = { onOpenCategory(category.id) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Material 3: Glossy Illustrated Acrylic Tile
                             CategoryThumb(category = category)
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column {
-                                Text(text = category.title, fontSize = 24.sp, fontWeight = FontWeight.Medium, color = Color(0xFF262626L))
+                            Spacer(modifier = Modifier.width(18.dp))
+                            Column(verticalArrangement = Arrangement.Center) {
+                                Text(
+                                    text = category.title,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.2).sp,
+                                    color = Color(0xFF252224)
+                                )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(text = category.countLabel, fontSize = 16.sp, color = Color(0xFF6E6E6EL))
+                                Text(
+                                    text = category.countLabel,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = Color(0xFF6E676B)
+                                )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
                 }
-                Spacer(modifier = Modifier.height(90.dp))
+                Spacer(modifier = Modifier.height(104.dp))
             }
         }
     }
 }
 
+/**
+ * MATERIAL 3: Glossy Illustrated Acrylic Tile
+ * Badge thumbnail berlapis kilau resin/kaca basah dengan ilustrasi vektor per kategori.
+ */
 @Composable
 private fun CategoryThumb(category: HubCategory) {
+    val tileShape = RoundedCornerShape(18.dp)
     Box(
-        modifier = Modifier.size(76.dp).clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(Color(category.startColor), Color(category.endColor))))
-            .border(1.dp, Color.White.copy(0.8f), RoundedCornerShape(16.dp)),
+        modifier = Modifier
+            .size(76.dp)
+            .shadow(
+                elevation = 5.dp,
+                shape = tileShape,
+                ambientColor = Color(0x285B424D),
+                spotColor = Color(0x334D3640)
+            )
+            .clip(tileShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Color(category.startColor), Color(category.endColor)),
+                    start = Offset.Zero,
+                    end = Offset(180f, 180f)
+                )
+            )
+            .border(1.1.dp, Color.White.copy(alpha = 0.88f), tileShape),
         contentAlignment = Alignment.Center
     ) {
         if (category.thumbRes != 0) {
-            Image(painter = painterResource(id = category.thumbRes), contentDescription = category.title,
-                modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            Image(
+                painter = painterResource(id = category.thumbRes),
+                contentDescription = category.title,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop
+            )
         } else {
-            Text(text = category.title.take(1), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Canvas(modifier = Modifier.matchParentSize()) {
+                when (category.style) {
+                    HubCategoryStyle.ANIME -> drawAnimeIllustration()
+                    HubCategoryStyle.KOMIK -> drawKomikIllustration()
+                    HubCategoryStyle.DONGHUA -> drawDonghuaIllustration()
+                    HubCategoryStyle.DONGHUB -> drawDonghubIllustration()
+                }
+            }
+
+            if (category.style == HubCategoryStyle.DONGHUB) {
+                Text(
+                    text = "Hub",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.3).sp,
+                    color = Color(0xFF9F6478),
+                    modifier = Modifier.offset(y = 2.dp)
+                )
+            }
         }
+
+        // Lapisan kilau kaca basah di atas thumbnail (Material 3 top gloss)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.White.copy(alpha = 0.42f),
+                            0.42f to Color.White.copy(alpha = 0.06f),
+                            1.0f to Color(0xFF3E2C34).copy(alpha = 0.06f)
+                        )
+                    )
+                )
+        )
     }
+}
+
+private fun DrawScope.drawAnimeIllustration() {
+    val w = size.width
+    val h = size.height
+    // Langit sakura pastel
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFFA9D6F5), Color(0xFFF6C2D4), Color(0xFFFDE6EE))
+        )
+    )
+    // Cahaya bokeh lembut
+    drawCircle(Color.White.copy(alpha = 0.45f), radius = w * 0.24f, center = Offset(w * 0.72f, h * 0.28f))
+    drawCircle(Color(0xFFFFE5EE).copy(alpha = 0.55f), radius = w * 0.30f, center = Offset(w * 0.28f, h * 0.76f))
+
+    // Ranting sakura
+    val branch = Path().apply {
+        moveTo(0f, h * 0.32f)
+        quadraticTo(w * 0.42f, h * 0.26f, w * 0.78f, h * 0.46f)
+    }
+    drawPath(branch, color = Color(0xFF7D5A68).copy(alpha = 0.65f), style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+
+    // Bunga sakura 5 kelopak
+    drawSakuraFlower(center = Offset(w * 0.32f, h * 0.30f), radius = w * 0.13f, color = Color(0xFFFF8FB1))
+    drawSakuraFlower(center = Offset(w * 0.66f, h * 0.44f), radius = w * 0.14f, color = Color(0xFFFFA5C0))
+    drawSakuraFlower(center = Offset(w * 0.48f, h * 0.66f), radius = w * 0.11f, color = Color(0xFFFF7AA2))
+    // Kelopak melayang
+    drawCircle(Color.White.copy(alpha = 0.85f), radius = 3.2f, center = Offset(w * 0.22f, h * 0.62f))
+    drawCircle(Color(0xFFFF94B4), radius = 3.6f, center = Offset(w * 0.80f, h * 0.72f))
+}
+
+private fun DrawScope.drawSakuraFlower(center: Offset, radius: Float, color: Color) {
+    for (i in 0 until 5) {
+        val angle = Math.toRadians((i * 72.0) - 90.0)
+        val px = center.x + (cos(angle) * radius * 0.58f).toFloat()
+        val py = center.y + (sin(angle) * radius * 0.58f).toFloat()
+        drawCircle(color = color, radius = radius * 0.46f, center = Offset(px, py))
+    }
+    drawCircle(color = Color(0xFFFFF3F7), radius = radius * 0.24f, center = center)
+}
+
+private fun DrawScope.drawKomikIllustration() {
+    val w = size.width
+    val h = size.height
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFFF7EBEF), Color(0xFFE7D7DE))
+        )
+    )
+    val pad = w * 0.11f
+    val gap = w * 0.06f
+    val cellW = (w - pad * 2 - gap) / 2f
+    val cellH = (h - pad * 2 - gap) / 2f
+    val stroke = Stroke(width = 2.2f)
+    val ink = Color(0xFF6B535D).copy(alpha = 0.65f)
+
+    // 4 Panel komik klasik
+    val rects = listOf(
+        Offset(pad, pad) to Size(cellW, cellH * 1.12f),
+        Offset(pad + cellW + gap, pad) to Size(cellW, cellH * 0.88f),
+        Offset(pad, pad + cellH * 1.12f + gap) to Size(cellW, cellH * 0.88f),
+        Offset(pad + cellW + gap, pad + cellH * 0.88f + gap) to Size(cellW, cellH * 1.12f)
+    )
+    rects.forEachIndexed { idx, (tl, sz) ->
+        drawRoundRect(
+            color = if (idx % 2 == 0) Color.White.copy(alpha = 0.82f) else Color(0xFFF3DFE6),
+            topLeft = tl,
+            size = sz,
+            cornerRadius = CornerRadius(6f, 6f)
+        )
+        drawRoundRect(
+            color = ink,
+            topLeft = tl,
+            size = sz,
+            cornerRadius = CornerRadius(6f, 6f),
+            style = stroke
+        )
+    }
+    // Aksen garis aksi & balon dialog
+    drawLine(ink, Offset(pad + 6f, pad + 10f), Offset(pad + cellW - 6f, pad + cellH * 0.85f), strokeWidth = 1.8f)
+    drawCircle(Color.White, radius = cellW * 0.30f, center = Offset(pad + cellW + gap + cellW * 0.5f, pad + cellH * 0.44f))
+    drawCircle(ink, radius = cellW * 0.30f, center = Offset(pad + cellW + gap + cellW * 0.5f, pad + cellH * 0.44f), style = stroke)
+}
+
+private fun DrawScope.drawDonghuaIllustration() {
+    val w = size.width
+    val h = size.height
+    // Langit senja giok & kabut keemasan
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF9DBBD4), Color(0xFFD5E1EA), Color(0xFFF1ECE4))
+        )
+    )
+    // Bulan purnama xianxia
+    drawCircle(
+        color = Color(0xFFFFFBF2).copy(alpha = 0.90f),
+        radius = w * 0.16f,
+        center = Offset(w * 0.70f, h * 0.28f)
+    )
+    // Gunung jauh
+    val backMountain = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.58f)
+        lineTo(w * 0.34f, h * 0.34f)
+        lineTo(w * 0.66f, h * 0.56f)
+        lineTo(w, h * 0.38f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(backMountain, color = Color(0xFF6B859C).copy(alpha = 0.55f))
+
+    // Gunung depan
+    val frontMountain = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.72f)
+        lineTo(w * 0.26f, h * 0.52f)
+        lineTo(w * 0.58f, h * 0.74f)
+        lineTo(w * 0.84f, h * 0.48f)
+        lineTo(w, h * 0.66f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(frontMountain, color = Color(0xFF3E5366).copy(alpha = 0.78f))
+
+    // Kabut awan melintang
+    drawRoundRect(
+        color = Color.White.copy(alpha = 0.55f),
+        topLeft = Offset(w * 0.08f, h * 0.62f),
+        size = Size(w * 0.62f, h * 0.10f),
+        cornerRadius = CornerRadius(20f, 20f)
+    )
+}
+
+private fun DrawScope.drawDonghubIllustration() {
+    val w = size.width
+    val h = size.height
+    val c = Offset(w * 0.5f, h * 0.47f)
+    val r = w * 0.31f
+    val globeColor = Color(0xFFB8798E).copy(alpha = 0.52f)
+    val stroke = Stroke(width = 2.4f)
+
+    // Lingkaran globe wireframe
+    drawCircle(color = globeColor, radius = r, center = c, style = stroke)
+    // Garis bujur elips
+    drawOval(
+        color = globeColor,
+        topLeft = Offset(c.x - r * 0.52f, c.y - r),
+        size = Size(r * 1.04f, r * 2f),
+        style = stroke
+    )
+    // Garis lintang atas & bawah
+    drawLine(globeColor, Offset(c.x - r * 0.86f, c.y - r * 0.44f), Offset(c.x + r * 0.86f, c.y - r * 0.44f), strokeWidth = 2.2f)
+    drawLine(globeColor, Offset(c.x - r * 0.86f, c.y + r * 0.44f), Offset(c.x + r * 0.86f, c.y + r * 0.44f), strokeWidth = 2.2f)
+
+    // Pita kaca di tengah tempat teks "Hub" berada
+    drawRoundRect(
+        color = Color(0xFFF9EEF1).copy(alpha = 0.88f),
+        topLeft = Offset(w * 0.16f, h * 0.37f),
+        size = Size(w * 0.68f, h * 0.24f),
+        cornerRadius = CornerRadius(10f, 10f)
+    )
 }

@@ -1,12 +1,51 @@
 package com.jayra.app.ui.hub
 
+enum class HubCategoryStyle {
+    ANIME,
+    KOMIK,
+    DONGHUA,
+    DONGHUB
+}
+
 class HubRepository {
     fun getCategories(): List<HubCategory> {
         return listOf(
-            HubCategory("anime", "Anime", "4.820+ Judul", 0, 0xFFF5A8C0L, 0xFFB7D9F0L),
-            HubCategory("komik", "Komik", "2.650+ Judul", 0, 0xFFF3C9D6L, 0xFFEADCE2L),
-            HubCategory("donghua", "Donghua", "3.140+ Judul", 0, 0xFFB9CFE2L, 0xFFE8E3DAL),
-            HubCategory("donghub", "Donghub", "4.980+ Judul", 0, 0xFFF6D7DEL, 0xFFF0E4E8L)
+            HubCategory(
+                id = "anime",
+                title = "Anime",
+                countLabel = "4.820+ Judul",
+                thumbRes = 0,
+                startColor = 0xFFF7B8CCL,
+                endColor = 0xFFB8DCF2L,
+                style = HubCategoryStyle.ANIME
+            ),
+            HubCategory(
+                id = "komik",
+                title = "Komik",
+                countLabel = "2.650+ Judul",
+                thumbRes = 0,
+                startColor = 0xFFF4DCE4L,
+                endColor = 0xFFE6D5DCL,
+                style = HubCategoryStyle.KOMIK
+            ),
+            HubCategory(
+                id = "donghua",
+                title = "Donghua",
+                countLabel = "3.140+ Judul",
+                thumbRes = 0,
+                startColor = 0xFFBED3E4L,
+                endColor = 0xFFECE6DDL,
+                style = HubCategoryStyle.DONGHUA
+            ),
+            HubCategory(
+                id = "donghub",
+                title = "Donghub",
+                countLabel = "4.980+ Judul",
+                thumbRes = 0,
+                startColor = 0xFFF9EEF1L,
+                endColor = 0xFFECE0E5L,
+                style = HubCategoryStyle.DONGHUB
+            )
         )
     }
 }
@@ -17,5 +56,6 @@ data class HubCategory(
     val countLabel: String,
     val thumbRes: Int,
     val startColor: Long,
-    val endColor: Long
+    val endColor: Long,
+    val style: HubCategoryStyle = HubCategoryStyle.ANIME
 )
