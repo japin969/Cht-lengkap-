@@ -2,6 +2,12 @@
 
 package com.jayra.app.ui.main
 
+import com.jayra.app.ui.hub.HubHomeScreen
+import com.jayra.app.ui.anime.AnimeHomeScreen
+import com.jayra.app.ui.komik.KomikHomeScreen
+import com.jayra.app.ui.donghua.DonghuaHomeScreen
+import com.jayra.app.ui.donghub.DonghubHomeScreen
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -175,7 +181,7 @@ class MainViewModel(
             icon = Icons.Rounded.MusicNote
         ),
         NavItem(
-            route = ROUTE_DRAMA_HOME,
+            route = ROUTE_HUB,
             icon = Icons.Rounded.PlayArrow,
             label = "VidHub"
         ),
@@ -216,7 +222,7 @@ class MainViewModel(
         const val ROUTE_CHAT_LIST = "chat_list"
         const val ROUTE_CALLS = "calls"
         const val ROUTE_MUSIC_HOME = "music_home"
-    const val ROUTE_DRAMA_HOME = "drama_home"
+    const val ROUTE_HUB = "hub"
     const val ROUTE_DRAMA_DETAIL = "drama_detail?url={url}"
     const val ROUTE_KOMIK_DETAIL = "komik_detail?slug={slug}"
     const val ROUTE_KOMIK_READER = "komik_reader?slug={slug}"
@@ -229,7 +235,7 @@ class MainViewModel(
             ROUTE_CHAT_LIST,
             ROUTE_CALLS,
             ROUTE_MUSIC_HOME,
-            ROUTE_DRAMA_HOME,
+            ROUTE_HUB,
             ROUTE_SETTINGS
         )
     }
@@ -361,12 +367,19 @@ fun MainScreen(
                                 4 -> "settings"
                                 else -> "chat_list"
                             }
-                            navController.navigate(route) {
-                                popUpTo(MainViewModel.ROUTE_CHAT_LIST) {
-                                    saveState = true
+                            if (currentRoute != route) {
+                                navController.navigate(route) {
+                                    val hasChatRoot = runCatching {
+                                        navController.getBackStackEntry(MainViewModel.ROUTE_CHAT_LIST)
+                                    }.isSuccess
+                                    if (hasChatRoot) {
+                                        popUpTo(MainViewModel.ROUTE_CHAT_LIST) {
+                                            saveState = true
+                                        }
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
                         }
                     )
@@ -718,18 +731,44 @@ private fun MainNavigationGraph(
             )
         }
 
-        composable(MainViewModel.ROUTE_DRAMA_HOME) {
-            com.jayra.app.ui.VidHubScreen(
-                onDramaClick = { url ->
-                    val encoded = java.net.URLEncoder.encode(url, "UTF-8")
-                    navController.navigate("drama_detail?url=$encoded")
-                },
+        composable(MainViewModel.ROUTE_HUB) {
+            HubHomeScreen(
+                onOpenCategory = { categoryId ->
+                    when (categoryId) {
+                        "anime" -> navController.navigate("anime_home")
+                        "komik" -> navController.navigate("komik_home")
+                        "donghua" -> navController.navigate("donghua_home")
+                        "donghub" -> navController.navigate("donghub_home")
+                    }
+                }
+            )
+        }
+        composable("anime_home") {
+            AnimeHomeScreen(
                 onAnimeClick = { url ->
                     val encoded = java.net.URLEncoder.encode(url, "UTF-8")
                     navController.navigate("anime_detail?url=$encoded")
-                },
+                }
+            )
+        }
+        composable("komik_home") {
+            KomikHomeScreen(
                 onKomikClick = { slug ->
                     navController.navigate("komik_detail?slug=$slug")
+                }
+            )
+        }
+        composable("donghua_home") {
+            DonghuaHomeScreen(
+                onDonghuaClick = { url ->
+                    navController.navigate("donghua_detail?url=$url")
+                }
+            )
+        }
+        composable("donghub_home") {
+            DonghubHomeScreen(
+                onDonghubClick = { url ->
+                    navController.navigate("donghub_detail?url=$url")
                 }
             )
         }

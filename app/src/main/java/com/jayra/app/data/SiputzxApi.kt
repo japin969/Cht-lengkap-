@@ -37,6 +37,15 @@ interface SiputzxApi {
         @Query("temperature") temperature: Float = 0.7f
     ): Response<AIResponse>
 
+    // ── Apple Music Search ──────────────────────────────────────────
+    // Expand results: panggil method ini beberapa kali dengan region
+    // berbeda (id, us, my, sg) secara paralel dari ViewModel.
+    @GET("api/s/applemusic")
+    suspend fun searchAppleMusic(
+        @Query("query") query: String,
+        @Query("region") region: String
+    ): Response<AppleMusicResponse>
+
     companion object {
         private const val AI_BASE_URL = "https://api.siputzx.my.id/"
         private const val BROWSER_UA =
