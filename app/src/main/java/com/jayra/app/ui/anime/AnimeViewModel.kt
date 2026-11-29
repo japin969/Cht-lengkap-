@@ -23,6 +23,7 @@ import com.jayra.app.data.BloggerStreamExtractor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -537,12 +538,22 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val directStreams = withContext(Dispatchers.IO) {
-                val resolved = mutableListOf<AnimeStreamServer>()
-                for (mirror in allRawMirrors) {
-                    val streams = BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
-                    resolved.addAll(streams)
-                }
-                resolved.distinctBy { it.url }
+                allRawMirrors
+                    .map { mirror ->
+                        async { BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror) }
+                    }
+                    .awaitAll()
+                    .flatten()
+                    .distinctBy { it.url }
+                    .sortedByDescending { srv ->
+                        when {
+                            srv.url.contains("pixeldrain.com", ignoreCase = true) -> 10
+                            srv.name.contains("Pixel", ignoreCase = true) -> 9
+                            srv.quality.contains("1080") -> 8
+                            srv.quality.contains("720") -> 7
+                            else -> 5
+                        }
+                    }
             }
 
             val resolvedAnimeSlug = epData?.detailSlug ?: epData?.animeSlug ?: fallbackAnimeSlug

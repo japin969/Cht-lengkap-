@@ -57,14 +57,24 @@ data class AnimeCardItem(
             ?: title?.takeIf { it.isNotBlank() }
             ?: "Anime"
 
+    private fun normalizeMediaUrl(raw: String?): String? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return when {
+            trimmed.startsWith("//") -> "https:$trimmed"
+            trimmed.startsWith("/") -> "https://v10.animekompi.sbs$trimmed"
+            trimmed.startsWith("http://") -> trimmed.replaceFirst("http://", "https://")
+            else -> trimmed
+        }
+    }
+
     val bestImage: String?
-        get() = poster?.takeIf { it.isNotBlank() }
-            ?: image?.takeIf { it.isNotBlank() }
-            ?: cover?.takeIf { it.isNotBlank() }
-            ?: banner?.takeIf { it.isNotBlank() }
+        get() = normalizeMediaUrl(poster)
+            ?: normalizeMediaUrl(image)
+            ?: normalizeMediaUrl(cover)
+            ?: normalizeMediaUrl(banner)
 
     val bestBanner: String?
-        get() = banner?.takeIf { it.isNotBlank() } ?: bestImage
+        get() = normalizeMediaUrl(banner) ?: bestImage
 
     val resolvedSlug: String
         get() = animeSlug?.takeIf { it.isNotBlank() }

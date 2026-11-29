@@ -26,8 +26,8 @@ object NetworkClient {
 
     private val dohBootstrapClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
             .build()
     }
 
@@ -35,10 +35,25 @@ object NetworkClient {
         val h = hostname.lowercase()
         return h.endsWith("animekompi.sbs") ||
             h.endsWith("sankavollerei.web.id") ||
+            h.endsWith("pixeldrain.com") ||
+            h.endsWith("mp4upload.com") ||
             h.contains("vidhide") ||
             h.contains("abyssplayer") ||
             h.contains("filelions") ||
             h.contains("streamwish")
+    }
+
+    private fun fallbackCloudflareAddresses(hostname: String): List<InetAddress> {
+        val h = hostname.lowercase()
+        return if (h.endsWith("animekompi.sbs")) {
+            listOf("104.21.94.207", "172.67.140.12").mapNotNull { ip ->
+                runCatching {
+                    InetAddress.getByAddress(hostname, InetAddress.getByName(ip).address)
+                }.getOrNull()
+            }
+        } else {
+            emptyList()
+        }
     }
 
     private fun resolveViaDoh(hostname: String): List<InetAddress> {
@@ -51,8 +66,10 @@ object NetworkClient {
 
         val encoded = URLEncoder.encode(hostname, "UTF-8")
         val dohEndpoints = listOf(
+            "https://1.0.0.1/dns-query?name=$encoded&type=A",
             "https://1.1.1.1/dns-query?name=$encoded&type=A",
-            "https://dns.google/resolve?name=$encoded&type=A"
+            "https://8.8.8.8/resolve?name=$encoded&type=A",
+            "https://9.9.9.9:5053/dns-query?name=$encoded&type=A"
         )
 
         for (endpoint in dohEndpoints) {
@@ -84,11 +101,21 @@ object NetworkClient {
             if (resolved.isNotEmpty()) {
                 dnsCache[hostname] = DnsCacheEntry(
                     addresses = resolved,
-                    expiresAtMillis = now + TimeUnit.MINUTES.toMillis(15)
+                    expiresAtMillis = now + TimeUnit.MINUTES.toMillis(20)
                 )
                 return resolved
             }
         }
+
+        val cfFallback = fallbackCloudflareAddresses(hostname)
+        if (cfFallback.isNotEmpty()) {
+            dnsCache[hostname] = DnsCacheEntry(
+                addresses = cfFallback,
+                expiresAtMillis = now + TimeUnit.MINUTES.toMillis(10)
+            )
+            return cfFallback
+        }
+
         return emptyList()
     }
 
@@ -122,6 +149,8 @@ object NetworkClient {
                 }
                 if (host.endsWith("animekompi.sbs") && original.header("Referer") == null) {
                     reqBuilder.header("Referer", "https://v10.animekompi.sbs/")
+                } else if (host.endsWith("pixeldrain.com") && original.header("Referer") == null) {
+                    reqBuilder.header("Referer", "https://pixeldrain.com/")
                 }
                 chain.proceed(reqBuilder.build())
             }

@@ -48,7 +48,8 @@ import com.jayra.app.data.AnimeEpisodeItem
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.jayra.app.data.NetworkClient
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -1006,12 +1007,11 @@ fun JayraCustomExoPlayer(
 ) {
     val context = LocalContext.current
     val exoPlayer = remember(videoUrl) {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+        val httpFactory = OkHttpDataSource.Factory(NetworkClient.okHttpClient)
+            .setUserAgent(NetworkClient.BROWSER_UA)
             .setDefaultRequestProperties(
                 mapOf("Referer" to "https://v10.animekompi.sbs/")
             )
-            .setAllowCrossProtocolRedirects(true)
 
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
