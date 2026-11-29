@@ -307,3 +307,44 @@ data class AnimeSettingsData(
     @Json(name = "notice") val notice: String? = null,
     @Json(name = "promoEnabled") val promoEnabled: Boolean? = null
 )
+
+// Computed compatibility extensions for Netflix Anime UI
+val AnimeDetailData.alternativeTitle: String?
+    get() = altTitles?.takeIf { it.isNotBlank() } ?: alterTitle?.takeIf { it.isNotBlank() }
+
+val AnimeDetailData.released: String?
+    get() = year?.toString() ?: season?.takeIf { it.isNotBlank() }
+
+val AnimeDetailData.displayTitle: String
+    get() = title?.takeIf { it.isNotBlank() } ?: "Tanpa Judul"
+
+val AnimeDetailData.totalEpisodes: String?
+    get() = episodes?.size?.takeIf { it > 0 }?.let { "$it Episode" }
+
+val AnimeGenreTag.displayName: String
+    get() = name?.takeIf { it.isNotBlank() } ?: slug.orEmpty()
+
+val AnimeGenreTag.resolvedSlug: String
+    get() = slug?.takeIf { it.isNotBlank() } ?: name.orEmpty().lowercase().replace(" ", "-")
+
+val AnimeEpisodeItem.displayTitle: String
+    get() = title?.takeIf { it.isNotBlank() } ?: "Episode $displayNumber"
+
+val AnimeEpisodeStreamData.displayTitle: String
+    get() = title?.takeIf { it.isNotBlank() }
+        ?: animeTitle?.takeIf { it.isNotBlank() }
+        ?: "Episode ${episode ?: "-"}"
+
+val AnimeEpisodeStreamData.resolvedSlug: String
+    get() = slug?.takeIf { it.isNotBlank() }
+        ?: detailSlug?.takeIf { it.isNotBlank() }
+        ?: animeSlug.orEmpty()
+
+val AnimeDanmakuItem.resolvedText: String
+    get() = displayText
+
+val AnimeCommentItem.resolvedAuthor: String
+    get() = name?.takeIf { it.isNotBlank() } ?: "Penonton"
+
+val AnimeCommentItem.resolvedContent: String
+    get() = body?.takeIf { it.isNotBlank() } ?: ""

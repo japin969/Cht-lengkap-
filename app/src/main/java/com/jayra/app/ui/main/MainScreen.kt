@@ -745,12 +745,7 @@ private fun MainNavigationGraph(
             )
         }
         composable("anime_home") {
-            AnimeHomeScreen(
-                onAnimeClick = { url ->
-                    val encoded = java.net.URLEncoder.encode(url, "UTF-8")
-                    navController.navigate("anime_detail?url=$encoded")
-                }
-            )
+            AnimeHomeScreen()
         }
         composable("komik_home") {
             KomikHomeScreen(
@@ -779,13 +774,12 @@ private fun MainNavigationGraph(
             arguments = listOf(androidx.navigation.navArgument("url") { type = androidx.navigation.NavType.StringType; defaultValue = "" })
         ) { backStackEntry ->
             val url = backStackEntry.arguments?.getString("url") ?: ""
-            val decoded = java.net.URLDecoder.decode(url, "UTF-8")
+            val decoded = java.net.URLDecoder.decode(url, "UTF-8").trimEnd('/').substringAfterLast('/')
+            val vm: com.jayra.app.ui.anime.AnimeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
             com.jayra.app.ui.anime.AnimeDetailScreen(
-                animeUrl = decoded,
-                onPlayEpisode = { epUrl ->
-                    val epEncoded = java.net.URLEncoder.encode(epUrl, "UTF-8")
-                    navController.navigate("anime_player?url=$epEncoded")
-                }
+                animeSlug = decoded,
+                viewModel = vm,
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -794,18 +788,13 @@ private fun MainNavigationGraph(
             arguments = listOf(androidx.navigation.navArgument("url") { type = androidx.navigation.NavType.StringType; defaultValue = "" })
         ) { backStackEntry ->
             val url = backStackEntry.arguments?.getString("url") ?: ""
-            val decoded = java.net.URLDecoder.decode(url, "UTF-8")
+            val decoded = java.net.URLDecoder.decode(url, "UTF-8").trimEnd('/').substringAfterLast('/')
             val vm: com.jayra.app.ui.anime.AnimeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-            val state by vm.uiState.collectAsState()
-            LaunchedEffect(decoded) { vm.loadStream(decoded) }
-            val stream = state.streamUrl
-            if (stream.isNullOrBlank()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                com.jayra.app.ui.anime.AnimePlayerScreen(videoUrl = stream ?: "")
-            }
+            com.jayra.app.ui.anime.AnimeNativePlayerScreen(
+                episodeSlug = decoded,
+                viewModel = vm,
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable(

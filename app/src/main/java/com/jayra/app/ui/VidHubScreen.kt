@@ -123,7 +123,7 @@ fun VidHubScreen(
         ) {
             when (selectedTab) {
                 0 -> DramaScreen(onDramaClick = onDramaClick)
-                1 -> AnimeHomeScreen(onAnimeClick = onAnimeClick)
+                1 -> AnimeHomeScreen()
                 2 -> KomikHomeScreen(onKomikClick = onKomikClick)
             }
         }
