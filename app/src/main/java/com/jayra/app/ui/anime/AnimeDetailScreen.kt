@@ -1088,17 +1088,25 @@ fun JayraCustomExoPlayer(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        playerErrorMsg = null
-                        isBuffering = true
-                        exoPlayer.prepare()
-                        exoPlayer.playWhenReady = true
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914)),
-                    shape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFE50914))
+                        .iosSpringClickable(pressedScale = 0.94f) {
+                            playerErrorMsg = null
+                            isBuffering = true
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Muat Ulang Stream", color = Color.White, fontSize = 12.sp)
+                    Text(
+                        text = "Muat Ulang Stream",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
