@@ -122,7 +122,6 @@ fun KomikHomeScreen(
             .fillMaxSize()
             .background(bgColor)
     ) {
-        // iOS Search Pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,7 +178,6 @@ fun KomikHomeScreen(
             }
         }
 
-        // Mode Pencarian
         if (state.searchQuery.isNotBlank()) {
             when {
                 state.isSearching -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -209,7 +207,6 @@ fun KomikHomeScreen(
             return
         }
 
-        // Filter Chips Tipe Komik
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)

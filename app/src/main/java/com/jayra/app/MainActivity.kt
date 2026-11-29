@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
@@ -36,6 +37,8 @@ import com.jayra.app.model.NavItem
 import com.jayra.app.service.MyFirebaseMessagingService
 import com.jayra.app.ui.main.JayraBottomNavigationBar
 import com.jayra.app.ui.main.MainScreen
+import com.jayra.app.ui.theme.JayraDarkChatBg
+import com.jayra.app.ui.theme.JayraLightChatBg
 import com.jayra.app.ui.theme.JayraTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -87,7 +90,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             JayraTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = if (isSystemInDarkTheme()) JayraDarkChatBg else JayraLightChatBg
+                ) {
                     MainScreen(
                         initialChatId = pendingChatId,
                         initialCallParticipantId = pendingCallParticipantId,
