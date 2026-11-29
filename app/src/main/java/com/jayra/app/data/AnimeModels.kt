@@ -14,7 +14,10 @@ data class AnimeApiEnvelope<T>(
 data class AnimeGenreTag(
     @Json(name = "slug") val slug: String? = null,
     @Json(name = "name") val name: String? = null
-)
+) {
+    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: slug.orEmpty()
+    val resolvedSlug: String get() = slug?.takeIf { it.isNotBlank() } ?: name.orEmpty().lowercase().replace(" ", "-")
+}
 
 @Immutable
 data class AnimeCardItem(
@@ -146,6 +149,9 @@ data class AnimeEpisodeItem(
             ?: episode?.takeIf { it.isNotBlank() }
             ?: number?.toString()
             ?: "-"
+
+    val displayTitle: String
+        get() = title?.takeIf { it.isNotBlank() } ?: "Episode $displayNumber"
 }
 
 @Immutable
@@ -195,6 +201,18 @@ data class AnimeDetailData(
             val score = rating?.toDoubleOrNull() ?: return 95
             return (score * 10.0).toInt().coerceIn(70, 99)
         }
+
+    val alternativeTitle: String?
+        get() = altTitles?.takeIf { it.isNotBlank() } ?: alterTitle?.takeIf { it.isNotBlank() }
+
+    val released: String?
+        get() = year?.toString() ?: season?.takeIf { it.isNotBlank() }
+
+    val displayTitle: String
+        get() = title?.takeIf { it.isNotBlank() } ?: "Tanpa Judul"
+
+    val totalEpisodes: String?
+        get() = episodes?.size?.takeIf { it > 0 }?.let { "$it Episode" }
 }
 
 @Immutable
@@ -250,7 +268,17 @@ data class AnimeEpisodeStreamData(
     @Json(name = "next") val next: AnimeEpisodeItem? = null,
     @Json(name = "default_iframe") val defaultIframe: String? = null,
     @Json(name = "mirrors") val mirrors: List<AnimeMirrorRaw>? = null
-)
+) {
+    val displayTitle: String
+        get() = title?.takeIf { it.isNotBlank() }
+            ?: animeTitle?.takeIf { it.isNotBlank() }
+            ?: "Episode ${episode ?: "-"}"
+
+    val resolvedSlug: String
+        get() = slug?.takeIf { it.isNotBlank() }
+            ?: detailSlug?.takeIf { it.isNotBlank() }
+            ?: animeSlug.orEmpty()
+}
 
 data class AnimeMirrorsWrapper(
     @Json(name = "mirrors") val mirrors: List<AnimeMirrorRaw>? = null
@@ -275,6 +303,7 @@ data class AnimeDanmakuItem(
     @Json(name = "name") val name: String? = null
 ) {
     val displayText: String get() = text ?: body ?: message ?: ""
+    val resolvedText: String get() = displayText
 }
 
 @Immutable
@@ -289,7 +318,10 @@ data class AnimeCommentItem(
     @Json(name = "avatar") val avatar: String? = null,
     @Json(name = "replyToName") val replyToName: String? = null,
     @Json(name = "replyCount") val replyCount: Int? = null
-)
+) {
+    val resolvedAuthor: String get() = name?.takeIf { it.isNotBlank() } ?: "Penonton"
+    val resolvedContent: String get() = body?.takeIf { it.isNotBlank() } ?: ""
+}
 
 @Immutable
 data class AnimeReactionsData(
@@ -307,44 +339,3 @@ data class AnimeSettingsData(
     @Json(name = "notice") val notice: String? = null,
     @Json(name = "promoEnabled") val promoEnabled: Boolean? = null
 )
-
-// Computed compatibility extensions for Netflix Anime UI
-val AnimeDetailData.alternativeTitle: String?
-    get() = altTitles?.takeIf { it.isNotBlank() } ?: alterTitle?.takeIf { it.isNotBlank() }
-
-val AnimeDetailData.released: String?
-    get() = year?.toString() ?: season?.takeIf { it.isNotBlank() }
-
-val AnimeDetailData.displayTitle: String
-    get() = title?.takeIf { it.isNotBlank() } ?: "Tanpa Judul"
-
-val AnimeDetailData.totalEpisodes: String?
-    get() = episodes?.size?.takeIf { it > 0 }?.let { "$it Episode" }
-
-val AnimeGenreTag.displayName: String
-    get() = name?.takeIf { it.isNotBlank() } ?: slug.orEmpty()
-
-val AnimeGenreTag.resolvedSlug: String
-    get() = slug?.takeIf { it.isNotBlank() } ?: name.orEmpty().lowercase().replace(" ", "-")
-
-val AnimeEpisodeItem.displayTitle: String
-    get() = title?.takeIf { it.isNotBlank() } ?: "Episode $displayNumber"
-
-val AnimeEpisodeStreamData.displayTitle: String
-    get() = title?.takeIf { it.isNotBlank() }
-        ?: animeTitle?.takeIf { it.isNotBlank() }
-        ?: "Episode ${episode ?: "-"}"
-
-val AnimeEpisodeStreamData.resolvedSlug: String
-    get() = slug?.takeIf { it.isNotBlank() }
-        ?: detailSlug?.takeIf { it.isNotBlank() }
-        ?: animeSlug.orEmpty()
-
-val AnimeDanmakuItem.resolvedText: String
-    get() = displayText
-
-val AnimeCommentItem.resolvedAuthor: String
-    get() = name?.takeIf { it.isNotBlank() } ?: "Penonton"
-
-val AnimeCommentItem.resolvedContent: String
-    get() = body?.takeIf { it.isNotBlank() } ?: ""

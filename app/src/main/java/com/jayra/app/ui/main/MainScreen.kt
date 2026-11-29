@@ -792,6 +792,8 @@ private fun MainNavigationGraph(
             val vm: com.jayra.app.ui.anime.AnimeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
             com.jayra.app.ui.anime.AnimeNativePlayerScreen(
                 episodeSlug = decoded,
+                animeSlug = "",
+                animeTitle = "",
                 viewModel = vm,
                 onBack = { navController.popBackStack() }
             )
