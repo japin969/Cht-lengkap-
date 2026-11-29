@@ -2,6 +2,12 @@ package com.jayra.app.data
 
 import androidx.compose.runtime.Immutable
 import com.squareup.moshi.Json
+import com.squareup.moshi.JsonAdapter
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.JsonWriter
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import java.lang.reflect.Type
 
 data class AnimeApiEnvelope<T>(
     @Json(name = "status") val status: String? = null,
@@ -23,7 +29,9 @@ data class AnimeGenreTag(
 data class AnimeCardItem(
     @Json(name = "id") val id: Int? = null,
     @Json(name = "title") val title: String? = null,
+    @Json(name = "anime_title") val animeTitle: String? = null,
     @Json(name = "slug") val slug: String? = null,
+    @Json(name = "anime_slug") val animeSlug: String? = null,
     @Json(name = "alt_title") val altTitle: String? = null,
     @Json(name = "poster") val poster: String? = null,
     @Json(name = "image") val image: String? = null,
@@ -32,7 +40,9 @@ data class AnimeCardItem(
     @Json(name = "rating") val rating: String? = null,
     @Json(name = "views") val views: Int? = null,
     @Json(name = "type") val type: String? = null,
+    @Json(name = "anime_type") val animeType: String? = null,
     @Json(name = "status") val status: String? = null,
+    @Json(name = "anime_status") val animeStatus: String? = null,
     @Json(name = "year") val year: Int? = null,
     @Json(name = "studio") val studio: String? = null,
     @Json(name = "synopsis") val synopsis: String? = null,
@@ -42,6 +52,11 @@ data class AnimeCardItem(
     @Json(name = "latest_episode") val latestEpisodeAlt: String? = null,
     @Json(name = "url") val url: String? = null
 ) {
+    val displayTitle: String
+        get() = animeTitle?.takeIf { it.isNotBlank() }
+            ?: title?.takeIf { it.isNotBlank() }
+            ?: "Anime"
+
     val bestImage: String?
         get() = poster?.takeIf { it.isNotBlank() }
             ?: image?.takeIf { it.isNotBlank() }
@@ -52,13 +67,23 @@ data class AnimeCardItem(
         get() = banner?.takeIf { it.isNotBlank() } ?: bestImage
 
     val resolvedSlug: String
-        get() = slug?.takeIf { it.isNotBlank() }
+        get() = animeSlug?.takeIf { it.isNotBlank() }
+            ?: slug?.takeIf { it.isNotBlank() }
             ?: url?.trimEnd('/')?.substringAfterLast('/').orEmpty()
+
+    val resolvedEpisodeSlug: String
+        get() = if (!animeSlug.isNullOrBlank() && !slug.isNullOrBlank()) slug else ""
+
+    val resolvedType: String?
+        get() = type?.takeIf { it.isNotBlank() } ?: animeType?.takeIf { it.isNotBlank() }
+
+    val resolvedStatus: String?
+        get() = status?.takeIf { it.isNotBlank() } ?: animeStatus?.takeIf { it.isNotBlank() }
 
     val displayBadge: String?
         get() = latestEpisode?.takeIf { it.isNotBlank() }
             ?: latestEpisodeAlt?.takeIf { it.isNotBlank() }
-            ?: episode?.takeIf { it.isNotBlank() }
+            ?: episode?.takeIf { it.isNotBlank() }?.let { if (it.all { ch -> ch.isDigit() || ch == '.' }) "Ep $it" else it }
 
     val matchPercent: Int
         get() {
@@ -69,15 +94,34 @@ data class AnimeCardItem(
 
 data class AnimeHomeData(
     @Json(name = "featured") val featured: List<AnimeCardItem>? = null,
+    @Json(name = "latestEpisodes") val latestEpisodes: List<AnimeCardItem>? = null,
+    @Json(name = "latest_episodes") val latestEpisodesAlt: List<AnimeCardItem>? = null,
     @Json(name = "latest") val latest: List<AnimeCardItem>? = null,
     @Json(name = "terbaru") val terbaru: List<AnimeCardItem>? = null,
+    @Json(name = "popularWeekly") val popularWeekly: List<AnimeCardItem>? = null,
+    @Json(name = "popular_weekly") val popularWeeklyAlt: List<AnimeCardItem>? = null,
+    @Json(name = "popularMonthly") val popularMonthly: List<AnimeCardItem>? = null,
+    @Json(name = "popularAllTime") val popularAllTime: List<AnimeCardItem>? = null,
     @Json(name = "ongoing") val ongoing: List<AnimeCardItem>? = null,
+    @Json(name = "completed") val completed: List<AnimeCardItem>? = null,
     @Json(name = "popular") val popular: List<AnimeCardItem>? = null,
+    @Json(name = "trendingToday") val trendingToday: List<AnimeCardItem>? = null,
+    @Json(name = "trending_today") val trendingTodayAlt: List<AnimeCardItem>? = null,
     @Json(name = "trending") val trending: List<AnimeCardItem>? = null,
     @Json(name = "batch") val batch: List<AnimeCardItem>? = null,
+    @Json(name = "movies") val movies: List<AnimeCardItem>? = null,
     @Json(name = "movie") val movie: List<AnimeCardItem>? = null,
     @Json(name = "upcoming") val upcoming: List<AnimeCardItem>? = null
-)
+) {
+    val resolvedLatest: List<AnimeCardItem>
+        get() = latestEpisodes ?: latestEpisodesAlt ?: terbaru ?: latest ?: emptyList()
+
+    val resolvedPopular: List<AnimeCardItem>
+        get() = trendingToday ?: trendingTodayAlt ?: popularWeekly ?: popularWeeklyAlt ?: popular ?: trending ?: popularAllTime ?: emptyList()
+
+    val resolvedMovies: List<AnimeCardItem>
+        get() = movies ?: movie ?: emptyList()
+}
 
 data class AnimeCatalogData(
     @Json(name = "animes") val animes: List<AnimeCardItem>? = null,
@@ -93,10 +137,79 @@ data class AnimeCatalogData(
         animes ?: results ?: items ?: list ?: nestedList ?: emptyList()
 }
 
+data class AnimeScheduleDayBucket(
+    @Json(name = "day") val day: String? = null,
+    @Json(name = "list") val list: List<AnimeCardItem>? = null,
+    @Json(name = "items") val items: List<AnimeCardItem>? = null
+)
+
 data class AnimeScheduleData(
     @Json(name = "schedule") val schedule: Map<String, List<AnimeCardItem>>? = null,
     @Json(name = "days") val days: Map<String, List<AnimeCardItem>>? = null
 )
+
+class AnimeUniversalJsonFactory : JsonAdapter.Factory {
+    override fun create(type: Type, annotations: MutableSet<out Annotation>, moshi: Moshi): JsonAdapter<*>? {
+        if (annotations.isNotEmpty()) return null
+        val rawType = Types.getRawType(type)
+
+        if (rawType == AnimeCatalogData::class.java) {
+            val listType = Types.newParameterizedType(List::class.java, AnimeCardItem::class.java)
+            val cardListAdapter: JsonAdapter<List<AnimeCardItem>> = moshi.adapter(listType)
+            val delegate: JsonAdapter<AnimeCatalogData> = moshi.nextAdapter(this, type, annotations)
+            return object : JsonAdapter<AnimeCatalogData>() {
+                override fun fromJson(reader: JsonReader): AnimeCatalogData? {
+                    return when (reader.peek()) {
+                        JsonReader.Token.BEGIN_ARRAY -> {
+                            val items = cardListAdapter.fromJson(reader).orEmpty()
+                            AnimeCatalogData(
+                                items = items,
+                                hasNext = items.size >= 12
+                            )
+                        }
+                        JsonReader.Token.NULL -> reader.nextNull()
+                        else -> delegate.fromJson(reader)
+                    }
+                }
+
+                override fun toJson(writer: JsonWriter, value: AnimeCatalogData?) {
+                    delegate.toJson(writer, value)
+                }
+            }
+        }
+
+        if (rawType == AnimeScheduleData::class.java) {
+            val bucketListType = Types.newParameterizedType(List::class.java, AnimeScheduleDayBucket::class.java)
+            val bucketListAdapter: JsonAdapter<List<AnimeScheduleDayBucket>> = moshi.adapter(bucketListType)
+            val delegate: JsonAdapter<AnimeScheduleData> = moshi.nextAdapter(this, type, annotations)
+            return object : JsonAdapter<AnimeScheduleData>() {
+                override fun fromJson(reader: JsonReader): AnimeScheduleData? {
+                    return when (reader.peek()) {
+                        JsonReader.Token.BEGIN_ARRAY -> {
+                            val buckets = bucketListAdapter.fromJson(reader).orEmpty()
+                            val mapped = linkedMapOf<String, List<AnimeCardItem>>()
+                            for (b in buckets) {
+                                val dayName = b.day?.trim().orEmpty()
+                                if (dayName.isNotBlank()) {
+                                    mapped[dayName] = b.list ?: b.items ?: emptyList()
+                                }
+                            }
+                            AnimeScheduleData(schedule = mapped)
+                        }
+                        JsonReader.Token.NULL -> reader.nextNull()
+                        else -> delegate.fromJson(reader)
+                    }
+                }
+
+                override fun toJson(writer: JsonWriter, value: AnimeScheduleData?) {
+                    delegate.toJson(writer, value)
+                }
+            }
+        }
+
+        return null
+    }
+}
 
 @Immutable
 data class AnimeTaxonomyItem(

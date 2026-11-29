@@ -209,7 +209,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             val schedule = scheduleDef.await()
             val settings = settingsDef.await()
 
-            val hasData = (home?.featured?.isNotEmpty() == true) || terbaru.isNotEmpty() || movie.isNotEmpty()
+            val hasData = (home?.featured?.isNotEmpty() == true) || (home?.resolvedLatest?.isNotEmpty() == true) || terbaru.isNotEmpty() || movie.isNotEmpty()
             val firstDay = schedule.keys.firstOrNull().orEmpty()
 
             _uiState.update {
@@ -471,6 +471,28 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== NATIVE PLAYER & EPISODE SOCIAL ENDPOINTS ====================
 
+    fun playFirstEpisodeOfAnime(animeSlug: String, animeTitle: String = "") {
+        if (animeSlug.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPlayerLoading = true, playerError = null) }
+            val detail = withContext(Dispatchers.IO) {
+                runCatching { api.getDetail(animeSlug).body()?.data }.getOrNull()
+            }
+            val firstEp = detail?.episodes?.lastOrNull() ?: detail?.episodes?.firstOrNull()
+            if (firstEp != null && firstEp.resolvedSlug.isNotBlank()) {
+                _uiState.update { it.copy(detailData = detail ?: it.detailData) }
+                playEpisode(
+                    episode = firstEp,
+                    animeSlug = animeSlug,
+                    animeTitle = detail?.displayTitle ?: animeTitle
+                )
+            } else {
+                _uiState.update { it.copy(isPlayerLoading = false) }
+                openDetail(animeSlug)
+            }
+        }
+    }
+
     fun playEpisode(episode: AnimeEpisodeItem, animeSlug: String = "", animeTitle: String = "") {
         val epSlug = episode.resolvedSlug
         if (epSlug.isBlank()) return
@@ -659,7 +681,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         list.forEach { item ->
             arr.put(
                 JSONObject().apply {
-                    put("title", item.title.orEmpty())
+                    put("title", item.displayTitle)
                     put("slug", item.resolvedSlug)
                     put("poster", item.bestImage.orEmpty())
                     put("rating", item.rating.orEmpty())

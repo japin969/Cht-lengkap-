@@ -245,7 +245,8 @@ private fun NetflixMainScaffold(
                         NetflixTab.MY_NETFLIX -> NetflixMyListTab(
                             state = state,
                             viewModel = viewModel,
-                            onExitAnimeModule = onExitAnimeModule
+                            onOpenSearch = { showSearchOverlay = true },
+                        onExitAnimeModule = onExitAnimeModule
                         )
                     }
                 }
@@ -419,7 +420,7 @@ private fun NetflixHomeTab(
                             NetflixBillboardHero(
                                 anime = hero,
                                 inMyList = inMyList,
-                                onPlay = { viewModel.openDetail(hero.resolvedSlug) },
+                                onPlay = { viewModel.playFirstEpisodeOfAnime(hero.resolvedSlug, hero.displayTitle) },
                                 onToggleMyList = { viewModel.toggleMyList(hero) },
                                 onInfo = { viewModel.openDetail(hero.resolvedSlug) }
                             )
@@ -465,7 +466,7 @@ private fun NetflixHomeTab(
 
                     val filter = state.homeCategoryFilter
                     if (filter == "Semua" || filter == "Series") {
-                        val top10 = (home?.popular ?: home?.trending ?: featuredList).take(10)
+                        val top10 = (home?.resolvedPopular.orEmpty().ifEmpty { featuredList }).take(10)
                         if (top10.isNotEmpty()) {
                             item(key = "row_top10") {
                                 NetflixCarouselRow(
@@ -479,7 +480,7 @@ private fun NetflixHomeTab(
                             }
                         }
 
-                        val latest = state.terbaruList.ifEmpty { home?.terbaru ?: home?.latest ?: emptyList() }
+                        val latest = state.terbaruList.ifEmpty { home?.resolvedLatest.orEmpty() }
                         if (latest.isNotEmpty()) {
                             item(key = "row_terbaru") {
                                 NetflixCarouselRow(
@@ -491,10 +492,36 @@ private fun NetflixHomeTab(
                                 )
                             }
                         }
+
+                        val ongoingList = home?.ongoing.orEmpty()
+                        if (ongoingList.isNotEmpty()) {
+                            item(key = "row_ongoing") {
+                                NetflixCarouselRow(
+                                    title = "Sedang Tayang (Ongoing)",
+                                    items = ongoingList,
+                                    onSeeAll = { viewModel.openCatalog("Anime Ongoing", "status", "ongoing") },
+                                    onSelect = { viewModel.openDetail(it.resolvedSlug) },
+                                    onTooltip = { viewModel.openTooltip(it.resolvedSlug) }
+                                )
+                            }
+                        }
+
+                        val completedList = home?.completed.orEmpty()
+                        if (completedList.isNotEmpty()) {
+                            item(key = "row_completed") {
+                                NetflixCarouselRow(
+                                    title = "Serial Tamat Pilihan",
+                                    items = completedList,
+                                    onSeeAll = { viewModel.openCatalog("Anime Tamat", "status", "completed") },
+                                    onSelect = { viewModel.openDetail(it.resolvedSlug) },
+                                    onTooltip = { viewModel.openTooltip(it.resolvedSlug) }
+                                )
+                            }
+                        }
                     }
 
                     if (filter == "Semua" || filter == "Film") {
-                        val movies = state.movieList.ifEmpty { home?.movie.orEmpty() }
+                        val movies = state.movieList.ifEmpty { home?.resolvedMovies.orEmpty() }
                         if (movies.isNotEmpty()) {
                             item(key = "row_movie") {
                                 NetflixCarouselRow(
@@ -1370,12 +1397,13 @@ private fun TaxonomySelectorRow(
 private fun NetflixMyListTab(
     state: AnimeNetflixUiState,
     viewModel: AnimeViewModel,
+    onOpenSearch: () -> Unit,
     onExitAnimeModule: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize().background(NetflixColors.Black)) {
         NetflixTopHeader(
             titleText = "Daftar Saya",
-            onOpenSearch = { viewModel.selectTab(NetflixTab.EXPLORE) },
+            onOpenSearch = onOpenSearch,
             onExitAnimeModule = onExitAnimeModule
         )
 
@@ -1529,7 +1557,7 @@ private fun NetflixSearchOverlay(
                             .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         Text(
-                            text = sug.title.orEmpty(),
+                            text = sug.displayTitle,
                             fontFamily = SFProFontFamily,
                             fontSize = 12.sp,
                             color = Color.White,
