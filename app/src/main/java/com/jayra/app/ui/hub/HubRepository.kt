@@ -4,7 +4,8 @@ enum class HubCategoryStyle {
     ANIME,
     KOMIK,
     DONGHUA,
-    DONGHUB
+    DONGHUB,
+    WINBU
 }
 
 class HubRepository {
@@ -18,6 +19,15 @@ class HubRepository {
                 startColor = 0xFFF7B8CCL,
                 endColor = 0xFFB8DCF2L,
                 style = HubCategoryStyle.ANIME
+            ),
+            HubCategory(
+                id = "winbu",
+                title = "Winbu",
+                countLabel = "5.400+ Judul",
+                thumbRes = 0,
+                startColor = 0xFFFCD6E0L,
+                endColor = 0xFFD9C7EEL,
+                style = HubCategoryStyle.WINBU
             ),
             HubCategory(
                 id = "komik",

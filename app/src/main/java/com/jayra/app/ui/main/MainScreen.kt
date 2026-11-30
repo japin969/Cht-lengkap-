@@ -7,6 +7,7 @@ import com.jayra.app.ui.anime.AnimeHomeScreen
 import com.jayra.app.ui.komik.KomikHomeScreen
 import com.jayra.app.ui.donghua.DonghuaHomeScreen
 import com.jayra.app.ui.donghub.DonghubHomeScreen
+import com.jayra.app.ui.winbu.WinbuRootScreen
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
@@ -737,6 +738,7 @@ private fun MainNavigationGraph(
                 onOpenCategory = { categoryId ->
                     when (categoryId) {
                         "anime" -> navController.navigate("anime_home")
+                        "winbu" -> navController.navigate("winbu_home")
                         "komik" -> navController.navigate("komik_home")
                         "donghua" -> navController.navigate("donghua_home")
                         "donghub" -> navController.navigate("donghub_home")
@@ -746,6 +748,11 @@ private fun MainNavigationGraph(
         }
         composable("anime_home") {
             AnimeHomeScreen()
+        }
+        composable("winbu_home") {
+            WinbuRootScreen(
+                onExit = { navController.popBackStack() }
+            )
         }
         composable("komik_home") {
             KomikHomeScreen(

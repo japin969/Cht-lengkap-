@@ -1,5 +1,12 @@
 package com.jayra.app.ui.hub
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -85,28 +92,30 @@ fun HubHomeScreen(
                     CircularProgressIndicator(color = Color(0xFFC47E94))
                 }
             } else {
-                uiState.categories.forEach { category ->
-                    // Material 2: Thick Refractive Water-Glass Card
-                    WaterGlassCard(onClick = { onOpenCategory(category.id) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // Material 3: Glossy Illustrated Acrylic Tile
-                            CategoryThumb(category = category)
-                            Spacer(modifier = Modifier.width(18.dp))
-                            Column(verticalArrangement = Arrangement.Center) {
-                                Text(
-                                    text = category.title,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = (-0.2).sp,
-                                    color = Color(0xFF252224)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = category.countLabel,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = Color(0xFF6E676B)
-                                )
+                uiState.categories.forEachIndexed { index, category ->
+                    StaggeredHubCard(index = index) {
+                        // Material 2: Thick Refractive Water-Glass Card
+                        WaterGlassCard(onClick = { onOpenCategory(category.id) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // Material 3: Glossy Illustrated Acrylic Tile
+                                CategoryThumb(category = category)
+                                Spacer(modifier = Modifier.width(18.dp))
+                                Column(verticalArrangement = Arrangement.Center) {
+                                    Text(
+                                        text = category.title,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = (-0.2).sp,
+                                        color = Color(0xFF252224)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = category.countLabel,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = Color(0xFF6E676B)
+                                    )
+                                }
                             }
                         }
                     }
@@ -159,6 +168,7 @@ private fun CategoryThumb(category: HubCategory) {
                     HubCategoryStyle.KOMIK -> drawKomikIllustration()
                     HubCategoryStyle.DONGHUA -> drawDonghuaIllustration()
                     HubCategoryStyle.DONGHUB -> drawDonghubIllustration()
+                    HubCategoryStyle.WINBU -> drawWinbuIllustration()
                 }
             }
 
@@ -350,4 +360,72 @@ private fun DrawScope.drawDonghubIllustration() {
         size = Size(w * 0.68f, h * 0.24f),
         cornerRadius = CornerRadius(10f, 10f)
     )
+}
+
+private fun DrawScope.drawWinbuIllustration() {
+    val w = size.width
+    val h = size.height
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFF0E1525), Color(0xFF1E223A), Color(0xFF47122B)),
+            start = Offset.Zero,
+            end = Offset(w, h)
+        )
+    )
+    drawCircle(
+        color = Color(0xFFFD1C45).copy(alpha = 0.28f),
+        radius = w * 0.36f,
+        center = Offset(w * 0.72f, h * 0.26f)
+    )
+    drawCircle(
+        color = Color(0xFF00B4FF).copy(alpha = 0.16f),
+        radius = w * 0.28f,
+        center = Offset(w * 0.22f, h * 0.80f)
+    )
+    val c = Offset(w * 0.5f, h * 0.5f)
+    val badgeR = w * 0.25f
+    drawCircle(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFFFD1C45), Color(0xFFC80E32))
+        ),
+        radius = badgeR,
+        center = c
+    )
+    val play = Path().apply {
+        moveTo(c.x - badgeR * 0.28f, c.y - badgeR * 0.38f)
+        lineTo(c.x + badgeR * 0.44f, c.y)
+        lineTo(c.x - badgeR * 0.28f, c.y + badgeR * 0.38f)
+        close()
+    }
+    drawPath(play, color = Color.White)
+}
+
+@Composable
+private fun StaggeredHubCard(
+    index: Int,
+    content: @Composable () -> Unit
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(index * 55L)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.82f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+    Box(
+        modifier = Modifier.graphicsLayer {
+            val p = progress.value
+            alpha = p.coerceIn(0f, 1f)
+            translationY = (1f - p) * 28.dp.toPx()
+            val scale = 0.96f + (0.04f * p)
+            scaleX = scale
+            scaleY = scale
+        }
+    ) {
+        content()
+    }
 }
