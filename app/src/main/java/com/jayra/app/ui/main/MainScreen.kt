@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.IntOffset
 import com.jayra.app.ui.anime.JayraCustomExoPlayer
 import com.jayra.app.util.JayraPipManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.MutableTransitionState
@@ -696,6 +697,7 @@ fun JayraBottomNavigationBar(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun MainNavigationGraph(
     navController: NavHostController,

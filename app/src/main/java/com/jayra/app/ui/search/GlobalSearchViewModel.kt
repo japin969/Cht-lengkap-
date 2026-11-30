@@ -210,7 +210,7 @@ class GlobalSearchViewModel(
             ?: return emptyList()
         val raw = prefs.getString(KEY_RECENT_SEARCHES, null) ?: return emptyList()
         val arr = JSONArray(raw)
-        buildList {
+        buildList<String> {
             for (i in 0 until arr.length()) {
                 val item = sanitizeSearchQuery(arr.optString(i))
                 if (item.isNotBlank() && none { it.equals(item, ignoreCase = true) }) {
