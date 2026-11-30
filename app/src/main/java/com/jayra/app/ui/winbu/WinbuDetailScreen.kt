@@ -61,6 +61,7 @@ import com.jayra.app.data.WinbuGenreItem
 import com.jayra.app.data.WinbuItem
 import com.jayra.app.ui.anime.JayraCustomExoPlayer
 import com.jayra.app.ui.theme.SFProFontFamily
+import com.jayra.app.util.JayraPipManager
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -437,19 +438,20 @@ fun WinbuPlayerScreen(
     val state by viewModel.playerState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val activeStream = state.activeStream
+    val isInPip = JayraPipManager.isInSystemPip
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(WinbuColors.BackgroundDeep)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .then(if (isInPip) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .background(Color.Black)
+            modifier = if (isInPip) {
+                Modifier.fillMaxSize().background(Color.Black)
+            } else {
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
+            }
         ) {
             when {
                 state.isLoading || state.isResolvingServer -> {
@@ -478,6 +480,10 @@ fun WinbuPlayerScreen(
                         videoUrl = activeStream.url,
                         title = state.title,
                         onAutoFallbackNext = { viewModel.autoFallbackNextServer() },
+                        onEnterInAppPip = { pos ->
+                            JayraPipManager.startInAppPip(activeStream.url, state.title, pos)
+                            onBack()
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -554,26 +560,28 @@ fun WinbuPlayerScreen(
                 }
             }
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x99000000))
-                    .winbuSpringClickable(onClick = onBack)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Kembali",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
+            if (!isInPip) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x99000000))
+                        .winbuSpringClickable(onClick = onBack)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Kembali",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
 
-        LazyColumn(
+        if (!isInPip) LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier

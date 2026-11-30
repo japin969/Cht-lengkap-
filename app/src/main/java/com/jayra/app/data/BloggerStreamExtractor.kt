@@ -506,16 +506,19 @@ object BloggerStreamExtractor {
                         val rawUrl = item.optString("play_url").trim()
                         if (rawUrl.isBlank()) continue
                         val cleanUrl = unescapeGoogleUrl(rawUrl)
+                        if (cleanUrl.contains("sabr", ignoreCase = true)) continue
                         val formatId = item.optInt("format_id", 0)
                         val qualityLabel = when (formatId) {
                             37 -> "1080p FHD"
                             22 -> "720p HD"
+                            59 -> "480p SD"
                             18 -> "360p SD"
                             else -> if (formatId > 0) "${formatId}p" else "Auto"
                         }
                         val priority = when (formatId) {
-                            22 -> 3
-                            37 -> 2
+                            22 -> 4
+                            37 -> 3
+                            59 -> 2
                             18 -> 1
                             else -> 0
                         }
@@ -537,38 +540,53 @@ object BloggerStreamExtractor {
                 }
             }
 
-            val gvRegex = Regex("""https?:(?://|\\u002F\\u002F|\\/)[^"'\\\s<>]*googlevideo\.com(?:/|\\u002F|\\/)videoplayback[^"'\\\s<>]*""")
-            val gvUrls = gvRegex.findAll(html)
-                .map { unescapeGoogleUrl(it.value) }
-                .filter { it.contains("expire=") }
+            // Blogger WIZ_global_data encodes quotes as &quot; and \" with \u003d/\u0026/\u002F.
+            // Decode entities first so regex stops cleanly at quote boundaries and never captures JS/HTML.
+            val decodedHtml = unescapeGoogleUrl(html)
+            val gvRegex = Regex("""https://[^"'\s<>\\]+googlevideo\.com/videoplayback\?[^"'\s<>\\]+""")
+            val gvUrls = gvRegex.findAll(decodedHtml)
+                .map { it.value.trim() }
+                .filter { url ->
+                    val lower = url.lowercase()
+                    lower.contains("expire=") &&
+                        lower.contains("itag=") &&
+                        !lower.contains("sabr") &&
+                        !lower.contains("serverabr") &&
+                        !lower.contains("mime=audio")
+                }
                 .distinct()
                 .toList()
 
             gvUrls.mapIndexed { idx, streamUrl ->
-                val quality = when {
-                    streamUrl.contains("itag=37") -> "1080p FHD"
-                    streamUrl.contains("itag=22") -> "720p HD"
-                    streamUrl.contains("itag=18") -> "360p SD"
-                    else -> if (idx == 0) "HD" else "SD #${idx + 1}"
+                val itagPriority = when {
+                    streamUrl.contains("itag=22") -> 4 to "720p HD"
+                    streamUrl.contains("itag=37") -> 3 to "1080p FHD"
+                    streamUrl.contains("itag=59") -> 2 to "480p SD"
+                    streamUrl.contains("itag=18") -> 1 to "360p SD"
+                    else -> 0 to (if (idx == 0) "HD" else "SD #${idx + 1}")
                 }
-                AnimeStreamServer(
+                itagPriority.first to AnimeStreamServer(
                     name = "Server GDrive",
-                    quality = quality,
+                    quality = itagPriority.second,
                     url = streamUrl,
                     isDirectStream = true
                 )
             }
+                .sortedByDescending { it.first }
+                .map { it.second }
         }.getOrDefault(emptyList())
     }
 
     private fun unescapeGoogleUrl(raw: String): String {
         return raw
+            .replace("&quot;", "\"")
+            .replace("&#34;", "\"")
+            .replace("\\\"", "\"")
             .replace("\\u003d", "=")
             .replace("\\u0026", "&")
             .replace("\\u002F", "/")
             .replace("\\/", "/")
             .replace("&amp;", "&")
-            .replace("&quot;", "")
             .trim()
     }
 

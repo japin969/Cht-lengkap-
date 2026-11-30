@@ -40,6 +40,7 @@ import com.jayra.app.ui.main.MainScreen
 import com.jayra.app.ui.theme.JayraDarkChatBg
 import com.jayra.app.ui.theme.JayraLightChatBg
 import com.jayra.app.ui.theme.JayraTheme
+import com.jayra.app.util.JayraPipManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -75,6 +76,9 @@ class MainActivity : ComponentActivity() {
         extractNotificationExtras(intent)
         observeAuthForTokenSync()
         requestNotificationPermissionAndSetupFCM()
+        addOnPictureInPictureModeChangedListener { info ->
+            JayraPipManager.isInSystemPip = info.isInPictureInPictureMode
+        }
 
         // Mandatory Edge-to-Edge display
         enableEdgeToEdge()
@@ -107,6 +111,16 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (JayraPipManager.isActiveVideoPlaying &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !isInPictureInPictureMode
+        ) {
+            JayraPipManager.enterSystemPip(this)
         }
     }
 

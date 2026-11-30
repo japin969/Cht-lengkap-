@@ -8,6 +8,14 @@ import com.jayra.app.ui.komik.KomikHomeScreen
 import com.jayra.app.ui.donghua.DonghuaHomeScreen
 import com.jayra.app.ui.donghub.DonghubHomeScreen
 import com.jayra.app.ui.winbu.WinbuRootScreen
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import com.jayra.app.ui.anime.JayraCustomExoPlayer
+import com.jayra.app.util.JayraPipManager
+import kotlin.math.roundToInt
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
@@ -387,6 +395,62 @@ fun MainScreen(
                     )
                 }
             }
+            JayraInAppPipOverlay(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = 96.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
+    val session = JayraPipManager.inAppSession ?: return
+    if (JayraPipManager.isInSystemPip) return
+
+    var offsetX by remember(session.videoUrl) { mutableStateOf(0f) }
+    var offsetY by remember(session.videoUrl) { mutableStateOf(0f) }
+
+    Box(
+        modifier = modifier
+            .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+            .pointerInput(session.videoUrl) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    offsetX += dragAmount.x
+                    offsetY += dragAmount.y
+                }
+            }
+            .width(220.dp)
+            .aspectRatio(16f / 9f)
+            .shadow(12.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black)
+            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+    ) {
+        JayraCustomExoPlayer(
+            videoUrl = session.videoUrl,
+            title = session.title,
+            initialPositionMs = session.startPositionMs,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color(0xB3000000))
+                .clickable { JayraPipManager.dismissInAppPip() }
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Tutup Mini Player",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }

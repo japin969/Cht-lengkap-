@@ -56,6 +56,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.jayra.app.ui.theme.SFProFontFamily
+import android.graphics.Rect as AndroidRect
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.jayra.app.util.JayraPipManager
 
 @Composable
 fun AnimeDetailScreen(
@@ -572,6 +581,7 @@ fun AnimeNativePlayerScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val epData = state.episodeStreamData
+    val isInPip = JayraPipManager.isInSystemPip
 
     LaunchedEffect(episodeSlug) {
         if (epData == null || state.activeStreamUrl == null) {
@@ -583,10 +593,10 @@ fun AnimeNativePlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(NetflixColors.Black)
-            .statusBarsPadding()
+            .then(if (isInPip) Modifier else Modifier.statusBarsPadding())
     ) {
         // Top Player Header Bar
-        Row(
+        if (!isInPip) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -632,9 +642,7 @@ fun AnimeNativePlayerScreen(
 
         // Native ExoPlayer Viewport + Danmaku Ticker Overlay
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+            modifier = (if (isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                 .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
@@ -657,6 +665,10 @@ fun AnimeNativePlayerScreen(
                     JayraCustomExoPlayer(
                         videoUrl = activeUrl,
                         title = epData?.title ?: animeTitle,
+                        onEnterInAppPip = { pos ->
+                            JayraPipManager.startInAppPip(activeUrl, epData?.title ?: animeTitle, pos)
+                            onBack()
+                        },
                         onAutoFallbackNext = {
                             if (activeUrl.isNotBlank() && !failedUrls.contains(activeUrl)) {
                                 failedUrls.add(activeUrl)
@@ -674,7 +686,7 @@ fun AnimeNativePlayerScreen(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    if (state.danmakuEnabled && state.danmakuList.isNotEmpty()) {
+                    if (!JayraPipManager.isInSystemPip && state.danmakuEnabled && state.danmakuList.isNotEmpty()) {
                         LazyRow(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
@@ -1024,11 +1036,17 @@ fun JayraCustomExoPlayer(
     videoUrl: String,
     title: String,
     onAutoFallbackNext: (() -> Boolean)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialPositionMs: Long = 0L,
+    onEnterInAppPip: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val isInPip = JayraPipManager.isInSystemPip
     var isBuffering by remember(videoUrl) { mutableStateOf(true) }
     var playerErrorMsg by remember(videoUrl) { mutableStateOf<String?>(null) }
+    var playbackSpeed by remember(videoUrl) { mutableStateOf(1.0f) }
+    var speedMenuExpanded by remember { mutableStateOf(false) }
+    var playerBounds by remember { mutableStateOf<AndroidRect?>(null) }
 
     val exoPlayer = remember(videoUrl) {
         runCatching {
@@ -1069,8 +1087,13 @@ fun JayraCustomExoPlayer(
                             }
                         }
 
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            JayraPipManager.updateAutoPipParams(context, isPlaying, playerBounds)
+                        }
+
                         override fun onPlayerError(error: PlaybackException) {
                             isBuffering = false
+                            JayraPipManager.updateAutoPipParams(context, false, playerBounds)
                             val switched = onAutoFallbackNext?.invoke() == true
                             if (!switched) {
                                 val detail = error.cause?.localizedMessage?.take(60)
@@ -1083,6 +1106,9 @@ fun JayraCustomExoPlayer(
                         }
                     })
                     setMediaItem(MediaItem.fromUri(videoUrl))
+                    if (initialPositionMs > 0L) {
+                        seekTo(initialPositionMs)
+                    }
                     prepare()
                     playWhenReady = true
                 }
@@ -1095,19 +1121,41 @@ fun JayraCustomExoPlayer(
         }.getOrNull()
     }
 
+    LaunchedEffect(isInPip) {
+        if (isInPip) {
+            speedMenuExpanded = false
+        }
+    }
+
     DisposableEffect(exoPlayer) {
         onDispose {
+            JayraPipManager.updateAutoPipParams(context, false, null)
             runCatching { exoPlayer?.release() }
         }
     }
 
-    Box(modifier = modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier
+            .background(Color.Black)
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                val rect = AndroidRect(
+                    b.left.toInt(),
+                    b.top.toInt(),
+                    b.right.toInt(),
+                    b.bottom.toInt()
+                )
+                playerBounds = rect
+                JayraPipManager.videoBoundsRect = rect
+            },
+        contentAlignment = Alignment.Center
+    ) {
         if (exoPlayer != null) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         player = exoPlayer
-                        useController = true
+                        useController = !isInPip
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                         contentDescription = title
                     }
@@ -1116,12 +1164,114 @@ fun JayraCustomExoPlayer(
                     if (view.player !== exoPlayer) {
                         view.player = exoPlayer
                     }
+                    view.useController = !isInPip
                 },
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        if (isBuffering && playerErrorMsg == null && exoPlayer != null) {
+        if (!isInPip && exoPlayer != null && playerErrorMsg == null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+            ) {
+                Box {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(Color(0x99000000))
+                            .border(0.5.dp, Color(0x44FFFFFF), RoundedCornerShape(17.dp))
+                            .iosSpringClickable(pressedScale = 0.92f) {
+                                speedMenuExpanded = true
+                            }
+                            .padding(horizontal = 10.dp)
+                    ) {
+                        Text(
+                            text = "${playbackSpeed}x",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = speedMenuExpanded,
+                        onDismissRequest = { speedMenuExpanded = false }
+                    ) {
+                        listOf(0.5f, 1.0f, 1.5f, 2.0f).forEach { speed ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "${speed}x",
+                                        fontFamily = SFProFontFamily,
+                                        fontWeight = if (playbackSpeed == speed) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (playbackSpeed == speed) Color(0xFFE50914) else Color.Unspecified
+                                    )
+                                },
+                                onClick = {
+                                    playbackSpeed = speed
+                                    speedMenuExpanded = false
+                                    runCatching { exoPlayer.setPlaybackSpeed(speed) }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (onEnterInAppPip != null) {
+                    IconButton(
+                        onClick = {
+                            speedMenuExpanded = false
+                            val pos = runCatching { exoPlayer.currentPosition }.getOrDefault(0L)
+                            onEnterInAppPip(pos)
+                        },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x99000000))
+                            .border(0.5.dp, Color(0x44FFFFFF), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Mini Player Dalam Aplikasi",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = {
+                        speedMenuExpanded = false
+                        val started = JayraPipManager.enterSystemPip(context, playerBounds)
+                        if (!started) {
+                            val pos = runCatching { exoPlayer.currentPosition }.getOrDefault(0L)
+                            JayraPipManager.startInAppPip(videoUrl, title, pos)
+                            onEnterInAppPip?.invoke(pos)
+                        }
+                    },
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x99000000))
+                        .border(0.5.dp, Color(0x44FFFFFF), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureInPicture,
+                        contentDescription = "Mode Picture-in-Picture",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        if (!isInPip && isBuffering && playerErrorMsg == null && exoPlayer != null) {
             CircularProgressIndicator(
                 color = Color(0xFFE50914),
                 strokeWidth = 3.dp,
@@ -1129,47 +1279,49 @@ fun JayraCustomExoPlayer(
             )
         }
 
-        playerErrorMsg?.let { msg ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .background(Color(0xDD141416), RoundedCornerShape(14.dp))
-                    .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = msg,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Box(
+        if (!isInPip) {
+            playerErrorMsg?.let { msg ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFE50914))
-                        .iosSpringClickable(pressedScale = 0.94f) {
-                            if (exoPlayer != null) {
-                                playerErrorMsg = null
-                                isBuffering = true
-                                runCatching {
-                                    exoPlayer.prepare()
-                                    exoPlayer.playWhenReady = true
-                                }
-                            } else {
-                                onAutoFallbackNext?.invoke()
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(horizontal = 24.dp)
+                        .background(Color(0xDD141416), RoundedCornerShape(14.dp))
+                        .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                        .padding(16.dp)
                 ) {
                     Text(
-                        text = "Muat Ulang Stream",
+                        text = msg,
                         color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 13.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFE50914))
+                            .iosSpringClickable(pressedScale = 0.94f) {
+                                if (exoPlayer != null) {
+                                    playerErrorMsg = null
+                                    isBuffering = true
+                                    runCatching {
+                                        exoPlayer.prepare()
+                                        exoPlayer.playWhenReady = true
+                                    }
+                                } else {
+                                    onAutoFallbackNext?.invoke()
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Muat Ulang Stream",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
