@@ -13,6 +13,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.input.pointer.pointerInput
@@ -415,10 +419,38 @@ private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
 
     var offsetX by remember(session.videoUrl) { mutableStateOf(0f) }
     var offsetY by remember(session.videoUrl) { mutableStateOf(0f) }
+    var isDismissing by remember(session.videoUrl) { mutableStateOf(false) }
+    val dismissScale = remember(session.videoUrl) { Animatable(1f) }
+    val dismissAlpha = remember(session.videoUrl) { Animatable(1f) }
+
+    LaunchedEffect(isDismissing) {
+        if (isDismissing) {
+            coroutineScope {
+                launch {
+                    dismissScale.animateTo(
+                        targetValue = 0.78f,
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                    )
+                }
+                launch {
+                    dismissAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+            JayraPipManager.dismissInAppPip()
+        }
+    }
 
     Box(
         modifier = modifier
             .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+            .graphicsLayer {
+                scaleX = dismissScale.value
+                scaleY = dismissScale.value
+                alpha = dismissAlpha.value
+            }
             .pointerInput(session.videoUrl) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -447,7 +479,7 @@ private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
                 .size(28.dp)
                 .clip(CircleShape)
                 .background(Color(0xB3000000))
-                .clickable { JayraPipManager.dismissInAppPip() }
+                .clickable(enabled = !isDismissing) { isDismissing = true }
         ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
