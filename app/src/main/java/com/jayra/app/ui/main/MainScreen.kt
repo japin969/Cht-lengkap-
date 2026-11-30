@@ -14,15 +14,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.coroutineScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import com.jayra.app.ui.anime.JayraCustomExoPlayer
 import com.jayra.app.util.JayraPipManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.MutableTransitionState
+import com.jayra.app.util.InAppPipSession
 import kotlin.math.roundToInt
 
 import androidx.compose.animation.animateColorAsState
@@ -414,79 +416,85 @@ fun MainScreen(
 
 @Composable
 private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
-    val session = JayraPipManager.inAppSession ?: return
-    if (JayraPipManager.isInSystemPip) return
+    val activeSession = if (JayraPipManager.isInSystemPip) null else JayraPipManager.inAppSession
+    var retainedSession by remember { mutableStateOf<InAppPipSession?>(null) }
+    val visibleState = remember { MutableTransitionState(false) }
 
-    var offsetX by remember(session.videoUrl) { mutableStateOf(0f) }
-    var offsetY by remember(session.videoUrl) { mutableStateOf(0f) }
-    var isDismissing by remember(session.videoUrl) { mutableStateOf(false) }
-    val dismissScale = remember(session.videoUrl) { Animatable(1f) }
-    val dismissAlpha = remember(session.videoUrl) { Animatable(1f) }
-
-    LaunchedEffect(isDismissing) {
-        if (isDismissing) {
-            coroutineScope {
-                launch {
-                    dismissScale.animateTo(
-                        targetValue = 0.78f,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    dismissAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                    )
-                }
-            }
-            JayraPipManager.dismissInAppPip()
+    LaunchedEffect(activeSession) {
+        if (activeSession != null) {
+            retainedSession = activeSession
+            visibleState.targetState = true
+        } else {
+            visibleState.targetState = false
         }
     }
 
-    Box(
-        modifier = modifier
-            .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-            .graphicsLayer {
-                scaleX = dismissScale.value
-                scaleY = dismissScale.value
-                alpha = dismissAlpha.value
-            }
-            .pointerInput(session.videoUrl) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    offsetX += dragAmount.x
-                    offsetY += dragAmount.y
-                }
-            }
-            .width(220.dp)
-            .aspectRatio(16f / 9f)
-            .shadow(12.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.Black)
-            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+    LaunchedEffect(visibleState.isIdle, visibleState.currentState, activeSession) {
+        if (activeSession == null && visibleState.isIdle && !visibleState.currentState) {
+            retainedSession = null
+        }
+    }
+
+    val session = retainedSession ?: return
+
+    var offsetX by remember(session.videoUrl) { mutableStateOf(0f) }
+    var offsetY by remember(session.videoUrl) { mutableStateOf(0f) }
+
+    AnimatedVisibility(
+        visibleState = visibleState,
+        enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+            scaleIn(
+                initialScale = 0.82f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+            ),
+        exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+            scaleOut(
+                targetScale = 0.78f,
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+            ),
+        modifier = modifier.offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
     ) {
-        JayraCustomExoPlayer(
-            videoUrl = session.videoUrl,
-            title = session.title,
-            initialPositionMs = session.startPositionMs,
-            modifier = Modifier.fillMaxSize()
-        )
         Box(
-            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp)
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(Color(0xB3000000))
-                .clickable(enabled = !isDismissing) { isDismissing = true }
+                .pointerInput(session.videoUrl) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        offsetX += dragAmount.x
+                        offsetY += dragAmount.y
+                    }
+                }
+                .width(220.dp)
+                .aspectRatio(16f / 9f)
+                .shadow(12.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black)
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Tutup Mini Player",
-                tint = Color.White,
-                modifier = Modifier.size(16.dp)
+            JayraCustomExoPlayer(
+                videoUrl = session.videoUrl,
+                title = session.title,
+                initialPositionMs = session.startPositionMs,
+                modifier = Modifier.fillMaxSize()
             )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xB3000000))
+                    .clickable(enabled = activeSession != null) {
+                        JayraPipManager.dismissInAppPip()
+                    }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Tutup Mini Player",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
