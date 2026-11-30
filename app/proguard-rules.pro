@@ -21,8 +21,21 @@
 }
 -keep @com.squareup.moshi.JsonClass class * { *; }
 -dontwarn com.squareup.moshi.**
+-keep class retrofit2.** { *; }
+-dontwarn retrofit2.**
 
-# 4. Firebase (Auth, Firestore, Messaging, AI Logic, App Check)
+# 4. Media3 ExoPlayer & HLS/OkHttp DataSource (reflection-loaded media source factories)
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+
+# 5. OkHttp & Coil
+-keep class okhttp3.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class coil.** { *; }
+-dontwarn coil.**
+
+# 6. Firebase (Auth, Firestore, Messaging, AI Logic, App Check)
 -keep class com.google.firebase.** { *; }
 -keepnames class * implements java.io.Serializable
 -keepclassmembers class * {
@@ -30,6 +43,6 @@
     @com.google.firebase.firestore.PropertyName <methods>;
 }
 
-# 5. Kotlin Metadata & Coroutines
+# 7. Kotlin Metadata & Coroutines
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlinx.coroutines.**

@@ -1,7 +1,6 @@
 package com.jayra.app.data
 
 import android.content.Context
-import android.graphics.Bitmap
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
@@ -191,7 +190,8 @@ object NetworkClient {
         maxRequestsPerHost: Int,
         connectTimeoutSec: Long,
         readTimeoutSec: Long,
-        defaultAccept: String
+        defaultAccept: String,
+        enableImageProxyFallback: Boolean = false
     ): OkHttpClient {
         val dispatcher = Dispatcher().apply {
             maxRequests = 48
@@ -208,6 +208,7 @@ object NetworkClient {
             .followSslRedirects(true)
             .addInterceptor { chain ->
                 val original = chain.request()
+                val origUrlStr = original.url.toString()
                 val origHost = original.url.host.lowercase()
                 val mappedHost = redirectHostCache[origHost] ?: origHost
                 val targetUrl = if (mappedHost != origHost) {
@@ -230,7 +231,7 @@ object NetworkClient {
 
                 val request = reqBuilder.build()
                 val canRetry = request.method.equals("GET", ignoreCase = true)
-                val maxAttempts = if (canRetry) 3 else 1
+                val maxAttempts = if (canRetry) 2 else 1
                 var lastException: IOException? = null
                 var response: Response? = null
 
@@ -246,9 +247,25 @@ object NetworkClient {
                         res.close()
                     } catch (e: IOException) {
                         lastException = e
-                        if (attempt == maxAttempts) throw e
+                        if (attempt == maxAttempts && !enableImageProxyFallback) throw e
                     }
-                    runCatching { Thread.sleep(350L * attempt) }
+                    runCatching { Thread.sleep(300L * attempt) }
+                }
+
+                if (enableImageProxyFallback &&
+                    (response == null || !response.isSuccessful) &&
+                    !origHost.contains("wsrv.nl") &&
+                    origUrlStr.startsWith("http")
+                ) {
+                    response?.close()
+                    val encodedUrl = URLEncoder.encode(origUrlStr, "UTF-8")
+                    val proxyUrl = "https://wsrv.nl/?url=$encodedUrl&w=480&output=jpg"
+                    val proxyReq = Request.Builder()
+                        .url(proxyUrl)
+                        .header("User-Agent", BROWSER_UA)
+                        .header("Accept", "image/jpeg,image/webp,*/*")
+                        .build()
+                    return@addInterceptor chain.proceed(proxyReq)
                 }
 
                 val finalResponse = response ?: throw (lastException ?: IOException("Request failed"))
@@ -276,9 +293,10 @@ object NetworkClient {
     private val imageOkHttpClient: OkHttpClient by lazy {
         buildClient(
             maxRequestsPerHost = 12,
-            connectTimeoutSec = 15,
-            readTimeoutSec = 20,
-            defaultAccept = "image/webp,image/jpeg,image/png,*/*;q=0.8"
+            connectTimeoutSec = 10,
+            readTimeoutSec = 15,
+            defaultAccept = "image/webp,image/jpeg,image/png,*/*;q=0.8",
+            enableImageProxyFallback = true
         )
     }
 
@@ -290,9 +308,6 @@ object NetworkClient {
         return synchronized(this) {
             sharedImageLoader ?: ImageLoader.Builder(context.applicationContext)
                 .okHttpClient(imageOkHttpClient)
-                .bitmapConfig(Bitmap.Config.RGB_565)
-                .allowRgb565(true)
-                .respectCacheHeaders(false)
                 .crossfade(160)
                 .memoryCache {
                     MemoryCache.Builder(context.applicationContext)
@@ -301,7 +316,7 @@ object NetworkClient {
                 }
                 .diskCache {
                     DiskCache.Builder()
-                        .directory(context.applicationContext.cacheDir.resolve("anime_image_cache"))
+                        .directory(context.applicationContext.cacheDir.resolve("anime_image_cache_v2"))
                         .maxSizeBytes(64L * 1024L * 1024L)
                         .build()
                 }

@@ -652,9 +652,25 @@ fun AnimeNativePlayerScreen(
                     }
                 }
                 state.activeStreamUrl != null -> {
+                    val activeUrl = state.activeStreamUrl.orEmpty()
+                    val failedUrls = remember(episodeSlug) { mutableStateListOf<String>() }
                     JayraCustomExoPlayer(
-                        videoUrl = state.activeStreamUrl.orEmpty(),
+                        videoUrl = activeUrl,
                         title = epData?.title ?: animeTitle,
+                        onAutoFallbackNext = {
+                            if (activeUrl.isNotBlank() && !failedUrls.contains(activeUrl)) {
+                                failedUrls.add(activeUrl)
+                            }
+                            val nextServer = state.resolvedServers.firstOrNull { srv ->
+                                srv.url != activeUrl && !failedUrls.contains(srv.url)
+                            }
+                            if (nextServer != null) {
+                                viewModel.selectStreamServer(nextServer.url)
+                                true
+                            } else {
+                                false
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -1007,6 +1023,7 @@ fun AnimeNativePlayerScreen(
 fun JayraCustomExoPlayer(
     videoUrl: String,
     title: String,
+    onAutoFallbackNext: (() -> Boolean)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1014,57 +1031,97 @@ fun JayraCustomExoPlayer(
     var playerErrorMsg by remember(videoUrl) { mutableStateOf<String?>(null) }
 
     val exoPlayer = remember(videoUrl) {
-        val httpFactory = OkHttpDataSource.Factory(NetworkClient.okHttpClient)
-            .setUserAgent(NetworkClient.BROWSER_UA)
-
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .build()
-            .apply {
-                addListener(object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
-                        if (playbackState == Player.STATE_READY) {
-                            playerErrorMsg = null
-                        }
-                    }
-
-                    override fun onPlayerError(error: PlaybackException) {
-                        isBuffering = false
-                        playerErrorMsg = "Stream gagal dimuat (${error.errorCodeName}). Pilih server lain."
-                    }
-                })
-                setMediaItem(MediaItem.fromUri(videoUrl))
-                prepare()
-                playWhenReady = true
+        runCatching {
+            val headers = mutableMapOf<String, String>()
+            val lower = videoUrl.lowercase()
+            when {
+                lower.contains("vkuser.net") || lower.contains("okcdn.ru") || lower.contains("ok.ru") -> {
+                    headers["Referer"] = "https://ok.ru/"
+                }
+                lower.contains("rumble.com") || lower.contains("rmbl.ws") || lower.contains("1a-1791") -> {
+                    headers["Referer"] = "https://rumble.com/"
+                }
+                lower.contains("mecdn") -> {
+                    headers["Referer"] = "https://vip69.mecdn.website/"
+                }
+                lower.contains("pixeldrain.com") -> {
+                    headers["Referer"] = "https://pixeldrain.com/"
+                }
             }
+
+            val httpFactory = OkHttpDataSource.Factory(NetworkClient.okHttpClient)
+                .setUserAgent(NetworkClient.BROWSER_UA)
+                .apply {
+                    if (headers.isNotEmpty()) {
+                        setDefaultRequestProperties(headers)
+                    }
+                }
+
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .build()
+                .apply {
+                    addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
+                            if (playbackState == Player.STATE_READY) {
+                                playerErrorMsg = null
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            isBuffering = false
+                            val switched = onAutoFallbackNext?.invoke() == true
+                            if (!switched) {
+                                val detail = error.cause?.localizedMessage?.take(60)
+                                playerErrorMsg = if (detail.isNullOrBlank()) {
+                                    "Stream gagal dimuat (${error.errorCodeName}). Pilih server lain."
+                                } else {
+                                    "Stream gagal (${error.errorCodeName}): $detail"
+                                }
+                            }
+                        }
+                    })
+                    setMediaItem(MediaItem.fromUri(videoUrl))
+                    prepare()
+                    playWhenReady = true
+                }
+        }.onFailure { err ->
+            isBuffering = false
+            val switched = onAutoFallbackNext?.invoke() == true
+            if (!switched) {
+                playerErrorMsg = "Player tidak dapat memutar stream (${err.javaClass.simpleName})."
+            }
+        }.getOrNull()
     }
 
     DisposableEffect(exoPlayer) {
         onDispose {
-            exoPlayer.release()
+            runCatching { exoPlayer?.release() }
         }
     }
 
     Box(modifier = modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = true
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                    contentDescription = title
-                }
-            },
-            update = { view ->
-                if (view.player !== exoPlayer) {
-                    view.player = exoPlayer
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        if (exoPlayer != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = true
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                        contentDescription = title
+                    }
+                },
+                update = { view ->
+                    if (view.player !== exoPlayer) {
+                        view.player = exoPlayer
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
-        if (isBuffering && playerErrorMsg == null) {
+        if (isBuffering && playerErrorMsg == null && exoPlayer != null) {
             CircularProgressIndicator(
                 color = Color(0xFFE50914),
                 strokeWidth = 3.dp,
@@ -1093,10 +1150,16 @@ fun JayraCustomExoPlayer(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFFE50914))
                         .iosSpringClickable(pressedScale = 0.94f) {
-                            playerErrorMsg = null
-                            isBuffering = true
-                            exoPlayer.prepare()
-                            exoPlayer.playWhenReady = true
+                            if (exoPlayer != null) {
+                                playerErrorMsg = null
+                                isBuffering = true
+                                runCatching {
+                                    exoPlayer.prepare()
+                                    exoPlayer.playWhenReady = true
+                                }
+                            } else {
+                                onAutoFallbackNext?.invoke()
+                            }
                         }
                         .padding(horizontal = 16.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center
