@@ -3,6 +3,26 @@ package com.jayra.app.ui.hub
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,6 +80,37 @@ fun HubHomeScreen(
     viewModel: HubHomeViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val scrollState = rememberScrollState()
+    val iosFling = rememberIosSpringFlingBehavior()
+    val overscrollY = remember { Animatable(0f) }
+    val overscrollScope = rememberCoroutineScope()
+    var overscrollJob by remember { mutableStateOf<Job?>(null) }
+
+    val iosOverscrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (abs(available.y) > 1.5f) {
+                    val pull = (available.y * 0.22f).coerceIn(-36f, 36f)
+                    overscrollJob?.cancel()
+                    overscrollJob = overscrollScope.launch {
+                        overscrollY.snapTo((overscrollY.value + pull).coerceIn(-44f, 44f))
+                        overscrollY.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.62f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Material 1: Liquid Water Caustic Backdrop
@@ -69,7 +120,9 @@ fun HubHomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .nestedScroll(iosOverscrollConnection)
+                .verticalScroll(state = scrollState, flingBehavior = iosFling)
+                .graphicsLayer { translationY = overscrollY.value }
                 .padding(horizontal = 22.dp)
         ) {
             Spacer(modifier = Modifier.height(18.dp))
@@ -83,14 +136,7 @@ fun HubHomeScreen(
             Spacer(modifier = Modifier.height(22.dp))
 
             if (uiState.isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(240.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = Color(0xFFC47E94))
-                }
+                HubSkeletonList()
             } else {
                 uiState.categories.forEachIndexed { index, category ->
                     StaggeredHubCard(index = index) {
@@ -427,5 +473,95 @@ private fun StaggeredHubCard(
         }
     ) {
         content()
+    }
+}
+
+
+@Composable
+private fun rememberIosSpringFlingBehavior(): FlingBehavior {
+    val decaySpec = rememberSplineBasedDecay<Float>()
+    return remember(decaySpec) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                if (abs(initialVelocity) < 1f) return initialVelocity
+                var velocityLeft = initialVelocity * 0.82f
+                var lastValue = 0f
+                AnimationState(
+                    initialValue = 0f,
+                    initialVelocity = velocityLeft
+                ).animateDecay(decaySpec) {
+                    val delta = value - lastValue
+                    val consumed = scrollBy(delta)
+                    lastValue = value
+                    velocityLeft = this.velocity
+                    if (abs(delta - consumed) > 0.5f) {
+                        cancelAnimation()
+                    }
+                }
+                return velocityLeft
+            }
+        }
+    }
+}
+
+@Composable
+private fun HubSkeletonList() {
+    val infiniteTransition = rememberInfiniteTransition(label = "hub_shimmer")
+    val shimmerX by infiniteTransition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "hub_shimmer_x"
+    )
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.34f),
+            Color.White.copy(alpha = 0.72f),
+            Color.White.copy(alpha = 0.34f)
+        ),
+        start = Offset(shimmerX, 0f),
+        end = Offset(shimmerX + 260f, 160f)
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        repeat(4) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.White.copy(alpha = 0.42f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+                    .padding(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(shimmerBrush)
+                )
+                Spacer(modifier = Modifier.width(18.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(20.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(shimmerBrush)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.36f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(shimmerBrush)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(104.dp))
     }
 }

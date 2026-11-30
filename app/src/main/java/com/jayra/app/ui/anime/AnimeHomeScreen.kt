@@ -13,6 +13,16 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,11 +91,13 @@ fun AnimeHomeScreen(
     }
 
     NetflixAnimeTheme {
-        Box(
+        @OptIn(ExperimentalSharedTransitionApi::class)
+        SharedTransitionLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .background(NetflixColors.Black)
         ) {
+            val sharedScope = this
             AnimatedContent(
                 targetState = state.currentRoute,
                 transitionSpec = {
@@ -119,14 +131,18 @@ fun AnimeHomeScreen(
                         NetflixMainScaffold(
                             state = state,
                             viewModel = viewModel,
-                            onExitAnimeModule = onExitAnimeModule
+                            onExitAnimeModule = onExitAnimeModule,
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = this@AnimatedContent
                         )
                     }
                     is NetflixRoute.Detail -> {
                         AnimeDetailScreen(
                             animeSlug = route.slug,
                             viewModel = viewModel,
-                            onBack = { viewModel.popBack() }
+                            onBack = { viewModel.popBack() },
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = this@AnimatedContent
                         )
                     }
                     is NetflixRoute.Player -> {
@@ -135,7 +151,9 @@ fun AnimeHomeScreen(
                             animeSlug = route.animeSlug,
                             animeTitle = route.animeTitle,
                             viewModel = viewModel,
-                            onBack = { viewModel.popBack() }
+                            onBack = { viewModel.popBack() },
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = this@AnimatedContent
                         )
                     }
                     is NetflixRoute.Catalog -> {
@@ -179,11 +197,14 @@ fun AnimeHomeScreen(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun NetflixMainScaffold(
     state: AnimeNetflixUiState,
     viewModel: AnimeViewModel,
-    onExitAnimeModule: () -> Unit
+    onExitAnimeModule: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     var showSearchOverlay by remember { mutableStateOf(false) }
 
@@ -221,8 +242,12 @@ private fun NetflixMainScaffold(
                 AnimatedContent(
                     targetState = state.selectedTab,
                     transitionSpec = {
-                        fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMedium)) togetherWith
-                            fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium))
+                        (fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.975f,
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                            )) togetherWith
+                            fadeOut(animationSpec = tween(150, easing = FastOutSlowInEasing))
                     },
                     label = "netflix_tab_crossfade"
                 ) { currentTab ->
@@ -231,7 +256,9 @@ private fun NetflixMainScaffold(
                             state = state,
                             viewModel = viewModel,
                             onOpenSearch = { showSearchOverlay = true },
-                            onExitAnimeModule = onExitAnimeModule
+                            onExitAnimeModule = onExitAnimeModule,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope
                         )
                         NetflixTab.NEW_HOT -> NetflixNewAndHotTab(
                             state = state,
@@ -361,12 +388,15 @@ private fun NetflixTopHeader(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun NetflixHomeTab(
     state: AnimeNetflixUiState,
     viewModel: AnimeViewModel,
     onOpenSearch: () -> Unit,
-    onExitAnimeModule: () -> Unit
+    onExitAnimeModule: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val home = state.homeData
     val featuredList = home?.featured.orEmpty().ifEmpty { state.terbaruList }
@@ -418,12 +448,24 @@ private fun NetflixHomeTab(
                     if (hero != null) {
                         item(key = "netflix_billboard") {
                             val inMyList = viewModel.isInMyList(hero.resolvedSlug)
+                            val sharedMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                                with(sharedTransitionScope) {
+                                    Modifier.sharedElement(
+                                        state = rememberSharedContentState(key = "anime_hero_${hero.resolvedSlug}"),
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        boundsTransform = { _, _ ->
+                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                                        }
+                                    )
+                                }
+                            } else Modifier
                             NetflixBillboardHero(
                                 anime = hero,
                                 inMyList = inMyList,
                                 onPlay = { viewModel.playFirstEpisodeOfAnime(hero.resolvedSlug, hero.displayTitle) },
                                 onToggleMyList = { viewModel.toggleMyList(hero) },
-                                onInfo = { viewModel.openDetail(hero.resolvedSlug) }
+                                onInfo = { viewModel.openDetail(hero.resolvedSlug) },
+                                sharedModifier = sharedMod
                             )
                         }
                     }
@@ -612,11 +654,18 @@ private fun NetflixBillboardHero(
     inMyList: Boolean,
     onPlay: () -> Unit,
     onToggleMyList: () -> Unit,
-    onInfo: () -> Unit
+    onInfo: () -> Unit,
+    sharedModifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var isHeroLoaded by remember(anime.bestBanner) { mutableStateOf(false) }
+    val heroAlpha by animateFloatAsState(
+        targetValue = if (isHeroLoaded) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "anime_hero_crossfade"
+    )
     Box(
-        modifier = Modifier
+        modifier = sharedModifier
             .fillMaxWidth()
             .height(510.dp)
             .padding(horizontal = 12.dp)
@@ -628,11 +677,14 @@ private fun NetflixBillboardHero(
             imageLoader = NetworkClient.imageLoader(context),
             model = ImageRequest.Builder(context)
                 .data(anime.bestBanner)
-                .crossfade(true)
+                .crossfade(260)
                 .build(),
             contentDescription = anime.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            onSuccess = { isHeroLoaded = true },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = heroAlpha }
         )
 
         Box(
@@ -1577,11 +1629,34 @@ private fun NetflixSearchOverlay(
                 CircularProgressIndicator(color = NetflixColors.Red)
             }
         } else {
+            val density = LocalDensity.current
+            var resultsVisible by remember { mutableStateOf(false) }
+            LaunchedEffect(state.searchResults.isNotEmpty()) {
+                resultsVisible = state.searchResults.isNotEmpty()
+            }
+            val gridAlpha by animateFloatAsState(
+                targetValue = if (resultsVisible) 1f else 0f,
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                label = "anime_search_fade"
+            )
+            val gridSlideFraction by animateFloatAsState(
+                targetValue = if (resultsVisible) 0f else 1f,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                label = "anime_search_slide"
+            )
+            val slidePx = with(density) { 20.dp.toPx() } * gridSlideFraction
+
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = gridAlpha
+                        translationY = slidePx
+                    }
             ) {
                 itemsIndexed(state.searchResults, key = { idx, it -> "sres_${idx}_${it.resolvedSlug}" }) { _, anime ->
                     NetflixPosterTile(

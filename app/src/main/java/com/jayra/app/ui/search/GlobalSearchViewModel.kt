@@ -1,5 +1,11 @@
 package com.jayra.app.ui.search
 
+import android.content.Context
+import com.jayra.app.JayraApp
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import org.json.JSONArray
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jayra.app.data.ChannelRepository
@@ -61,6 +67,35 @@ class GlobalSearchViewModel(
     private val _uiStrings = MutableStateFlow(GlobalSearchStrings())
     val uiStrings: StateFlow<GlobalSearchStrings> = _uiStrings.asStateFlow()
 
+    private val _recentSearches = MutableStateFlow(loadRecentSearches())
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    val filteredResults: StateFlow<List<SearchResult>> = combine(
+        _uiState,
+        _selectedFilter
+    ) { state, filter ->
+        if (state is GlobalSearchUiState.Success) {
+            state.results.filter { matchesFilter(it, filter) }
+        } else {
+            emptyList()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val filterCounts: StateFlow<Map<SearchFilter, Int>> = combine(
+        _uiState,
+        _searchQuery
+    ) { state, _ ->
+        if (state is GlobalSearchUiState.Success) {
+            SearchFilter.GLOBAL_SEARCH_FILTERS.associateWith { filter ->
+                state.results.count { matchesFilter(it, filter) }
+            }
+        } else {
+            emptyMap()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
+
+    private var lastSearchBaseQuery: String = ""
+    private var lastSearchRawResults: List<SearchResult> = emptyList()
     private var searchJob: Job? = null
 
     fun onQueryChange(rawQuery: String) {
@@ -75,7 +110,17 @@ class GlobalSearchViewModel(
             return
         }
 
-        _uiState.value = GlobalSearchUiState.Loading
+        val instantMatches = filterCachedPoolIfRefining(sanitized)
+        if (instantMatches != null) {
+            _uiState.value = if (instantMatches.isEmpty()) {
+                GlobalSearchUiState.Loading
+            } else {
+                GlobalSearchUiState.Success(instantMatches)
+            }
+        } else {
+            _uiState.value = GlobalSearchUiState.Loading
+        }
+
         searchJob = viewModelScope.launch {
             delay(DEBOUNCE_MILLIS)
             executeGlobalSearch(sanitized)
@@ -84,6 +129,51 @@ class GlobalSearchViewModel(
 
     fun onFilterChange(filter: SearchFilter) {
         _selectedFilter.value = filter
+    }
+
+    fun resetFilter() {
+        _selectedFilter.value = SearchFilter.ALL
+    }
+
+    fun onSubmitSearch() {
+        val sanitized = sanitizeSearchQuery(_searchQuery.value)
+        if (sanitized.isNotBlank()) {
+            commitRecentSearch(sanitized)
+        }
+    }
+
+    fun selectRecentSearch(query: String) {
+        val sanitized = sanitizeSearchQuery(query)
+        if (sanitized.isBlank()) return
+        _searchQuery.value = sanitized
+        commitRecentSearch(sanitized)
+        searchJob?.cancel()
+        _uiState.value = GlobalSearchUiState.Loading
+        searchJob = viewModelScope.launch {
+            executeGlobalSearch(sanitized)
+        }
+    }
+
+    fun commitRecentSearch(rawQuery: String = _searchQuery.value) {
+        val sanitized = sanitizeSearchQuery(rawQuery)
+        if (sanitized.length < 2) return
+        val updated = buildList {
+            add(sanitized)
+            addAll(_recentSearches.value.filterNot { it.equals(sanitized, ignoreCase = true) })
+        }.take(MAX_RECENT_SEARCHES)
+        _recentSearches.value = updated
+        persistRecentSearches(updated)
+    }
+
+    fun removeRecentSearch(query: String) {
+        val updated = _recentSearches.value.filterNot { it.equals(query, ignoreCase = true) }
+        _recentSearches.value = updated
+        persistRecentSearches(updated)
+    }
+
+    fun clearRecentSearches() {
+        _recentSearches.value = emptyList()
+        persistRecentSearches(emptyList())
     }
 
     fun onClearQuery() {
@@ -102,6 +192,41 @@ class GlobalSearchViewModel(
         _uiState.value = GlobalSearchUiState.Loading
         searchJob = viewModelScope.launch {
             executeGlobalSearch(currentSanitized)
+        }
+    }
+
+    private fun filterCachedPoolIfRefining(sanitizedQuery: String): List<SearchResult>? {
+        if (lastSearchBaseQuery.length < 2 || lastSearchRawResults.isEmpty()) return null
+        if (!sanitizedQuery.contains(lastSearchBaseQuery, ignoreCase = true)) return null
+        return lastSearchRawResults.filter { item ->
+            item.title.contains(sanitizedQuery, ignoreCase = true) ||
+                item.subtitle.contains(sanitizedQuery, ignoreCase = true)
+        }
+    }
+
+    private fun loadRecentSearches(): List<String> = runCatching {
+        val prefs = JayraApp.appContextOrNull()
+            ?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?: return emptyList()
+        val raw = prefs.getString(KEY_RECENT_SEARCHES, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val item = sanitizeSearchQuery(arr.optString(i))
+                if (item.isNotBlank() && none { it.equals(item, ignoreCase = true) }) {
+                    add(item)
+                }
+            }
+        }.take(MAX_RECENT_SEARCHES)
+    }.getOrDefault(emptyList())
+
+    private fun persistRecentSearches(items: List<String>) {
+        runCatching {
+            val prefs = JayraApp.appContextOrNull()
+                ?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                ?: return
+            val arr = JSONArray().apply { items.forEach { put(it) } }
+            prefs.edit().putString(KEY_RECENT_SEARCHES, arr.toString()).apply()
         }
     }
 
@@ -136,6 +261,10 @@ class GlobalSearchViewModel(
                 }
             }
 
+            if (combinedResults.isNotEmpty()) {
+                lastSearchBaseQuery = sanitizedQuery
+                lastSearchRawResults = combinedResults
+            }
             _uiState.value = if (combinedResults.isEmpty()) {
                 GlobalSearchUiState.Empty
             } else {
@@ -641,6 +770,9 @@ class GlobalSearchViewModel(
     companion object {
         const val DEBOUNCE_MILLIS = 300L
         const val MAX_QUERY_LENGTH = 100
+        private const val MAX_RECENT_SEARCHES = 8
+        private const val PREFS_NAME = "jayra_global_search_prefs"
+        private const val KEY_RECENT_SEARCHES = "recent_searches_v1"
 
         /**
          * Sanitasi query untuk mencegah karakter injeksi & karakter kontrol tidak valid

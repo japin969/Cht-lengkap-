@@ -157,8 +157,22 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     private val _history = MutableStateFlow<List<WinbuItem>>(emptyList())
     val history: StateFlow<List<WinbuItem>> = _history.asStateFlow()
 
+    private data class PrefetchedWinbuEpisode(
+        val epData: WinbuEpisodeData,
+        val options: List<WinbuServerOption>,
+        val firstOptionId: String?,
+        val preResolvedStreams: List<AnimeStreamServer>
+    )
+
+    private val prefetchLock = Any()
+    private val episodePrefetchCache = object : LinkedHashMap<String, PrefetchedWinbuEpisode>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PrefetchedWinbuEpisode>?): Boolean {
+            return size > 4
+        }
+    }
     private var searchJob: Job? = null
     private var resolveJob: Job? = null
+    private var nextEpisodePrefetchJob: Job? = null
 
     init {
         restoreLocalState()
@@ -485,6 +499,16 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadPlayer(episodeId: String, titleHint: String, isDirectFilm: Boolean) {
         resolveJob?.cancel()
+        nextEpisodePrefetchJob?.cancel()
+        if (episodeId.isBlank()) {
+            _playerState.value = WinbuPlayerUiState(
+                episodeId = episodeId,
+                title = titleHint,
+                isLoading = false,
+                error = "ID episode tidak valid."
+            )
+            return
+        }
         resolveJob = viewModelScope.launch {
             _playerState.value = WinbuPlayerUiState(
                 episodeId = episodeId,
@@ -492,18 +516,12 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 isLoading = true
             )
             if (isDirectFilm) {
-                val detail = _detailState.value.detail
-                    ?: withContext(Dispatchers.IO) { runCatching { api.getFilmDetail(episodeId).data }.getOrNull() }
-                val options = buildFilmServerOptions(detail)
-                _playerState.update {
-                    it.copy(
-                        title = detail?.displayTitle ?: titleHint,
-                        serverOptions = options,
-                        isLoading = false,
-                        error = if (options.isEmpty()) "Server video film tidak tersedia." else null
-                    )
-                }
-                options.firstOrNull()?.let { selectServerOption(it) }
+                loadDirectFilmPlayer(episodeId, titleHint)
+                return@launch
+            }
+            val cached = synchronized(prefetchLock) { episodePrefetchCache[episodeId] }
+            if (cached != null) {
+                applyPrefetchedEpisode(episodeId, titleHint, cached)
                 return@launch
             }
             val epRes = withContext(Dispatchers.IO) { runCatching { api.getEpisodeDetail(episodeId).data } }
@@ -512,21 +530,91 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                     _playerState.update { it.copy(isLoading = false, error = "Data episode kosong.") }
                     return@onSuccess
                 }
-                val options = buildEpisodeServerOptions(epData)
-                _playerState.update {
-                    it.copy(
-                        title = epData.title?.takeIf { t -> t.isNotBlank() } ?: titleHint,
-                        episodeData = epData,
-                        serverOptions = options,
-                        isLoading = false,
-                        error = if (options.isEmpty()) "Belum ada sumber stream." else null
-                    )
-                }
-                options.firstOrNull()?.let { selectServerOption(it) }
+                applyLoadedEpisode(episodeId, titleHint, epData)
             }.onFailure { err ->
                 _playerState.update {
                     it.copy(isLoading = false, error = err.localizedMessage ?: "Gagal memuat episode")
                 }
+            }
+        }
+    }
+
+    private suspend fun loadDirectFilmPlayer(episodeId: String, titleHint: String) {
+        val detail = _detailState.value.detail
+            ?: withContext(Dispatchers.IO) { runCatching { api.getFilmDetail(episodeId).data }.getOrNull() }
+        val options = buildFilmServerOptions(detail)
+        _playerState.update {
+            it.copy(
+                title = detail?.displayTitle ?: titleHint,
+                serverOptions = options,
+                isLoading = false,
+                error = if (options.isEmpty()) "Server video film tidak tersedia." else null
+            )
+        }
+        options.firstOrNull()?.let { selectServerOption(it) }
+    }
+
+    private fun applyLoadedEpisode(episodeId: String, titleHint: String, epData: WinbuEpisodeData) {
+        val options = buildEpisodeServerOptions(epData)
+        _playerState.update {
+            it.copy(
+                title = epData.title?.takeIf { t -> t.isNotBlank() } ?: titleHint,
+                episodeData = epData,
+                serverOptions = options,
+                isLoading = false,
+                error = if (options.isEmpty()) "Belum ada sumber stream." else null
+            )
+        }
+        options.firstOrNull()?.let { selectServerOption(it) }
+        prefetchNextEpisodeInBackground(episodeId, epData)
+    }
+
+    private fun applyPrefetchedEpisode(episodeId: String, titleHint: String, cached: PrefetchedWinbuEpisode) {
+        val epData = cached.epData
+        val hasPreResolved = cached.preResolvedStreams.isNotEmpty()
+        _playerState.update {
+            it.copy(
+                title = epData.title?.takeIf { t -> t.isNotBlank() } ?: titleHint,
+                episodeData = epData,
+                serverOptions = cached.options,
+                selectedOptionId = if (hasPreResolved) cached.firstOptionId else null,
+                resolvedStreams = if (hasPreResolved) cached.preResolvedStreams else emptyList(),
+                activeStreamIndex = 0,
+                isLoading = false,
+                isResolvingServer = false,
+                error = if (cached.options.isEmpty()) "Belum ada sumber stream." else null
+            )
+        }
+        if (!hasPreResolved) {
+            cached.options.firstOrNull()?.let { selectServerOption(it) }
+        }
+        prefetchNextEpisodeInBackground(episodeId, epData)
+    }
+
+    private fun prefetchNextEpisodeInBackground(currentEpisodeId: String, epData: WinbuEpisodeData) {
+        val nextId = epData.navigation?.next?.validId?.takeIf { it != currentEpisodeId } ?: return
+        val alreadyCached = synchronized(prefetchLock) { episodePrefetchCache.containsKey(nextId) }
+        if (alreadyCached) return
+        nextEpisodePrefetchJob?.cancel()
+        nextEpisodePrefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(1_200L)
+            val nextData = runCatching { api.getEpisodeDetail(nextId).data }.getOrNull() ?: return@launch
+            val nextOptions = buildEpisodeServerOptions(nextData)
+            val firstOpt = nextOptions.firstOrNull()
+            val streams = if (firstOpt != null) {
+                runCatching {
+                    withTimeoutOrNull(10_000L) { resolveOptionToStreams(firstOpt) } ?: emptyList()
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            synchronized(prefetchLock) {
+                episodePrefetchCache[nextId] = PrefetchedWinbuEpisode(
+                    epData = nextData,
+                    options = nextOptions,
+                    firstOptionId = firstOpt?.id,
+                    preResolvedStreams = streams
+                )
             }
         }
     }
@@ -542,8 +630,11 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             val resolved = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(12_000L) { resolveOptionToStreams(option) } ?: emptyList()
+                runCatching {
+                    withTimeoutOrNull(12_000L) { resolveOptionToStreams(option) } ?: emptyList()
+                }.getOrDefault(emptyList())
             }
+            if (_playerState.value.selectedOptionId != option.id) return@launch
             if (resolved.isNotEmpty()) {
                 _playerState.update {
                     it.copy(
@@ -719,7 +810,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             url = embed,
             quality = option.resolution
         )
-        return BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
+        return runCatching { BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror) }.getOrDefault(emptyList())
     }
 
     private fun priorityRank(server: String?, resolution: String?): Int {

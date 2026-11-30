@@ -2,6 +2,10 @@ package com.jayra.app.ui.winbu
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -76,6 +80,7 @@ private val homeCategories = listOf(
     "others" to "Lainnya"
 )
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun WinbuRootScreen(
     onExit: () -> Unit,
@@ -126,115 +131,132 @@ fun WinbuRootScreen(
                 .fillMaxSize()
                 .background(WinbuColors.Background)
         ) {
-            AnimatedContent(
-                targetState = currentRoute,
-                transitionSpec = {
-                    val enter = slideInHorizontally(
-                        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
-                    ) { width -> width / 4 } + fadeIn(tween(220, easing = FastOutSlowInEasing))
-                    val exit = slideOutHorizontally(
-                        animationSpec = tween(200, easing = FastOutSlowInEasing)
-                    ) { width -> -width / 6 } + fadeOut(tween(180))
-                    enter togetherWith exit
-                },
-                label = "winbu_route_transition"
-            ) { route ->
-                when (route) {
-                    WinbuRoute.MainTabs -> {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            AnimatedContent(
-                                targetState = selectedTab,
-                                transitionSpec = {
-                                    (fadeIn(tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
-                                        fadeOut(tween(140))
-                                },
-                                label = "winbu_tab_transition"
-                            ) { tab ->
-                                when (tab) {
-                                    WinbuTab.HOME -> WinbuHomeTab(
-                                        viewModel = viewModel,
-                                        onOpenSearch = { selectedTab = WinbuTab.EXPLORE },
-                                        onExit = onExit,
-                                        onOpenItem = ::openItem,
-                                        onOpenCatalog = { title, key ->
-                                            pushRoute(WinbuRoute.Catalog(title = title, sourceKey = key))
-                                        }
-                                    )
-                                    WinbuTab.EXPLORE -> WinbuExploreTab(
-                                        viewModel = viewModel,
-                                        onOpenItem = ::openItem
-                                    )
-                                    WinbuTab.SCHEDULE -> WinbuScheduleTab(
-                                        viewModel = viewModel,
-                                        onOpenItem = ::openItem
-                                    )
-                                    WinbuTab.MY_LIST -> WinbuMyListTab(
-                                        viewModel = viewModel,
-                                        onOpenItem = ::openItem
-                                    )
+            SharedTransitionLayout {
+                val sharedScope = this
+                AnimatedContent(
+                    targetState = currentRoute,
+                    transitionSpec = {
+                        val enter = slideInHorizontally(
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+                        ) { width -> width / 4 } + fadeIn(tween(220, easing = FastOutSlowInEasing))
+                        val exit = slideOutHorizontally(
+                            animationSpec = tween(200, easing = FastOutSlowInEasing)
+                        ) { width -> -width / 6 } + fadeOut(tween(180))
+                        enter togetherWith exit
+                    },
+                    label = "winbu_route_transition"
+                ) { route ->
+                    val routeAnimScope = this
+                    when (route) {
+                        WinbuRoute.MainTabs -> {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                            scaleIn(
+                                                initialScale = 0.975f,
+                                                animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+                                            )) togetherWith fadeOut(tween(140, easing = FastOutSlowInEasing))
+                                    },
+                                    label = "winbu_tab_transition"
+                                ) { tab ->
+                                    when (tab) {
+                                        WinbuTab.HOME -> WinbuHomeTab(
+                                            viewModel = viewModel,
+                                            onOpenSearch = { selectedTab = WinbuTab.EXPLORE },
+                                            onExit = onExit,
+                                            onOpenItem = ::openItem,
+                                            onOpenCatalog = { title, key ->
+                                                pushRoute(WinbuRoute.Catalog(title = title, sourceKey = key))
+                                            },
+                                            sharedTransitionScope = sharedScope,
+                                            animatedVisibilityScope = routeAnimScope
+                                        )
+                                        WinbuTab.EXPLORE -> WinbuExploreTab(
+                                            viewModel = viewModel,
+                                            onOpenItem = ::openItem
+                                        )
+                                        WinbuTab.SCHEDULE -> WinbuScheduleTab(
+                                            viewModel = viewModel,
+                                            onOpenItem = ::openItem
+                                        )
+                                        WinbuTab.MY_LIST -> WinbuMyListTab(
+                                            viewModel = viewModel,
+                                            onOpenItem = ::openItem
+                                        )
+                                    }
                                 }
+
+                                WinbuFloatingGlassNavBar(
+                                    selectedTab = selectedTab,
+                                    onSelectTab = { selectedTab = it },
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
                             }
-
-                            WinbuFloatingGlassNavBar(
-                                selectedTab = selectedTab,
-                                onSelectTab = { selectedTab = it },
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                            )
                         }
+
+                        is WinbuRoute.Catalog -> WinbuCatalogScreen(
+                            viewModel = viewModel,
+                            onBack = ::popRoute,
+                            onOpenItem = ::openItem
+                        )
+
+                        is WinbuRoute.Detail -> WinbuDetailScreen(
+                            viewModel = viewModel,
+                            onBack = ::popRoute,
+                            onOpenGenre = { genre ->
+                                pushRoute(
+                                    WinbuRoute.Catalog(
+                                        title = genre.displayName,
+                                        sourceKey = "genre",
+                                        genreSlug = genre.resolvedSlug
+                                    )
+                                )
+                            },
+                            onOpenItem = ::openItem,
+                            onPlayEpisode = { epId, title, isFilm ->
+                                pushRoute(
+                                    WinbuRoute.Player(
+                                        episodeId = epId,
+                                        titleHint = title,
+                                        parentId = route.id,
+                                        parentKind = route.kindHint,
+                                        isDirectFilm = isFilm
+                                    )
+                                )
+                            },
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = routeAnimScope
+                        )
+
+                        is WinbuRoute.Player -> WinbuPlayerScreen(
+                            viewModel = viewModel,
+                            onBack = ::popRoute,
+                            onSwitchEpisode = { newEpId, newTitle ->
+                                viewModel.loadPlayer(newEpId, newTitle, isDirectFilm = false)
+                            },
+                            parentId = route.parentId,
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = routeAnimScope
+                        )
                     }
-
-                    is WinbuRoute.Catalog -> WinbuCatalogScreen(
-                        viewModel = viewModel,
-                        onBack = ::popRoute,
-                        onOpenItem = ::openItem
-                    )
-
-                    is WinbuRoute.Detail -> WinbuDetailScreen(
-                        viewModel = viewModel,
-                        onBack = ::popRoute,
-                        onOpenGenre = { genre ->
-                            pushRoute(
-                                WinbuRoute.Catalog(
-                                    title = genre.displayName,
-                                    sourceKey = "genre",
-                                    genreSlug = genre.resolvedSlug
-                                )
-                            )
-                        },
-                        onOpenItem = ::openItem,
-                        onPlayEpisode = { epId, title, isFilm ->
-                            pushRoute(
-                                WinbuRoute.Player(
-                                    episodeId = epId,
-                                    titleHint = title,
-                                    parentId = route.id,
-                                    parentKind = route.kindHint,
-                                    isDirectFilm = isFilm
-                                )
-                            )
-                        }
-                    )
-
-                    is WinbuRoute.Player -> WinbuPlayerScreen(
-                        viewModel = viewModel,
-                        onBack = ::popRoute,
-                        onSwitchEpisode = { newEpId, newTitle ->
-                            viewModel.loadPlayer(newEpId, newTitle, isDirectFilm = false)
-                        }
-                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun WinbuHomeTab(
     viewModel: WinbuViewModel,
     onOpenSearch: () -> Unit,
     onExit: () -> Unit,
     onOpenItem: (WinbuItem) -> Unit,
-    onOpenCatalog: (title: String, sourceKey: String) -> Unit
+    onOpenCatalog: (title: String, sourceKey: String) -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val state by viewModel.homeState.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
@@ -436,12 +458,14 @@ private fun WinbuHomeTab(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                items(heroItems, key = { "hero_${it.resolvedId}" }) { hero ->
+                                itemsIndexed(heroItems, key = { idx, it -> "hero_${it.resolvedId}_$idx" }) { _, hero ->
                                     WinbuHeroBannerCard(
                                         item = hero,
                                         isSaved = hero.resolvedId in savedIds,
                                         onPlay = { onOpenItem(hero) },
-                                        onToggleSave = { viewModel.toggleBookmark(hero) }
+                                        onToggleSave = { viewModel.toggleBookmark(hero) },
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        animatedVisibilityScope = animatedVisibilityScope
                                     )
                                 }
                             }
@@ -576,17 +600,38 @@ private fun WinbuHomeTab(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun WinbuHeroBannerCard(
     item: WinbuItem,
     isSaved: Boolean,
     onPlay: () -> Unit,
-    onToggleSave: () -> Unit
+    onToggleSave: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
+    val sharedHeroMod = if (
+        sharedTransitionScope != null &&
+        animatedVisibilityScope != null &&
+        item.resolvedId.isNotBlank()
+    ) {
+        with(sharedTransitionScope) {
+            Modifier.sharedElement(
+                state = rememberSharedContentState(key = "winbu_hero_${item.resolvedId}"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = { _, _ ->
+                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
     Box(
         modifier = Modifier
             .width(312.dp)
             .height(188.dp)
+            .then(sharedHeroMod)
             .clip(RoundedCornerShape(22.dp))
             .border(0.8.dp, WinbuColors.GlassBorderBright, RoundedCornerShape(22.dp))
             .winbuSpringClickable(pressedScale = 0.97f, onClick = onPlay)

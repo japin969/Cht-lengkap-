@@ -25,6 +25,16 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.MutableTransitionState
 import com.jayra.app.util.InAppPipSession
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.Job
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 import androidx.compose.animation.animateColorAsState
@@ -347,13 +357,61 @@ fun MainScreen(
     val isDark = isSystemInDarkTheme()
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val showBottomBar = currentRoute in MainViewModel.BOTTOM_BAR_ROUTES && currentUser != null
+    val navCoroutineScope = rememberCoroutineScope()
+    var isNavFolded by remember { mutableStateOf(false) }
+    val navScrollBounce = remember { Animatable(0f) }
+    var navBounceJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(currentRoute) {
+        isNavFolded = false
+    }
+
+    val navNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -14f) {
+                    isNavFolded = true
+                } else if (available.y > 14f) {
+                    isNavFolded = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val edgeDelta = available.y
+                val scrollKick = when {
+                    abs(edgeDelta) > 2f -> (edgeDelta / 110f).coerceIn(-1f, 1f)
+                    abs(consumed.y) > 8f -> (consumed.y / 280f).coerceIn(-0.42f, 0.42f)
+                    else -> 0f
+                }
+                if (scrollKick != 0f) {
+                    navBounceJob?.cancel()
+                    navBounceJob = navCoroutineScope.launch {
+                        navScrollBounce.snapTo(scrollKick)
+                        navScrollBounce.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.50f,
+                                stiffness = 360f
+                            )
+                        )
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     Scaffold(
         contentWindowInsets = if (showBottomBar) WindowInsets.safeDrawing else WindowInsets(0, 0, 0, 0),
         containerColor = screenBg,
         bottomBar = { }
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().nestedScroll(navNestedScroll)) {
             MainNavigationGraph(
             navController = navController,
             currentUser = currentUser,
@@ -370,6 +428,9 @@ fun MainScreen(
             if (showBottomBar) {
                 Box(Modifier.align(Alignment.BottomCenter)) {
                     LiquidNavBarRow(
+                        isFolded = isNavFolded,
+                        scrollBounce = navScrollBounce.value,
+                        onExpandRequested = { isNavFolded = false },
                         selectedIndex = when (currentRoute) {
                             "chat_list" -> 0
                             "calls" -> 1
@@ -670,48 +731,56 @@ private fun MainNavigationGraph(
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                androidx.compose.animation.EnterTransition.None
+                fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                    scaleIn(
+                        initialScale = 0.968f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
+                    )
             } else {
                 slideInHorizontally(
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
                     initialOffsetX = { fullWidth -> fullWidth }
-                )
+                ) + fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing))
             }
         },
         exitTransition = {
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                androidx.compose.animation.ExitTransition.None
+                fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing))
             } else {
                 slideOutHorizontally(
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
                     targetOffsetX = { fullWidth -> -fullWidth / 4 }
-                )
+                ) + fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))
             }
         },
         popEnterTransition = {
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                androidx.compose.animation.EnterTransition.None
+                fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                    scaleIn(
+                        initialScale = 0.968f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
+                    )
             } else {
                 slideInHorizontally(
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
                     initialOffsetX = { fullWidth -> -fullWidth / 4 }
-                )
+                ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing))
             }
         },
         popExitTransition = {
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                androidx.compose.animation.ExitTransition.None
+                fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing))
             } else {
                 slideOutHorizontally(
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
                     targetOffsetX = { fullWidth -> fullWidth }
-                )
+                ) + fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing))
             }
         }
     ) {
@@ -1471,21 +1540,32 @@ private fun MainScreenDarkPreview() {
 @Composable
 fun LiquidNavBarRow(
     selectedIndex: Int,
-    onSelect: (Int) -> Unit
+    onSelect: (Int) -> Unit,
+    isFolded: Boolean = false,
+    scrollBounce: Float = 0f,
+    onExpandRequested: () -> Unit = {}
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
-            .navigationBarsPadding(),
+            .padding(start = 14.dp, end = 14.dp, bottom = 18.dp)
+            .navigationBarsPadding()
+            .graphicsLayer {
+                val absBounce = abs(scrollBounce).coerceIn(0f, 1f)
+                scaleY = (1f - absBounce * 0.11f).coerceIn(0.88f, 1.05f)
+                scaleX = (1f + absBounce * 0.03f).coerceIn(0.97f, 1.04f)
+                translationY = scrollBounce * 8.dp.toPx()
+            },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.End
     ) {
         com.jayra.app.ui.component.LiquidNavBar(
             modifier = Modifier.weight(1f),
             selectedIndex = selectedIndex,
             onSelect = onSelect,
-            isFolded = false
+            isFolded = isFolded,
+            scrollStretch = scrollBounce,
+            onExpandRequested = onExpandRequested
         )
     }
 }

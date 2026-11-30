@@ -3,6 +3,9 @@ package com.jayra.app.ui.winbu
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -63,14 +66,16 @@ import com.jayra.app.ui.anime.JayraCustomExoPlayer
 import com.jayra.app.ui.theme.SFProFontFamily
 import com.jayra.app.util.JayraPipManager
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun WinbuDetailScreen(
     viewModel: WinbuViewModel,
     onBack: () -> Unit,
     onOpenGenre: (WinbuGenreItem) -> Unit,
     onOpenItem: (WinbuItem) -> Unit,
-    onPlayEpisode: (episodeId: String, title: String, isDirectFilm: Boolean) -> Unit
+    onPlayEpisode: (episodeId: String, title: String, isDirectFilm: Boolean) -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val state by viewModel.detailState.collectAsStateWithLifecycle()
     val detail = state.detail
@@ -132,10 +137,30 @@ fun WinbuDetailScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     item(key = "header") {
+                        val sharedHeroMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                            with(sharedTransitionScope) {
+                                Modifier
+                                    .sharedElement(
+                                        state = rememberSharedContentState(key = "winbu_hero_${state.itemId}"),
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        boundsTransform = { _, _ ->
+                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                                        }
+                                    )
+                                    .sharedElement(
+                                        state = rememberSharedContentState(key = "winbu_player_${state.itemId}"),
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        boundsTransform = { _, _ ->
+                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                                        }
+                                    )
+                            }
+                        } else Modifier
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(0.92f)
+                                .then(sharedHeroMod)
                         ) {
                             WinbuPosterImage(
                                 url = detail.bestImage,
@@ -271,7 +296,7 @@ fun WinbuDetailScreen(
                             if (genres.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(genres, key = { it.resolvedSlug }) { genre ->
+                                    itemsIndexed(genres, key = { idx, genre -> "genre_${idx}_${genre.resolvedSlug}" }) { _, genre ->
                                         WinbuFilterChip(
                                             label = genre.displayName,
                                             selected = false,
@@ -291,10 +316,10 @@ fun WinbuDetailScreen(
                                 actionLabel = null
                             )
                         }
-                        items(
+                        itemsIndexed(
                             items = episodes,
-                            key = { ep -> ep.resolvedId + ep.displayTitle }
-                        ) { ep ->
+                            key = { idx, ep -> "ep_${idx}_${ep.resolvedId}" }
+                        ) { _, ep ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -302,8 +327,10 @@ fun WinbuDetailScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 4.dp)
                                     .winbuGlassSurface(cornerRadius = 14.dp, fillColor = WinbuColors.SurfaceElevated)
-                                    .winbuSpringClickable(pressedScale = 0.97f) {
-                                        onPlayEpisode(ep.resolvedId, ep.displayTitle, false)
+                                    .winbuSpringClickable(enabled = ep.resolvedId.isNotBlank(), pressedScale = 0.97f) {
+                                        if (ep.resolvedId.isNotBlank()) {
+                                            onPlayEpisode(ep.resolvedId, ep.displayTitle, false)
+                                        }
                                     }
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
@@ -345,7 +372,7 @@ fun WinbuDetailScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(recs, key = { it.resolvedId + it.displayTitle }) { rec ->
+                                itemsIndexed(recs, key = { idx, rec -> "rec_${idx}_${rec.resolvedId}" }) { _, rec ->
                                     WinbuVidioPosterCard(item = rec, onClick = { onOpenItem(rec) })
                                 }
                             }
@@ -429,11 +456,15 @@ private fun WinbuMetaPill(text: String, isGold: Boolean = false) {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun WinbuPlayerScreen(
     viewModel: WinbuViewModel,
     onBack: () -> Unit,
-    onSwitchEpisode: (episodeId: String, title: String) -> Unit
+    onSwitchEpisode: (episodeId: String, title: String) -> Unit,
+    parentId: String = "",
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val state by viewModel.playerState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
@@ -446,11 +477,22 @@ fun WinbuPlayerScreen(
             .background(WinbuColors.BackgroundDeep)
             .then(if (isInPip) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
     ) {
+        val sharedPlayerMod = if (!isInPip && parentId.isNotBlank() && sharedTransitionScope != null && animatedVisibilityScope != null) {
+            with(sharedTransitionScope) {
+                Modifier.sharedElement(
+                    state = rememberSharedContentState(key = "winbu_player_$parentId"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = { _, _ ->
+                        spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                    }
+                )
+            }
+        } else Modifier
         Box(
             modifier = if (isInPip) {
                 Modifier.fillMaxSize().background(Color.Black)
             } else {
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(sharedPlayerMod).background(Color.Black)
             }
         ) {
             when {
@@ -585,7 +627,8 @@ fun WinbuPlayerScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .background(WinbuColors.Background)
         ) {
             item(key = "player_title") {
@@ -633,7 +676,7 @@ fun WinbuPlayerScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(state.serverOptions, key = { it.id }) { opt ->
+                        itemsIndexed(state.serverOptions, key = { idx, opt -> "srv_${idx}_${opt.id}" }) { _, opt ->
                             WinbuFilterChip(
                                 label = opt.label,
                                 selected = state.selectedOptionId == opt.id,
@@ -647,7 +690,7 @@ fun WinbuPlayerScreen(
             if (state.resolvedStreams.size > 1) {
                 item(key = "substreams") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(state.resolvedStreams) { idx, srv ->
+                        itemsIndexed(state.resolvedStreams, key = { idx, srv -> "sub_${idx}_${srv.url}" }) { idx, srv ->
                             WinbuFilterChip(
                                 label = "${srv.name} ${srv.quality.orEmpty()}".trim(),
                                 selected = state.activeStreamIndex == idx,
@@ -670,7 +713,7 @@ fun WinbuPlayerScreen(
                         color = WinbuColors.TextSecondary
                     )
                 }
-                items(allEps, key = { it.resolvedId + it.displayTitle }) { ep ->
+                itemsIndexed(allEps, key = { idx, ep -> "allep_${idx}_${ep.resolvedId}" }) { _, ep ->
                     val isCurrent = ep.active == true || ep.resolvedId == state.episodeId
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -681,8 +724,10 @@ fun WinbuPlayerScreen(
                                 cornerRadius = 12.dp,
                                 fillColor = if (isCurrent) WinbuColors.VidioRed.copy(alpha = 0.18f) else WinbuColors.SurfaceElevated
                             )
-                            .winbuSpringClickable(enabled = !isCurrent) {
-                                onSwitchEpisode(ep.resolvedId, ep.displayTitle)
+                            .winbuSpringClickable(enabled = !isCurrent && ep.resolvedId.isNotBlank()) {
+                                if (ep.resolvedId.isNotBlank()) {
+                                    onSwitchEpisode(ep.resolvedId, ep.displayTitle)
+                                }
                             }
                             .padding(horizontal = 14.dp, vertical = 11.dp)
                     ) {

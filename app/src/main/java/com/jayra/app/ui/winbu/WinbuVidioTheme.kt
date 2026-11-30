@@ -50,6 +50,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -214,14 +216,21 @@ fun WinbuPosterImage(
     url: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    crossfadeDurationMs: Int = 260
 ) {
     val context = LocalContext.current
     val loader = remember(context) { NetworkClient.imageLoader(context) }
-    val request = remember(url, context) {
+    var isLoaded by remember(url) { mutableStateOf(false) }
+    val imageAlpha by animateFloatAsState(
+        targetValue = if (isLoaded) 1f else 0f,
+        animationSpec = tween(durationMillis = crossfadeDurationMs, easing = FastOutSlowInEasing),
+        label = "winbu_poster_crossfade"
+    )
+    val request = remember(url, context, crossfadeDurationMs) {
         ImageRequest.Builder(context)
             .data(url)
-            .crossfade(220)
+            .crossfade(crossfadeDurationMs)
             .build()
     }
     Box(
@@ -237,7 +246,10 @@ fun WinbuPosterImage(
                 imageLoader = loader,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                modifier = Modifier.fillMaxSize()
+                onSuccess = { isLoaded = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = imageAlpha }
             )
         }
     }

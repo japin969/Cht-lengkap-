@@ -10,6 +10,8 @@ import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import java.net.Inet4Address
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONObject
@@ -60,7 +62,11 @@ object NetworkClient {
             h.contains("rumble.com") ||
             h.contains("rmbl.ws") ||
             h.contains("dailymotion") ||
-            h.contains("dmcdn.net")
+            h.contains("dmcdn.net") ||
+            h.contains("krakenfiles") ||
+            h.contains("fileditch") ||
+            h.contains("desustream") ||
+            h.contains("yourupload")
     }
 
     private fun fallbackCloudflareAddresses(hostname: String): List<InetAddress> {
@@ -170,7 +176,9 @@ object NetworkClient {
                 }
             }
             return try {
-                Dns.SYSTEM.lookup(hostname)
+                val sys = Dns.SYSTEM.lookup(hostname)
+                val ipv4First = sys.sortedBy { if (it is Inet4Address) 0 else 1 }
+                ipv4First.ifEmpty { resolveViaDoh(hostname) }
             } catch (e: Exception) {
                 val dohAddresses = resolveViaDoh(hostname)
                 if (dohAddresses.isNotEmpty()) {
@@ -288,6 +296,45 @@ object NetworkClient {
             readTimeoutSec = 30,
             defaultAccept = "*/*"
         )
+    }
+
+    val videoOkHttpClient: OkHttpClient by lazy {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        }
+        OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .dns(smartDns)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val host = original.url.host.lowercase()
+                val reqBuilder = original.newBuilder()
+                if (original.header("User-Agent") == null) {
+                    reqBuilder.header("User-Agent", BROWSER_UA)
+                }
+                if (original.header("Referer") == null) {
+                    when {
+                        host.endsWith("pixeldrain.com") -> reqBuilder.header("Referer", "https://pixeldrain.com/")
+                        host.contains("okcdn.ru") || host.contains("vkuser.net") || host.contains("ok.ru") ->
+                            reqBuilder.header("Referer", "https://ok.ru/")
+                        host.contains("rmbl.ws") || host.contains("rumble.com") ->
+                            reqBuilder.header("Referer", "https://rumble.com/")
+                        host.contains("mecdn") -> reqBuilder.header("Referer", "https://vip69.mecdn.website/")
+                        host.endsWith("animekompi.sbs") -> reqBuilder.header("Referer", "https://$host/")
+                    }
+                }
+                chain.proceed(reqBuilder.build())
+            }
+            .build()
     }
 
     private val imageOkHttpClient: OkHttpClient by lazy {

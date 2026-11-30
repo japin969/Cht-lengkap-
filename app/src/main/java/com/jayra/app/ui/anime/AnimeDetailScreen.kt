@@ -53,6 +53,10 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.jayra.app.data.NetworkClient
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.jayra.app.ui.theme.SFProFontFamily
@@ -66,11 +70,14 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.jayra.app.util.JayraPipManager
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AnimeDetailScreen(
     animeSlug: String,
     viewModel: AnimeViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val state by viewModel.uiState.collectAsState()
     val detail = state.detailData
@@ -134,10 +141,30 @@ fun AnimeDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item(key = "detail_hero") {
+                        val sharedHeroMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                            with(sharedTransitionScope) {
+                                Modifier
+                                    .sharedElement(
+                                        state = rememberSharedContentState(key = "anime_hero_$animeSlug"),
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        boundsTransform = { _, _ ->
+                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                                        }
+                                    )
+                                    .sharedElement(
+                                        state = rememberSharedContentState(key = "anime_player_$animeSlug"),
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        boundsTransform = { _, _ ->
+                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                                        }
+                                    )
+                            }
+                        } else Modifier
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(420.dp)
+                                .then(sharedHeroMod)
                         ) {
                             AsyncImage(
             imageLoader = NetworkClient.imageLoader(context),
@@ -571,13 +598,16 @@ private fun NetflixEpisodeRowItem(
 
 // ==================== NATIVE EXOPLAYER SCREEN (100% ZERO WEBVIEW) ====================
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AnimeNativePlayerScreen(
     episodeSlug: String,
     animeSlug: String,
     animeTitle: String,
     viewModel: AnimeViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val state by viewModel.uiState.collectAsState()
     val epData = state.episodeStreamData
@@ -641,8 +671,20 @@ fun AnimeNativePlayerScreen(
         }
 
         // Native ExoPlayer Viewport + Danmaku Ticker Overlay
+        val sharedPlayerMod = if (!isInPip && animeSlug.isNotBlank() && sharedTransitionScope != null && animatedVisibilityScope != null) {
+            with(sharedTransitionScope) {
+                Modifier.sharedElement(
+                    state = rememberSharedContentState(key = "anime_player_$animeSlug"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = { _, _ ->
+                        spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                    }
+                )
+            }
+        } else Modifier
         Box(
             modifier = (if (isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                .then(sharedPlayerMod)
                 .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
@@ -1067,7 +1109,7 @@ fun JayraCustomExoPlayer(
                 }
             }
 
-            val httpFactory = OkHttpDataSource.Factory(NetworkClient.okHttpClient)
+            val httpFactory = OkHttpDataSource.Factory(NetworkClient.videoOkHttpClient)
                 .setUserAgent(NetworkClient.BROWSER_UA)
                 .apply {
                     if (headers.isNotEmpty()) {
@@ -1075,7 +1117,13 @@ fun JayraCustomExoPlayer(
                     }
                 }
 
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(12_000, 32_000, 1_200, 2_200)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+
             ExoPlayer.Builder(context)
+                .setLoadControl(loadControl)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
                 .build()
                 .apply {
@@ -1156,6 +1204,8 @@ fun JayraCustomExoPlayer(
                     PlayerView(ctx).apply {
                         player = exoPlayer
                         useController = !isInPip
+                        keepScreenOn = true
+                        setKeepContentOnPlayerReset(true)
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                         contentDescription = title
                     }
