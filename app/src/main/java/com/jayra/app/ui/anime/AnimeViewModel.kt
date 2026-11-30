@@ -14,12 +14,14 @@ import com.jayra.app.data.AnimeEpisodeStreamData
 import com.jayra.app.data.AnimeFilterListData
 import com.jayra.app.data.AnimeGenreDetailData
 import com.jayra.app.data.AnimeHomeData
+import com.jayra.app.data.AnimeMirrorRaw
 import com.jayra.app.data.AnimeReactionsData
 import com.jayra.app.data.AnimeSettingsData
 import com.jayra.app.data.AnimeStreamServer
 import com.jayra.app.data.AnimeTaxonomyItem
 import com.jayra.app.data.AnimeTooltipData
 import com.jayra.app.data.BloggerStreamExtractor
+import com.jayra.app.data.NetworkClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -135,16 +138,18 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val api = AnimeApi.create()
     private val prefs = application.getSharedPreferences("jayra_netflix_anime_prefs", Context.MODE_PRIVATE)
+    private val homeAdapter = NetworkClient.moshi.adapter(AnimeHomeData::class.java)
 
     private val _uiState = MutableStateFlow(AnimeNetflixUiState())
     val uiState: StateFlow<AnimeNetflixUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var exploreLoaded = false
 
     init {
         restorePersonalData()
+        restoreCachedHome()
         loadHomeDashboard()
-        loadExploreTaxonomies()
     }
 
     // ==================== NAVIGATION ENGINE ====================
@@ -155,6 +160,9 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                 selectedTab = tab,
                 navStack = listOf(NetflixRoute.MainTabs)
             )
+        }
+        if (tab == NetflixTab.EXPLORE && !exploreLoaded) {
+            loadExploreTaxonomies()
         }
     }
 
@@ -181,11 +189,62 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadHomeDashboard() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isHomeLoading = true, homeError = null) }
+            val hasCachedHome = _uiState.value.homeData != null
+            _uiState.update {
+                it.copy(
+                    isHomeLoading = !hasCachedHome,
+                    homeError = null
+                )
+            }
 
-            val homeDef = async(Dispatchers.IO) { runCatching { api.getHome().body()?.data }.getOrNull() }
-            val terbaruDef = async(Dispatchers.IO) { runCatching { api.getTerbaru(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
-            val movieDef = async(Dispatchers.IO) { runCatching { api.getMovie(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
+            var primaryFailureReason: String? = null
+
+            val homeDef = async(Dispatchers.IO) {
+                runCatching {
+                    val res = api.getHome()
+                    if (!res.isSuccessful) {
+                        primaryFailureReason = "HTTP ${res.code()}"
+                    }
+                    res.body()?.data
+                }.onFailure { err ->
+                    primaryFailureReason = err.javaClass.simpleName + ": " + (err.message ?: "network error")
+                }.getOrNull()
+            }
+            val terbaruDef = async(Dispatchers.IO) {
+                runCatching { api.getTerbaru(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+            }
+            val movieDef = async(Dispatchers.IO) {
+                runCatching { api.getMovie(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+            }
+
+            val home = homeDef.await()
+            val terbaru = terbaruDef.await()
+            val movie = movieDef.await()
+
+            if (home != null && (home.featured?.isNotEmpty() == true || home.resolvedLatest.isNotEmpty())) {
+                saveCachedHome(home)
+            }
+
+            val effectiveHome = home ?: _uiState.value.homeData
+            val hasData = (effectiveHome?.featured?.isNotEmpty() == true) ||
+                (effectiveHome?.resolvedLatest?.isNotEmpty() == true) ||
+                terbaru.isNotEmpty() ||
+                movie.isNotEmpty()
+
+            _uiState.update {
+                it.copy(
+                    isHomeLoading = false,
+                    homeError = if (!hasData) {
+                        "Gagal memuat katalog Netflix Anime (${primaryFailureReason ?: "periksa koneksi"})."
+                    } else null,
+                    homeData = effectiveHome,
+                    terbaruList = if (terbaru.isNotEmpty()) terbaru else it.terbaruList,
+                    movieList = if (movie.isNotEmpty()) movie else it.movieList
+                )
+            }
+
+            // Stagger secondary rows so initial home + posters are not starved or rate-limited
+            delay(350L)
             val batchDef = async(Dispatchers.IO) { runCatching { api.getBatch(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
             val liveActionDef = async(Dispatchers.IO) { runCatching { api.getLiveAction(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
             val donghuaDef = async(Dispatchers.IO) { runCatching { api.getDonghua(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
@@ -199,9 +258,6 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             }
             val settingsDef = async(Dispatchers.IO) { runCatching { api.getSettings().body()?.data }.getOrNull() }
 
-            val home = homeDef.await()
-            val terbaru = terbaruDef.await()
-            val movie = movieDef.await()
             val batch = batchDef.await()
             val liveAction = liveActionDef.await()
             val donghua = donghuaDef.await()
@@ -209,26 +265,24 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             val upcoming = upcomingDef.await()
             val schedule = scheduleDef.await()
             val settings = settingsDef.await()
-
-            val hasData = (home?.featured?.isNotEmpty() == true) || (home?.resolvedLatest?.isNotEmpty() == true) || terbaru.isNotEmpty() || movie.isNotEmpty()
             val firstDay = schedule.keys.firstOrNull().orEmpty()
 
             _uiState.update {
                 it.copy(
-                    isHomeLoading = false,
-                    homeError = if (!hasData) "Gagal memuat katalog Netflix Anime. Periksa koneksi internet." else null,
-                    homeData = home,
-                    terbaruList = terbaru,
-                    movieList = movie,
-                    batchList = batch,
-                    liveActionList = liveAction,
-                    donghuaList = donghua,
-                    tokusatsuList = tokusatsu,
-                    upcomingList = upcoming,
-                    scheduleMap = schedule,
+                    batchList = if (batch.isNotEmpty()) batch else it.batchList,
+                    liveActionList = if (liveAction.isNotEmpty()) liveAction else it.liveActionList,
+                    donghuaList = if (donghua.isNotEmpty()) donghua else it.donghuaList,
+                    tokusatsuList = if (tokusatsu.isNotEmpty()) tokusatsu else it.tokusatsuList,
+                    upcomingList = if (upcoming.isNotEmpty()) upcoming else it.upcomingList,
+                    scheduleMap = if (schedule.isNotEmpty()) schedule else it.scheduleMap,
                     selectedScheduleDay = it.selectedScheduleDay.ifBlank { firstDay },
-                    settings = settings
+                    settings = settings ?: it.settings
                 )
+            }
+
+            if (!exploreLoaded) {
+                delay(700L)
+                loadExploreTaxonomies()
             }
         }
     }
@@ -240,6 +294,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
     // ==================== EXPLORE, TAXONOMY & FILTER ENDPOINTS ====================
 
     fun loadExploreTaxonomies() {
+        exploreLoaded = true
         viewModelScope.launch {
             _uiState.update { it.copy(isExploreLoading = true) }
 
@@ -532,7 +587,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                 addAll(extraMirrors)
                 epData?.defaultIframe?.takeIf { it.isNotBlank() }?.let { iframe ->
                     if (none { it.resolvedUrl == iframe }) {
-                        add(com.jayra.app.data.AnimeMirrorRaw(name = "Server Utama", url = iframe, type = "embed"))
+                        add(AnimeMirrorRaw(name = "Server Utama", url = iframe, type = "embed"))
                     }
                 }
             }
@@ -540,15 +595,21 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             val directStreams = withContext(Dispatchers.IO) {
                 allRawMirrors
                     .map { mirror ->
-                        async { BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror) }
+                        async {
+                            withTimeoutOrNull(10_000L) {
+                                BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
+                            }.orEmpty()
+                        }
                     }
                     .awaitAll()
                     .flatten()
                     .distinctBy { it.url }
                     .sortedByDescending { srv ->
                         when {
-                            srv.url.contains("pixeldrain.com", ignoreCase = true) -> 10
-                            srv.name.contains("Pixel", ignoreCase = true) -> 9
+                            srv.url.contains(".m3u8", ignoreCase = true) -> 12
+                            srv.url.contains("pixeldrain.com", ignoreCase = true) -> 11
+                            srv.url.contains("vkuser.net", ignoreCase = true) -> 10
+                            srv.name.contains("OK", ignoreCase = true) -> 9
                             srv.quality?.contains("1080") == true -> 8
                             srv.quality?.contains("720") == true -> 7
                             else -> 5
@@ -578,7 +639,8 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                     resolvedServers = directStreams,
                     activeStreamUrl = directStreams.firstOrNull()?.url,
                     playerError = if (directStreams.isEmpty()) {
-                        "Stream video native langsung (MP4/HLS) belum tersedia untuk episode ini. Coba episode lain."
+                        val tried = allRawMirrors.joinToString(", ") { m -> m.resolvedName }.ifBlank { "tidak ada" }
+                        "Stream video native langsung (MP4/HLS) belum tersedia untuk episode ini (mirror: $tried)."
                     } else null,
                     danmakuList = danmaku,
                     commentsList = comments,
@@ -641,6 +703,25 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = current.take(15)
         _uiState.update { it.copy(continueWatching = trimmed) }
         saveContinueWatching(trimmed)
+    }
+
+    private fun restoreCachedHome() {
+        runCatching {
+            val raw = prefs.getString("home_cache_json", null) ?: return
+            val cached = homeAdapter.fromJson(raw) ?: return
+            if (cached.featured?.isNotEmpty() == true || cached.resolvedLatest.isNotEmpty()) {
+                _uiState.update { it.copy(homeData = cached, isHomeLoading = false) }
+            }
+        }
+    }
+
+    private fun saveCachedHome(home: AnimeHomeData) {
+        runCatching {
+            val json = homeAdapter.toJson(home)
+            if (json.isNotBlank()) {
+                prefs.edit().putString("home_cache_json", json).apply()
+            }
+        }
     }
 
     private fun restorePersonalData() {

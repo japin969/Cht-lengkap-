@@ -12,9 +12,11 @@ import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.io.IOException
 import java.net.InetAddress
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
@@ -35,16 +37,15 @@ object NetworkClient {
 
     private val dohBootstrapClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(2500, TimeUnit.MILLISECONDS)
-            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .connectTimeout(4000, TimeUnit.MILLISECONDS)
+            .readTimeout(4000, TimeUnit.MILLISECONDS)
             .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
             .build()
     }
 
-    private fun shouldUseDoh(hostname: String): Boolean {
+    private fun shouldUseDohFirst(hostname: String): Boolean {
         val h = hostname.lowercase()
         return h.endsWith("animekompi.sbs") ||
-            h.endsWith("sankavollerei.web.id") ||
             h.endsWith("pixeldrain.com") ||
             h.endsWith("mp4upload.com") ||
             h.endsWith("anichin-player.web.id") ||
@@ -65,14 +66,16 @@ object NetworkClient {
 
     private fun fallbackCloudflareAddresses(hostname: String): List<InetAddress> {
         val h = hostname.lowercase()
-        return if (h.endsWith("animekompi.sbs")) {
-            listOf("104.21.94.207", "172.67.140.12").mapNotNull { ip ->
-                runCatching {
-                    InetAddress.getByAddress(hostname, InetAddress.getByName(ip).address)
-                }.getOrNull()
-            }
-        } else {
-            emptyList()
+        val ips = when {
+            h.endsWith("animekompi.sbs") -> listOf("104.21.94.207", "172.67.140.12")
+            h.endsWith("sankavollerei.web.id") -> listOf("104.21.83.19", "172.67.166.251")
+            h.endsWith("rumble.com") -> listOf("162.159.142.19", "172.66.2.15")
+            else -> emptyList()
+        }
+        return ips.mapNotNull { ip ->
+            runCatching {
+                InetAddress.getByAddress(hostname, InetAddress.getByName(ip).address)
+            }.getOrNull()
         }
     }
 
@@ -104,8 +107,7 @@ object NetworkClient {
                 "https://1.0.0.1/dns-query?name=$encoded&type=A",
                 "https://1.1.1.1/dns-query?name=$encoded&type=A",
                 "https://8.8.8.8/resolve?name=$encoded&type=A",
-                "https://cloudflare-dns.com/dns-query?name=$encoded&type=A",
-                "https://dns.google/resolve?name=$encoded&type=A"
+                "https://cloudflare-dns.com/dns-query?name=$encoded&type=A"
             )
 
             for (endpoint in dohEndpoints) {
@@ -158,14 +160,31 @@ object NetworkClient {
 
     private val smartDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
-            if (shouldUseDoh(hostname)) {
+            if (shouldUseDohFirst(hostname)) {
                 val dohAddresses = resolveViaDoh(hostname)
                 if (dohAddresses.isNotEmpty()) {
                     return dohAddresses
                 }
+                val cfFallback = fallbackCloudflareAddresses(hostname)
+                if (cfFallback.isNotEmpty()) {
+                    return cfFallback
+                }
             }
-            return Dns.SYSTEM.lookup(hostname)
+            return try {
+                Dns.SYSTEM.lookup(hostname)
+            } catch (e: Exception) {
+                val dohAddresses = resolveViaDoh(hostname)
+                if (dohAddresses.isNotEmpty()) {
+                    dohAddresses
+                } else {
+                    fallbackCloudflareAddresses(hostname).ifEmpty { throw e }
+                }
+            }
         }
+    }
+
+    private fun isRetryableStatus(code: Int): Boolean {
+        return code == 429 || code == 502 || code == 503 || code == 504 || code in 520..530
     }
 
     private fun buildClient(
@@ -175,12 +194,12 @@ object NetworkClient {
         defaultAccept: String
     ): OkHttpClient {
         val dispatcher = Dispatcher().apply {
-            maxRequests = 64
+            maxRequests = 48
             this.maxRequestsPerHost = maxRequestsPerHost
         }
         return OkHttpClient.Builder()
             .dispatcher(dispatcher)
-            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .dns(smartDns)
             .connectTimeout(connectTimeoutSec, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
@@ -209,34 +228,57 @@ object NetworkClient {
                     reqBuilder.header("Referer", "https://pixeldrain.com/")
                 }
 
-                val response = chain.proceed(reqBuilder.build())
-                val finalHost = response.request.url.host.lowercase()
+                val request = reqBuilder.build()
+                val canRetry = request.method.equals("GET", ignoreCase = true)
+                val maxAttempts = if (canRetry) 3 else 1
+                var lastException: IOException? = null
+                var response: Response? = null
+
+                for (attempt in 1..maxAttempts) {
+                    if (chain.call().isCanceled()) break
+                    try {
+                        response?.close()
+                        val res = chain.proceed(request)
+                        if (!isRetryableStatus(res.code) || attempt == maxAttempts) {
+                            response = res
+                            break
+                        }
+                        res.close()
+                    } catch (e: IOException) {
+                        lastException = e
+                        if (attempt == maxAttempts) throw e
+                    }
+                    runCatching { Thread.sleep(350L * attempt) }
+                }
+
+                val finalResponse = response ?: throw (lastException ?: IOException("Request failed"))
+                val finalHost = finalResponse.request.url.host.lowercase()
                 if (origHost.endsWith("animekompi.sbs") &&
                     finalHost.endsWith("animekompi.sbs") &&
                     finalHost != origHost
                 ) {
                     redirectHostCache[origHost] = finalHost
                 }
-                response
+                finalResponse
             }
             .build()
     }
 
     val okHttpClient: OkHttpClient by lazy {
         buildClient(
-            maxRequestsPerHost = 8,
-            connectTimeoutSec = 15,
-            readTimeoutSec = 25,
+            maxRequestsPerHost = 4,
+            connectTimeoutSec = 18,
+            readTimeoutSec = 30,
             defaultAccept = "*/*"
         )
     }
 
     private val imageOkHttpClient: OkHttpClient by lazy {
         buildClient(
-            maxRequestsPerHost = 16,
-            connectTimeoutSec = 12,
-            readTimeoutSec = 18,
-            defaultAccept = "image/avif,image/webp,image/jpeg,image/*,*/*;q=0.8"
+            maxRequestsPerHost = 12,
+            connectTimeoutSec = 15,
+            readTimeoutSec = 20,
+            defaultAccept = "image/webp,image/jpeg,image/png,*/*;q=0.8"
         )
     }
 
@@ -250,6 +292,7 @@ object NetworkClient {
                 .okHttpClient(imageOkHttpClient)
                 .bitmapConfig(Bitmap.Config.RGB_565)
                 .allowRgb565(true)
+                .respectCacheHeaders(false)
                 .crossfade(160)
                 .memoryCache {
                     MemoryCache.Builder(context.applicationContext)
