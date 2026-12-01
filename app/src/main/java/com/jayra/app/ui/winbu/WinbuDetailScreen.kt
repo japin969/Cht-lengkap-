@@ -3,9 +3,6 @@ package com.jayra.app.ui.winbu
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -66,16 +63,14 @@ import com.jayra.app.ui.anime.JayraCustomExoPlayer
 import com.jayra.app.ui.theme.SFProFontFamily
 import com.jayra.app.util.JayraPipManager
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WinbuDetailScreen(
     viewModel: WinbuViewModel,
     onBack: () -> Unit,
     onOpenGenre: (WinbuGenreItem) -> Unit,
     onOpenItem: (WinbuItem) -> Unit,
-    onPlayEpisode: (episodeId: String, title: String, isDirectFilm: Boolean) -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    onPlayEpisode: (episodeId: String, title: String, isDirectFilm: Boolean) -> Unit
 ) {
     val state by viewModel.detailState.collectAsStateWithLifecycle()
     val detail = state.detail
@@ -436,15 +431,12 @@ private fun WinbuMetaPill(text: String, isGold: Boolean = false) {
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun WinbuPlayerScreen(
     viewModel: WinbuViewModel,
     onBack: () -> Unit,
     onSwitchEpisode: (episodeId: String, title: String) -> Unit,
-    parentId: String = "",
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    parentId: String = ""
 ) {
     val state by viewModel.playerState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current

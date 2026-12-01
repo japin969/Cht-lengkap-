@@ -54,9 +54,6 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.jayra.app.data.NetworkClient
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.jayra.app.ui.theme.SFProFontFamily
@@ -70,14 +67,11 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.jayra.app.util.JayraPipManager
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AnimeDetailScreen(
     animeSlug: String,
     viewModel: AnimeViewModel,
-    onBack: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val detail = state.detailData
@@ -578,16 +572,13 @@ private fun NetflixEpisodeRowItem(
 
 // ==================== NATIVE EXOPLAYER SCREEN (100% ZERO WEBVIEW) ====================
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AnimeNativePlayerScreen(
     episodeSlug: String,
     animeSlug: String,
     animeTitle: String,
     viewModel: AnimeViewModel,
-    onBack: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val epData = state.episodeStreamData
