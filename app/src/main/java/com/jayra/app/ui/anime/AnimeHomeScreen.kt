@@ -13,10 +13,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -91,13 +87,11 @@ fun AnimeHomeScreen(
     }
 
     NetflixAnimeTheme {
-        @OptIn(ExperimentalSharedTransitionApi::class)
-        SharedTransitionLayout(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(NetflixColors.Black)
         ) {
-            val sharedScope = this
             AnimatedContent(
                 targetState = state.currentRoute,
                 transitionSpec = {
@@ -131,18 +125,14 @@ fun AnimeHomeScreen(
                         NetflixMainScaffold(
                             state = state,
                             viewModel = viewModel,
-                            onExitAnimeModule = onExitAnimeModule,
-                            sharedTransitionScope = sharedScope,
-                            animatedVisibilityScope = this@AnimatedContent
+                            onExitAnimeModule = onExitAnimeModule
                         )
                     }
                     is NetflixRoute.Detail -> {
                         AnimeDetailScreen(
                             animeSlug = route.slug,
                             viewModel = viewModel,
-                            onBack = { viewModel.popBack() },
-                            sharedTransitionScope = sharedScope,
-                            animatedVisibilityScope = this@AnimatedContent
+                            onBack = { viewModel.popBack() }
                         )
                     }
                     is NetflixRoute.Player -> {
@@ -151,9 +141,7 @@ fun AnimeHomeScreen(
                             animeSlug = route.animeSlug,
                             animeTitle = route.animeTitle,
                             viewModel = viewModel,
-                            onBack = { viewModel.popBack() },
-                            sharedTransitionScope = sharedScope,
-                            animatedVisibilityScope = this@AnimatedContent
+                            onBack = { viewModel.popBack() }
                         )
                     }
                     is NetflixRoute.Catalog -> {
@@ -197,14 +185,11 @@ fun AnimeHomeScreen(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun NetflixMainScaffold(
     state: AnimeNetflixUiState,
     viewModel: AnimeViewModel,
-    onExitAnimeModule: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    onExitAnimeModule: () -> Unit
 ) {
     var showSearchOverlay by remember { mutableStateOf(false) }
 
@@ -256,9 +241,7 @@ private fun NetflixMainScaffold(
                             state = state,
                             viewModel = viewModel,
                             onOpenSearch = { showSearchOverlay = true },
-                            onExitAnimeModule = onExitAnimeModule,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope
+                            onExitAnimeModule = onExitAnimeModule
                         )
                         NetflixTab.NEW_HOT -> NetflixNewAndHotTab(
                             state = state,
@@ -388,15 +371,12 @@ private fun NetflixTopHeader(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun NetflixHomeTab(
     state: AnimeNetflixUiState,
     viewModel: AnimeViewModel,
     onOpenSearch: () -> Unit,
-    onExitAnimeModule: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    onExitAnimeModule: () -> Unit
 ) {
     val home = state.homeData
     val featuredList = home?.featured.orEmpty().ifEmpty { state.terbaruList }
@@ -448,24 +428,12 @@ private fun NetflixHomeTab(
                     if (hero != null) {
                         item(key = "netflix_billboard") {
                             val inMyList = viewModel.isInMyList(hero.resolvedSlug)
-                            val sharedMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                                with(sharedTransitionScope) {
-                                    Modifier.sharedElement(
-                                        state = rememberSharedContentState(key = "anime_hero_${hero.resolvedSlug}"),
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                        boundsTransform = { _, _ ->
-                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                                        }
-                                    )
-                                }
-                            } else Modifier
                             NetflixBillboardHero(
                                 anime = hero,
                                 inMyList = inMyList,
                                 onPlay = { viewModel.playFirstEpisodeOfAnime(hero.resolvedSlug, hero.displayTitle) },
                                 onToggleMyList = { viewModel.toggleMyList(hero) },
-                                onInfo = { viewModel.openDetail(hero.resolvedSlug) },
-                                sharedModifier = sharedMod
+                                onInfo = { viewModel.openDetail(hero.resolvedSlug) }
                             )
                         }
                     }
@@ -654,8 +622,7 @@ private fun NetflixBillboardHero(
     inMyList: Boolean,
     onPlay: () -> Unit,
     onToggleMyList: () -> Unit,
-    onInfo: () -> Unit,
-    sharedModifier: Modifier = Modifier
+    onInfo: () -> Unit
 ) {
     val context = LocalContext.current
     var isHeroLoaded by remember(anime.bestBanner) { mutableStateOf(false) }
@@ -665,7 +632,7 @@ private fun NetflixBillboardHero(
         label = "anime_hero_crossfade"
     )
     Box(
-        modifier = sharedModifier
+        modifier = Modifier
             .fillMaxWidth()
             .height(510.dp)
             .padding(horizontal = 12.dp)

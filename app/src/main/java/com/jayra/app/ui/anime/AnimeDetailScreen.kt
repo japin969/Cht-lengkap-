@@ -141,30 +141,10 @@ fun AnimeDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item(key = "detail_hero") {
-                        val sharedHeroMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                            with(sharedTransitionScope) {
-                                Modifier
-                                    .sharedElement(
-                                        state = rememberSharedContentState(key = "anime_hero_$animeSlug"),
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                        boundsTransform = { _, _ ->
-                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                                        }
-                                    )
-                                    .sharedElement(
-                                        state = rememberSharedContentState(key = "anime_player_$animeSlug"),
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                        boundsTransform = { _, _ ->
-                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                                        }
-                                    )
-                            }
-                        } else Modifier
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(420.dp)
-                                .then(sharedHeroMod)
                         ) {
                             AsyncImage(
             imageLoader = NetworkClient.imageLoader(context),
@@ -671,20 +651,8 @@ fun AnimeNativePlayerScreen(
         }
 
         // Native ExoPlayer Viewport + Danmaku Ticker Overlay
-        val sharedPlayerMod = if (!isInPip && animeSlug.isNotBlank() && sharedTransitionScope != null && animatedVisibilityScope != null) {
-            with(sharedTransitionScope) {
-                Modifier.sharedElement(
-                    state = rememberSharedContentState(key = "anime_player_$animeSlug"),
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    boundsTransform = { _, _ ->
-                        spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                    }
-                )
-            }
-        } else Modifier
         Box(
             modifier = (if (isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                .then(sharedPlayerMod)
                 .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {

@@ -137,30 +137,10 @@ fun WinbuDetailScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     item(key = "header") {
-                        val sharedHeroMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                            with(sharedTransitionScope) {
-                                Modifier
-                                    .sharedElement(
-                                        state = rememberSharedContentState(key = "winbu_hero_${state.itemId}"),
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                        boundsTransform = { _, _ ->
-                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                                        }
-                                    )
-                                    .sharedElement(
-                                        state = rememberSharedContentState(key = "winbu_player_${state.itemId}"),
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                        boundsTransform = { _, _ ->
-                                            spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                                        }
-                                    )
-                            }
-                        } else Modifier
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(0.92f)
-                                .then(sharedHeroMod)
                         ) {
                             WinbuPosterImage(
                                 url = detail.bestImage,
@@ -477,22 +457,11 @@ fun WinbuPlayerScreen(
             .background(WinbuColors.BackgroundDeep)
             .then(if (isInPip) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
     ) {
-        val sharedPlayerMod = if (!isInPip && parentId.isNotBlank() && sharedTransitionScope != null && animatedVisibilityScope != null) {
-            with(sharedTransitionScope) {
-                Modifier.sharedElement(
-                    state = rememberSharedContentState(key = "winbu_player_$parentId"),
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    boundsTransform = { _, _ ->
-                        spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                    }
-                )
-            }
-        } else Modifier
         Box(
             modifier = if (isInPip) {
                 Modifier.fillMaxSize().background(Color.Black)
             } else {
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(sharedPlayerMod).background(Color.Black)
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
             }
         ) {
             when {
