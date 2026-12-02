@@ -662,10 +662,13 @@ fun AnimeNativePlayerScreen(
                 }
                 state.activeStreamUrl != null -> {
                     val activeUrl = state.activeStreamUrl.orEmpty()
+                    val activeServer = state.resolvedServers.firstOrNull { it.url == activeUrl }
+                        ?: state.resolvedServers.firstOrNull()
                     val failedUrls = remember(episodeSlug) { mutableStateListOf<String>() }
                     JayraCustomExoPlayer(
                         videoUrl = activeUrl,
                         title = epData?.title ?: animeTitle,
+                        streamHeaders = activeServer?.headers.orEmpty(),
                         onEnterInAppPip = { pos ->
                             JayraPipManager.startInAppPip(activeUrl, epData?.title ?: animeTitle, pos)
                             onBack()
@@ -1039,6 +1042,7 @@ fun JayraCustomExoPlayer(
     onAutoFallbackNext: (() -> Boolean)? = null,
     modifier: Modifier = Modifier,
     initialPositionMs: Long = 0L,
+    streamHeaders: Map<String, String> = emptyMap(),
     onEnterInAppPip: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -1049,7 +1053,7 @@ fun JayraCustomExoPlayer(
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var playerBounds by remember { mutableStateOf<AndroidRect?>(null) }
 
-    val exoPlayer = remember(videoUrl) {
+    val exoPlayer = remember(videoUrl, streamHeaders) {
         runCatching {
             val headers = mutableMapOf<String, String>()
             val lower = videoUrl.lowercase()
@@ -1066,6 +1070,9 @@ fun JayraCustomExoPlayer(
                 lower.contains("pixeldrain.com") -> {
                     headers["Referer"] = "https://pixeldrain.com/"
                 }
+            }
+            streamHeaders.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) headers[k] = v
             }
 
             val httpFactory = OkHttpDataSource.Factory(NetworkClient.videoOkHttpClient)
@@ -1145,15 +1152,20 @@ fun JayraCustomExoPlayer(
         modifier = modifier
             .background(Color.Black)
             .onGloballyPositioned { coords ->
-                val b = coords.boundsInWindow()
-                val rect = AndroidRect(
-                    b.left.toInt(),
-                    b.top.toInt(),
-                    b.right.toInt(),
-                    b.bottom.toInt()
-                )
-                playerBounds = rect
-                JayraPipManager.videoBoundsRect = rect
+                if (!coords.isAttached) return@onGloballyPositioned
+                runCatching {
+                    val b = coords.boundsInWindow()
+                    if (b.width > 0f && b.height > 0f) {
+                        val rect = AndroidRect(
+                            b.left.toInt(),
+                            b.top.toInt(),
+                            b.right.toInt(),
+                            b.bottom.toInt()
+                        )
+                        playerBounds = rect
+                        JayraPipManager.videoBoundsRect = rect
+                    }
+                }
             },
         contentAlignment = Alignment.Center
     ) {
