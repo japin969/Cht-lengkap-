@@ -2,7 +2,9 @@ package com.jayra.app.ui.anime
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import kotlin.math.abs
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -378,58 +380,142 @@ fun NetflixPosterTile(
 fun NetflixBottomNavBar(
     selectedTab: NetflixTab,
     onSelectTab: (NetflixTab) -> Unit,
+    isFolded: Boolean = false,
+    scrollStretch: Float = 0f,
+    onExpandRequested: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val collapseFraction by animateFloatAsState(
+        targetValue = if (isFolded) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "anime_nav_collapse"
+    )
+    val absStretch = abs(scrollStretch).coerceIn(0f, 1f)
+    val linearScrollIconScale = (1f - (absStretch * 0.14f) - (collapseFraction * 0.06f))
+        .coerceIn(0.80f, 1.05f)
+    val expandedAlpha = (1f - collapseFraction * 1.45f).coerceIn(0f, 1f)
+    val foldedAlpha = ((collapseFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .background(NetflixColors.FrostedBar)
-            .border(0.5.dp, NetflixColors.HairlineBorder)
             .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterEnd
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NetflixTab.entries.forEach { tab ->
-                val selected = tab == selectedTab
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) Color(0x24FFFFFF) else Color.Transparent,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
-                    label = "tab_pill_bg"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (selected) NetflixColors.TextPrimary else NetflixColors.TextMuted,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
-                    label = "tab_content_color"
-                )
+        val targetWidth = if (isFolded) 56.dp else maxWidth
+        val animatedWidth by animateDpAsState(
+            targetValue = targetWidth,
+            animationSpec = spring(
+                dampingRatio = 0.70f,
+                stiffness = 360f
+            ),
+            label = "anime_nav_width"
+        )
+        val barHeight = 64.dp - (8.dp * collapseFraction)
+        val cornerRadius = 26.dp + (2.dp * collapseFraction)
+        val shape = RoundedCornerShape(cornerRadius)
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .width(animatedWidth)
+                .height(barHeight)
+                .graphicsLayer {
+                    translationY = scrollStretch * 8.dp.toPx()
+                    scaleX = 1f - (absStretch * 0.03f)
+                    scaleY = 1f + (absStretch * 0.04f)
+                }
+                .clip(shape)
+                .background(Color(0xEB111726), shape)
+                .border(
+                    width = 0.65.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(Color(0x40FFFFFF), Color(0x14FFFFFF))
+                    ),
+                    shape = shape
+                )
+        ) {
+            if (expandedAlpha > 0.02f) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(pillBg)
-                        .iosSpringClickable(pressedScale = 0.92f) { onSelectTab(tab) }
-                        .padding(vertical = 6.dp)
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp)
+                        .graphicsLayer { alpha = expandedAlpha },
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NetflixTab.entries.forEach { tab ->
+                        val isSelected = tab == selectedTab
+                        val tint by animateColorAsState(
+                            targetValue = if (isSelected) NetflixColors.Red else NetflixColors.TextMuted,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "anime_tab_tint"
+                        )
+                        val bgAlpha by animateFloatAsState(
+                            targetValue = if (isSelected) 0.16f else 0f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "anime_tab_pill"
+                        )
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(NetflixColors.Red.copy(alpha = bgAlpha))
+                                .iosSpringClickable(pressedScale = 0.90f) { onSelectTab(tab) }
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        scaleX = linearScrollIconScale
+                                        scaleY = linearScrollIconScale
+                                    }
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                fontFamily = SFProFontFamily,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontSize = 11.sp,
+                                color = tint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (foldedAlpha > 0.02f) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = foldedAlpha
+                            scaleX = linearScrollIconScale
+                            scaleY = linearScrollIconScale
+                        }
+                        .iosSpringClickable(pressedScale = 0.88f) {
+                            onExpandRequested()
+                        }
                 ) {
                     Icon(
-                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = tab.label,
-                        tint = contentColor,
-                        modifier = Modifier.size(21.dp)
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = tab.label,
-                        fontFamily = SFProFontFamily,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 10.sp,
-                        color = contentColor,
-                        maxLines = 1
+                        imageVector = selectedTab.selectedIcon,
+                        contentDescription = "Buka Navigasi Anime",
+                        tint = NetflixColors.Red,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
