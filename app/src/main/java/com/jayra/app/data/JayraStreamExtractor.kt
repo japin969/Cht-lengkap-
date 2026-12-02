@@ -24,7 +24,7 @@ object JayraStreamExtractor {
     private const val MAX_VISITED_URLS = 14
 
     private val SUPPORTED_MEDIA_EXT_REGEX = Regex(
-        """\.(?:mp4|m3u8|mpd|webm|mkv|mov|ts|avi|flv|m4v|3gp|wmv)(?:[?#&]|$)""",
+        """\.(?:mp4|m3u8|mpd|webm|mkv|mov|avi|flv|m4v|3gp|wmv)(?:[?#&]|$)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -1007,7 +1007,6 @@ object JayraStreamExtractor {
                 val isVideoMime = contentType.startsWith("video/") ||
                     contentType.contains("mpegurl") ||
                     contentType.contains("dash+xml") ||
-                    contentType.contains("mp2t") ||
                     contentType.contains("x-flv") ||
                     contentType.contains("x-matroska") ||
                     contentType.contains("quicktime") ||
@@ -1155,7 +1154,7 @@ object JayraStreamExtractor {
     private fun extractAllMediaUrlsFromText(text: String): List<String> {
         val normalized = decodeEscapes(text)
         val mediaRegex = Regex(
-            """(?:https?:)?//[A-Za-z0-9.-]+(?:/[^\s"'<>\\]*?)?\.(?:mp4|m3u8|mpd|webm|mkv|mov|ts|avi|flv|m4v|3gp|wmv)(?:\?[^\s"'<>\\]*)?""",
+            """(?:https?:)?//[A-Za-z0-9.-]+(?:/[^\s"'<>\\]*?)?\.(?:mp4|m3u8|mpd|webm|mkv|mov|avi|flv|m4v|3gp|wmv)(?:\?[^\s"'<>\\]*)?""",
             RegexOption.IGNORE_CASE
         )
         return mediaRegex.findAll(normalized)
@@ -1175,7 +1174,6 @@ object JayraStreamExtractor {
             lower.contains("googlevideo.com") -> 34
             lower.contains("vkuser.net") || lower.contains("okcdn.ru") -> 32
             lower.contains(".mp4") || lower.contains(".mkv") || lower.contains(".webm") || lower.contains(".mov") -> 28
-            lower.contains(".ts") -> 10
             else -> 20
         }
         val qScore = when {
