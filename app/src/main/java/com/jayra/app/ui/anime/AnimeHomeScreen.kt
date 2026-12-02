@@ -1,5 +1,14 @@
 package com.jayra.app.ui.anime
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -192,76 +201,125 @@ private fun NetflixMainScaffold(
     onExitAnimeModule: () -> Unit
 ) {
     var showSearchOverlay by remember { mutableStateOf(false) }
+    val navScope = rememberCoroutineScope()
+    var isNavFolded by remember { mutableStateOf(false) }
+    val navScrollBounce = remember { Animatable(0f) }
+    var navBounceJob by remember { mutableStateOf<Job?>(null) }
 
-    Scaffold(
-        containerColor = NetflixColors.Black,
-        bottomBar = {
+    LaunchedEffect(state.selectedTab, showSearchOverlay) {
+        isNavFolded = false
+    }
+
+    val navNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -14f) {
+                    isNavFolded = true
+                } else if (available.y > 14f) {
+                    isNavFolded = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val edgeDelta = available.y
+                val scrollKick = when {
+                    abs(edgeDelta) > 2f -> (edgeDelta / 110f).coerceIn(-1f, 1f)
+                    abs(consumed.y) > 8f -> (consumed.y / 280f).coerceIn(-0.42f, 0.42f)
+                    else -> 0f
+                }
+                if (scrollKick != 0f) {
+                    navBounceJob?.cancel()
+                    navBounceJob = navScope.launch {
+                        navScrollBounce.snapTo(scrollKick)
+                        navScrollBounce.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.50f,
+                                stiffness = 360f
+                            )
+                        )
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NetflixColors.Black)
+            .nestedScroll(navNestedScroll)
+    ) {
+        if (showSearchOverlay) {
+            NetflixSearchOverlay(
+                state = state,
+                onQueryChange = { viewModel.onSearchQueryChanged(it) },
+                onClose = {
+                    showSearchOverlay = false
+                    viewModel.onSearchQueryChanged("")
+                },
+                onSelectAnime = { slug ->
+                    showSearchOverlay = false
+                    viewModel.openDetail(slug)
+                }
+            )
+        } else {
+            AnimatedContent(
+                targetState = state.selectedTab,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing)) +
+                        scaleIn(
+                            initialScale = 0.975f,
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                        )) togetherWith
+                        fadeOut(animationSpec = tween(150, easing = FastOutSlowInEasing))
+                },
+                label = "netflix_tab_crossfade"
+            ) { currentTab ->
+                when (currentTab) {
+                    NetflixTab.HOME -> NetflixHomeTab(
+                        state = state,
+                        viewModel = viewModel,
+                        onOpenSearch = { showSearchOverlay = true },
+                        onExitAnimeModule = onExitAnimeModule
+                    )
+                    NetflixTab.NEW_HOT -> NetflixNewAndHotTab(
+                        state = state,
+                        viewModel = viewModel,
+                        onOpenSearch = { showSearchOverlay = true }
+                    )
+                    NetflixTab.EXPLORE -> NetflixExploreTab(
+                        state = state,
+                        viewModel = viewModel,
+                        onOpenSearch = { showSearchOverlay = true }
+                    )
+                    NetflixTab.MY_NETFLIX -> NetflixMyListTab(
+                        state = state,
+                        viewModel = viewModel,
+                        onOpenSearch = { showSearchOverlay = true },
+                        onExitAnimeModule = onExitAnimeModule
+                    )
+                }
+            }
+
             NetflixBottomNavBar(
                 selectedTab = state.selectedTab,
                 onSelectTab = {
                     showSearchOverlay = false
+                    isNavFolded = false
                     viewModel.selectTab(it)
-                }
+                },
+                isFolded = isNavFolded,
+                scrollStretch = navScrollBounce.value,
+                onExpandRequested = { isNavFolded = false },
+                modifier = Modifier.align(Alignment.BottomCenter)
             )
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
-        ) {
-            if (showSearchOverlay) {
-                NetflixSearchOverlay(
-                    state = state,
-                    onQueryChange = { viewModel.onSearchQueryChanged(it) },
-                    onClose = {
-                        showSearchOverlay = false
-                        viewModel.onSearchQueryChanged("")
-                    },
-                    onSelectAnime = { slug ->
-                        showSearchOverlay = false
-                        viewModel.openDetail(slug)
-                    }
-                )
-            } else {
-                AnimatedContent(
-                    targetState = state.selectedTab,
-                    transitionSpec = {
-                        (fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing)) +
-                            scaleIn(
-                                initialScale = 0.975f,
-                                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-                            )) togetherWith
-                            fadeOut(animationSpec = tween(150, easing = FastOutSlowInEasing))
-                    },
-                    label = "netflix_tab_crossfade"
-                ) { currentTab ->
-                    when (currentTab) {
-                        NetflixTab.HOME -> NetflixHomeTab(
-                            state = state,
-                            viewModel = viewModel,
-                            onOpenSearch = { showSearchOverlay = true },
-                            onExitAnimeModule = onExitAnimeModule
-                        )
-                        NetflixTab.NEW_HOT -> NetflixNewAndHotTab(
-                            state = state,
-                            viewModel = viewModel,
-                            onOpenSearch = { showSearchOverlay = true }
-                        )
-                        NetflixTab.EXPLORE -> NetflixExploreTab(
-                            state = state,
-                            viewModel = viewModel,
-                            onOpenSearch = { showSearchOverlay = true }
-                        )
-                        NetflixTab.MY_NETFLIX -> NetflixMyListTab(
-                            state = state,
-                            viewModel = viewModel,
-                            onOpenSearch = { showSearchOverlay = true },
-                        onExitAnimeModule = onExitAnimeModule
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -422,7 +480,7 @@ private fun NetflixHomeTab(
             Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 26.dp),
+                    contentPadding = PaddingValues(bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp)
                 ) {
                     if (hero != null) {
