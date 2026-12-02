@@ -497,8 +497,11 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var serverSelectJob: kotlinx.coroutines.Job? = null
+
     fun loadPlayer(episodeId: String, titleHint: String, isDirectFilm: Boolean) {
         resolveJob?.cancel()
+        serverSelectJob?.cancel()
         nextEpisodePrefetchJob?.cancel()
         if (episodeId.isBlank()) {
             _playerState.value = WinbuPlayerUiState(
@@ -620,7 +623,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectServerOption(option: WinbuServerOption) {
-        viewModelScope.launch {
+        serverSelectJob?.cancel()
+        serverSelectJob = viewModelScope.launch {
             _playerState.update {
                 it.copy(
                     selectedOptionId = option.id,
@@ -645,7 +649,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } else {
-                val embed = withContext(Dispatchers.IO) { fetchRawEmbedUrl(option) }
+                val embed = withContext(Dispatchers.IO) { runCatching { fetchRawEmbedUrl(option) }.getOrNull() }
                 _playerState.update {
                     it.copy(
                         resolvedStreams = emptyList(),
@@ -784,33 +788,29 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun resolveOptionToStreams(option: WinbuServerOption): List<AnimeStreamServer> {
         if (!option.directUrl.isNullOrBlank()) {
+            val headers = if (option.directUrl.contains("pixeldrain.com", ignoreCase = true)) {
+                mapOf("Referer" to "https://pixeldrain.com/")
+            } else {
+                emptyMap()
+            }
             return listOf(
                 AnimeStreamServer(
                     name = option.label,
                     quality = option.resolution,
                     url = option.directUrl,
-                    isDirectStream = true
+                    isDirectStream = true,
+                    headers = headers
                 )
             )
         }
-        val embed = fetchRawEmbedUrl(option) ?: return emptyList()
-        if (BloggerStreamExtractor.isDirectVideoUrl(embed)) {
-            return listOf(
-                AnimeStreamServer(
-                    name = option.label,
-                    quality = option.resolution,
-                    url = embed,
-                    isDirectStream = true
-                )
+        val embed = runCatching { fetchRawEmbedUrl(option) }.getOrNull() ?: return emptyList()
+        return runCatching {
+            com.jayra.app.data.JayraStreamExtractor.extract(
+                rawUrl = embed,
+                serverName = option.label,
+                quality = option.resolution
             )
-        }
-        val mirror = AnimeMirrorRaw(
-            name = option.label,
-            server = option.label,
-            url = embed,
-            quality = option.resolution
-        )
-        return runCatching { BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror) }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList())
     }
 
     private fun priorityRank(server: String?, resolution: String?): Int {
