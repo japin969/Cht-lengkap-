@@ -482,6 +482,7 @@ fun WinbuPlayerScreen(
                     JayraCustomExoPlayer(
                         videoUrl = activeStream.url,
                         title = state.title,
+                        streamHeaders = activeStream.headers,
                         onAutoFallbackNext = { viewModel.autoFallbackNextServer() },
                         onEnterInAppPip = { pos ->
                             JayraPipManager.startInAppPip(activeStream.url, state.title, pos)
