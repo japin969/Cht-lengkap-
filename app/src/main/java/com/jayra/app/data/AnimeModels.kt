@@ -412,7 +412,8 @@ data class AnimeStreamServer(
     val name: String,
     val quality: String? = null,
     val url: String,
-    val isDirectStream: Boolean = true
+    val isDirectStream: Boolean = true,
+    val headers: Map<String, String> = emptyMap()
 )
 
 @Immutable
