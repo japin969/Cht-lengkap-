@@ -1,5 +1,11 @@
 package com.jayra.app.ui.anime
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.delay
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -1048,10 +1054,14 @@ fun JayraCustomExoPlayer(
     val context = LocalContext.current
     val isInPip = JayraPipManager.isInSystemPip
     var isBuffering by remember(videoUrl) { mutableStateOf(true) }
+    var isAutoSwitching by remember(videoUrl) { mutableStateOf(false) }
+    var autoRetried by remember(videoUrl) { mutableStateOf(false) }
+    var pendingAutoRetry by remember(videoUrl) { mutableStateOf(false) }
     var playerErrorMsg by remember(videoUrl) { mutableStateOf<String?>(null) }
     var playbackSpeed by remember(videoUrl) { mutableStateOf(1.0f) }
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var playerBounds by remember { mutableStateOf<AndroidRect?>(null) }
+    val currentOnAutoFallback by rememberUpdatedState(onAutoFallbackNext)
 
     val exoPlayer = remember(videoUrl, streamHeaders) {
         runCatching {
@@ -1084,7 +1094,7 @@ fun JayraCustomExoPlayer(
                 }
 
             val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(12_000, 32_000, 1_200, 2_200)
+                .setBufferDurationsMs(12_000, 32_000, 750, 1_500)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
 
@@ -1098,6 +1108,7 @@ fun JayraCustomExoPlayer(
                             isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
                             if (playbackState == Player.STATE_READY) {
                                 playerErrorMsg = null
+                                isAutoSwitching = false
                             }
                         }
 
@@ -1106,10 +1117,20 @@ fun JayraCustomExoPlayer(
                         }
 
                         override fun onPlayerError(error: PlaybackException) {
-                            isBuffering = false
                             JayraPipManager.updateAutoPipParams(context, false, playerBounds)
-                            val switched = onAutoFallbackNext?.invoke() == true
-                            if (!switched) {
+                            val switched = currentOnAutoFallback?.invoke() == true
+                            if (switched) {
+                                isAutoSwitching = true
+                                isBuffering = true
+                                playerErrorMsg = null
+                            } else if (!autoRetried) {
+                                autoRetried = true
+                                isBuffering = true
+                                playerErrorMsg = null
+                                pendingAutoRetry = true
+                            } else {
+                                isAutoSwitching = false
+                                isBuffering = false
                                 val detail = error.cause?.localizedMessage?.take(60)
                                 playerErrorMsg = if (detail.isNullOrBlank()) {
                                     "Stream gagal dimuat (${error.errorCodeName}). Pilih server lain."
@@ -1126,13 +1147,34 @@ fun JayraCustomExoPlayer(
                     prepare()
                     playWhenReady = true
                 }
-        }.onFailure { err ->
-            isBuffering = false
-            val switched = onAutoFallbackNext?.invoke() == true
-            if (!switched) {
-                playerErrorMsg = "Player tidak dapat memutar stream (${err.javaClass.simpleName})."
-            }
         }.getOrNull()
+    }
+
+    LaunchedEffect(videoUrl, exoPlayer) {
+        if (exoPlayer == null) {
+            isBuffering = true
+            val switched = currentOnAutoFallback?.invoke() == true
+            if (switched) {
+                isAutoSwitching = true
+            } else {
+                isBuffering = false
+                playerErrorMsg = "Player tidak dapat memutar stream."
+            }
+        }
+    }
+
+    LaunchedEffect(pendingAutoRetry, exoPlayer) {
+        if (pendingAutoRetry && exoPlayer != null) {
+            pendingAutoRetry = false
+            delay(550L)
+            runCatching {
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+            }.onFailure {
+                isBuffering = false
+                playerErrorMsg = "Stream gagal dimuat. Pilih server lain."
+            }
+        }
     }
 
     LaunchedEffect(isInPip) {
@@ -1292,12 +1334,27 @@ fun JayraCustomExoPlayer(
             }
         }
 
-        if (!isInPip && isBuffering && playerErrorMsg == null && exoPlayer != null) {
-            CircularProgressIndicator(
-                color = Color(0xFFE50914),
-                strokeWidth = 3.dp,
-                modifier = Modifier.size(36.dp)
-            )
+        AnimatedVisibility(
+            visible = !isInPip && (isBuffering || isAutoSwitching) && playerErrorMsg == null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180))
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(
+                    color = Color(0xFFE50914),
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(36.dp)
+                )
+                if (isAutoSwitching) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Beralih server...",
+                        fontFamily = SFProFontFamily,
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
+            }
         }
 
         if (!isInPip) {
