@@ -1094,7 +1094,8 @@ fun JayraCustomExoPlayer(
                 }
 
             val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(12_000, 32_000, 750, 1_500)
+                .setBufferDurationsMs(8_000, 24_000, 750, 1_500)
+                .setTargetBufferBytes(16 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
 

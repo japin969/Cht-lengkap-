@@ -544,3 +544,81 @@ fun WinbuVidioShimmerBox(modifier: Modifier = Modifier) {
         )
     )
 }
+
+@Composable
+fun WinbuLandscapeEpisodeCard(
+    item: WinbuItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 204.dp
+) {
+    Column(
+        modifier = modifier
+            .width(cardWidth)
+            .winbuSpringClickable(pressedScale = 0.96f, onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp))
+                .border(0.6.dp, WinbuColors.GlassBorderDim, RoundedCornerShape(14.dp))
+        ) {
+            WinbuPosterImage(
+                url = item.bestImage,
+                contentDescription = item.displayTitle,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.45f to Color.Transparent,
+                            1f to Color(0xD9060910)
+                        )
+                    )
+            )
+            item.badgeLabel?.let { badge ->
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(WinbuColors.VidioRed)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        fontFamily = SFProFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = item.displayTitle,
+            fontFamily = SFProFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            color = WinbuColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        item.time?.takeIf { it.isNotBlank() }?.let { timeText ->
+            Text(
+                text = timeText,
+                fontFamily = SFProFontFamily,
+                fontSize = 11.sp,
+                color = WinbuColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

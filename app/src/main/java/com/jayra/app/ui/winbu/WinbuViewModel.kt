@@ -174,6 +174,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var resolveJob: Job? = null
     private var nextEpisodePrefetchJob: Job? = null
+    private val embedUrlCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     init {
         restoreLocalState()
@@ -215,7 +216,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                             prefs.edit().putString(KEY_HOME_CACHE, homeAdapter.toJson(data)).apply()
                         }
                     }
-                    loadSecondaryHomeRails()
+                    if (forceRefresh || _homeState.value.donghuaRail.isEmpty()) loadSecondaryHomeRails()
                 } else {
                     _homeState.update {
                         it.copy(isLoading = false, error = "Data beranda Winbu kosong.")
@@ -612,7 +613,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         if (alreadyCached) return
         nextEpisodePrefetchJob?.cancel()
         nextEpisodePrefetchJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(1_200L)
+            delay(4_500L)
             val nextData = runCatching { api.getEpisodeDetail(nextId).data }.getOrNull() ?: return@launch
             val nextOptions = buildEpisodeServerOptions(nextData)
             val firstOpt = nextOptions.firstOrNull()
@@ -662,7 +663,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val resolved = withContext(Dispatchers.IO) {
                     runCatching {
-                        withTimeoutOrNull(8_000L) { resolveOptionToStreams(candidate) } ?: emptyList()
+                        withTimeoutOrNull(14_000L) { resolveOptionToStreams(candidate) } ?: emptyList()
                     }.getOrDefault(emptyList())
                 }
                 if (_playerState.value.selectedOptionId != candidate.id) return@launch
@@ -815,11 +816,15 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         if (!option.directUrl.isNullOrBlank()) return option.directUrl
         val post = option.post ?: return null
         val nume = option.nume ?: return null
+        val cacheKey = "${post}_${nume}_${option.type}"
+        embedUrlCache[cacheKey]?.let { return it }
         val res = runCatching { api.getServerEmbed(post, nume, option.type) }.getOrNull() ?: return null
         val direct = res.embedUrl?.trim()?.takeIf { it.isNotBlank() }
-        if (direct != null) return direct
-        val html = res.html.orEmpty()
-        return Regex("""src=["']([^"']+)["']""").find(html)?.groupValues?.getOrNull(1)
+        val extracted = direct ?: Regex("""src=["']([^"']+)["']""").find(res.html.orEmpty())?.groupValues?.getOrNull(1)
+        if (!extracted.isNullOrBlank()) {
+            embedUrlCache[cacheKey] = extracted
+        }
+        return extracted
     }
 
     private suspend fun resolveOptionToStreams(option: WinbuServerOption): List<AnimeStreamServer> {

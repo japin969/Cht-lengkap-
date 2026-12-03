@@ -13,7 +13,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.net.Inet4Address
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -35,6 +37,29 @@ object NetworkClient {
     private val dnsCache = ConcurrentHashMap<String, DnsCacheEntry>()
     private val dohLocks = HashMap<String, Any>()
     private val redirectHostCache = ConcurrentHashMap<String, String>()
+    private data class CachedHttpResponse(val code: Int, val mediaType: String?, val body: ByteArray, val expiresAt: Long)
+    private val sankaGetCache = object : LinkedHashMap<String, CachedHttpResponse>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedHttpResponse>?) = size > 40
+    }
+    private val sankaTimestamps = ArrayDeque<Long>()
+
+    private fun acquireSankaRateSlot() {
+        while (true) {
+            val waitMs: Long
+            synchronized(sankaTimestamps) {
+                val now = System.currentTimeMillis()
+                while (sankaTimestamps.isNotEmpty() && now - sankaTimestamps.first() >= 60_000L) {
+                    sankaTimestamps.removeFirst()
+                }
+                if (sankaTimestamps.size < 44) {
+                    sankaTimestamps.addLast(now)
+                    return
+                }
+                waitMs = (60_000L - (now - sankaTimestamps.first()) + 60L).coerceIn(100L, 5_000L)
+            }
+            runCatching { Thread.sleep(waitMs) }
+        }
+    }
 
     private val dohBootstrapClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -238,6 +263,23 @@ object NetworkClient {
                 }
 
                 val request = reqBuilder.build()
+                val isSanka = !enableImageProxyFallback && mappedHost.endsWith("sankavollerei.web.id")
+                val cacheKey = if (isSanka && request.method.equals("GET", ignoreCase = true)) request.url.toString() else null
+                if (cacheKey != null) {
+                    val hit = synchronized(sankaGetCache) {
+                        sankaGetCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }
+                    }
+                    if (hit != null) {
+                        return@addInterceptor Response.Builder()
+                            .request(request)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(hit.code)
+                            .message("OK (Cached)")
+                            .body(hit.body.toResponseBody(hit.mediaType?.toMediaTypeOrNull()))
+                            .build()
+                    }
+                }
+
                 val canRetry = request.method.equals("GET", ignoreCase = true)
                 val maxAttempts = if (canRetry) 2 else 1
                 var lastException: IOException? = null
@@ -245,19 +287,37 @@ object NetworkClient {
 
                 for (attempt in 1..maxAttempts) {
                     if (chain.call().isCanceled()) break
+                    var retryDelayMs = 350L * attempt
                     try {
+                        if (isSanka) acquireSankaRateSlot()
                         response?.close()
                         val res = chain.proceed(request)
                         if (!isRetryableStatus(res.code) || attempt == maxAttempts) {
                             response = res
                             break
                         }
+                        if (res.code == 429) {
+                            val ra = res.header("Retry-After")?.toLongOrNull()
+                            retryDelayMs = if (ra != null) (ra * 1000L).coerceIn(1_000L, 8_000L) else 2_200L * attempt
+                        }
                         res.close()
                     } catch (e: IOException) {
                         lastException = e
                         if (attempt == maxAttempts && !enableImageProxyFallback) throw e
                     }
-                    runCatching { Thread.sleep(300L * attempt) }
+                    runCatching { Thread.sleep(retryDelayMs) }
+                }
+
+                if (cacheKey != null && response != null && response.isSuccessful) {
+                    val rawBytes = runCatching { response.body?.bytes() }.getOrNull()
+                    if (rawBytes != null) {
+                        val mt = response.body?.contentType()?.toString()
+                        val ttl = if (cacheKey.contains("/server") || cacheKey.contains("/episode/")) 90_000L else 180_000L
+                        synchronized(sankaGetCache) {
+                            sankaGetCache[cacheKey] = CachedHttpResponse(response.code, mt, rawBytes, System.currentTimeMillis() + ttl)
+                        }
+                        response = response.newBuilder().body(rawBytes.toResponseBody(mt?.toMediaTypeOrNull())).build()
+                    }
                 }
 
                 if (enableImageProxyFallback &&

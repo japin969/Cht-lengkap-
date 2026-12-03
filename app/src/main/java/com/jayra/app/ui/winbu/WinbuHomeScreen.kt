@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,7 +30,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -129,13 +134,23 @@ fun WinbuRootScreen(
             AnimatedContent(
                 targetState = currentRoute,
                 transitionSpec = {
+                    fun rank(r: WinbuRoute) = when (r) {
+                        WinbuRoute.MainTabs -> 0
+                        is WinbuRoute.Catalog -> 1
+                        is WinbuRoute.Detail -> 2
+                        is WinbuRoute.Player -> 3
+                    }
+                    val forward = rank(targetState) >= rank(initialState)
+                    val iosEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                     val enter = slideInHorizontally(
-                        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
-                    ) { width -> width / 4 } + fadeIn(tween(220, easing = FastOutSlowInEasing))
+                        animationSpec = tween(280, easing = iosEase)
+                    ) { w -> if (forward) (w * 0.28f).toInt() else -(w * 0.14f).toInt() } +
+                        fadeIn(tween(240, easing = iosEase))
                     val exit = slideOutHorizontally(
-                        animationSpec = tween(200, easing = FastOutSlowInEasing)
-                    ) { width -> -width / 6 } + fadeOut(tween(180))
-                    enter togetherWith exit
+                        animationSpec = tween(260, easing = iosEase)
+                    ) { w -> if (forward) -(w * 0.14f).toInt() else (w * 0.28f).toInt() } +
+                        fadeOut(tween(200, easing = iosEase))
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
                 },
                 label = "winbu_route_transition"
             ) { route ->
@@ -263,19 +278,18 @@ private fun WinbuHomeTab(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
                                 listOf(WinbuColors.VidioRed, WinbuColors.VidioRedDark)
                             )
                         )
                 ) {
-                    Text(
-                        text = "W",
-                        fontFamily = SFProFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = Color.White
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
@@ -436,17 +450,37 @@ private fun WinbuHomeTab(
                 ) {
                     if (heroItems.isNotEmpty()) {
                         item(key = "hero_carousel") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                itemsIndexed(heroItems, key = { idx, it -> "hero_${it.resolvedId}_$idx" }) { _, hero ->
+                            val pagerState = rememberPagerState(pageCount = { heroItems.size })
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    pageSpacing = 12.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { page ->
+                                    val hero = heroItems[page]
                                     WinbuHeroBannerCard(
                                         item = hero,
                                         isSaved = hero.resolvedId in savedIds,
                                         onPlay = { onOpenItem(hero) },
                                         onToggleSave = { viewModel.toggleBookmark(hero) }
                                     )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    repeat(heroItems.size) { idx ->
+                                        val active = pagerState.currentPage == idx
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(horizontal = 3.dp)
+                                                .height(5.dp)
+                                                .width(if (active) 18.dp else 5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (active) WinbuColors.VidioRed else Color(0x44FFFFFF))
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -480,6 +514,7 @@ private fun WinbuHomeTab(
                             WinbuHorizontalRail(
                                 title = "Episode Terbaru",
                                 items = homeData.latestAnime,
+                                landscape = true,
                                 onSeeAll = { onOpenCatalog("Terbaru", "latest") },
                                 onOpenItem = onOpenItem
                             )
@@ -547,6 +582,7 @@ private fun WinbuHomeTab(
                             WinbuHorizontalRail(
                                 title = "Baru Diperbarui",
                                 items = state.updateRail,
+                                landscape = true,
                                 onSeeAll = { onOpenCatalog("Update Terbaru", "update") },
                                 onOpenItem = onOpenItem
                             )
@@ -589,9 +625,9 @@ private fun WinbuHeroBannerCard(
 ) {
     Box(
         modifier = Modifier
-            .width(312.dp)
-            .height(188.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .fillMaxWidth()
+            .aspectRatio(1.78f)
+            .clip(RoundedCornerShape(20.dp))
             .border(0.8.dp, WinbuColors.GlassBorderBright, RoundedCornerShape(22.dp))
             .winbuSpringClickable(pressedScale = 0.97f, onClick = onPlay)
     ) {
@@ -693,6 +729,7 @@ private fun WinbuHorizontalRail(
     title: String,
     items: List<WinbuItem>,
     ranked: Boolean = false,
+    landscape: Boolean = false,
     onSeeAll: (() -> Unit)?,
     onOpenItem: (WinbuItem) -> Unit
 ) {
@@ -711,11 +748,18 @@ private fun WinbuHorizontalRail(
                 items = items,
                 key = { idx, item -> "${title}_${item.resolvedId}_$idx" }
             ) { index, item ->
-                WinbuVidioPosterCard(
-                    item = item,
-                    rankNumber = if (ranked && index < 10) index + 1 else null,
-                    onClick = { onOpenItem(item) }
-                )
+                if (landscape) {
+                    WinbuLandscapeEpisodeCard(
+                        item = item,
+                        onClick = { onOpenItem(item) }
+                    )
+                } else {
+                    WinbuVidioPosterCard(
+                        item = item,
+                        rankNumber = if (ranked && index < 10) index + 1 else null,
+                        onClick = { onOpenItem(item) }
+                    )
+                }
             }
         }
     }

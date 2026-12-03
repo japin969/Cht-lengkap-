@@ -191,7 +191,7 @@ fun WinbuDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                val firstEp = episodes.firstOrNull()
+                                val firstEp = episodes.firstOrNull { it.resolvedId.isNotBlank() }
                                 val canPlay = firstEp != null || hasDirectFilm
                                 Surface(
                                     color = if (canPlay) WinbuColors.VidioRed else WinbuColors.SurfaceElevated,
@@ -478,7 +478,7 @@ fun WinbuPlayerScreen(
                     }
                 }
 
-                activeStream != null -> {
+                activeStream != null && activeStream.url.isNotBlank() -> {
                     JayraCustomExoPlayer(
                         videoUrl = activeStream.url,
                         title = state.title,

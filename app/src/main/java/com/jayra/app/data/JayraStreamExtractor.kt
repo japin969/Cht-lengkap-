@@ -85,7 +85,7 @@ object JayraStreamExtractor {
 
         val cleanName = cleanMirrorName(serverName)
         val defaultQuality = quality?.takeIf { it.isNotBlank() }
-        val normalizedUrl = normalizeEmbedUrl(trimmedUrl)
+        val normalizedUrl = normalizeEmbedUrl(trimmedUrl, referer)
         val sessionClient = createSessionClient()
 
         val visited = HashSet<String>()
@@ -199,7 +199,7 @@ object JayraStreamExtractor {
     ): List<AnimeStreamServer> {
         val lower = url.lowercase()
         return when {
-            isBloggerUrl(url) -> extractBlogger(url)
+            isBloggerUrl(url) -> extractBlogger(url, client)
             lower.contains("pixeldrain.com/") -> extractPixeldrain(url, serverLabel, defaultQuality)
             lower.contains("ok.ru/videoembed/") || lower.contains("ok.ru/video/") ||
                 lower.contains("odnoklassniki.ru/video") -> extractOkRuPage(client, url, serverLabel)
@@ -208,7 +208,7 @@ object JayraStreamExtractor {
                 extractDailymotionStreams(client, url, serverLabel)
             isStreamtapeHost(lower) -> extractStreamtape(client, url, serverLabel, defaultQuality, referer)
             isDoodHost(lower) -> extractDoodStream(client, url, serverLabel, defaultQuality, referer)
-            lower.contains("krakenfiles.com/view/") -> extractKrakenfiles(client, url, serverLabel, defaultQuality)
+            (lower.contains("krakenfiles.com/view/") || lower.contains("krakenfiles.com/embed-video/")) -> extractKrakenfiles(client, url, serverLabel, defaultQuality)
             lower.contains("mp4upload.com/") -> extractMp4upload(client, url, serverLabel, defaultQuality)
             lower.contains("yourupload.com/") -> extractYourUpload(client, url, serverLabel, defaultQuality)
             isMixdropHost(lower) -> extractMixdrop(client, url, serverLabel, defaultQuality, referer)
@@ -697,7 +697,7 @@ object JayraStreamExtractor {
             }
 
         val jwRegex = Regex(
-            """(?:sources\s*:\s*\[\s*\{[^}]*?(?:file|src|url)\s*:\s*|["']?(?:file|hls|dash|mpd|hlsManifestUrl|streamUrl|videoUrl|mp4Url|src)["']?\s*[:=]\s*)["']([^"']+)["']""",
+            """(?:sources\s*:\s*\[\s*\{[^}]*?(?:file|src|url)\s*:\s*|["']?(?:file|hls|hls2|hls3|hls4|dash|mpd|hlsManifestUrl|streamUrl|stream_url|videoUrl|video_url|mp4Url|src)["']?\s*[:=]\s*)["']([^"']+)["']""",
             RegexOption.IGNORE_CASE
         )
         jwRegex.findAll(combined).forEach { m ->
@@ -824,10 +824,11 @@ object JayraStreamExtractor {
         return results.take(5)
     }
 
-    private fun normalizeEmbedUrl(rawUrl: String): String {
+    private fun normalizeEmbedUrl(rawUrl: String, referer: String? = null): String {
+        val baseOrigin = referer?.let { inferOriginReferer(it)?.trimEnd('/') } ?: "https://v11.animekompi.sbs"
         val url = when {
             rawUrl.startsWith("//") -> "https:$rawUrl"
-            rawUrl.startsWith("/") -> "https://v11.animekompi.sbs$rawUrl"
+            rawUrl.startsWith("/") -> "$baseOrigin$rawUrl"
             else -> rawUrl
         }
         val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return url
@@ -890,15 +891,17 @@ object JayraStreamExtractor {
     }
 
     private fun unpackSingleDeanEdwards(html: String, headerEndIdx: Int): String {
-        val callStart = html.indexOf("}('", headerEndIdx)
+        val callMatch = Regex("""\}\s*\(\s*['"]""").find(html, headerEndIdx) ?: return ""
+        val callStart = callMatch.range.first
+        val quoteChar = html[callMatch.range.last]
         if (callStart == -1) return ""
 
-        val payloadStart = callStart + 3
-        val payloadEnd = findUnescapedQuote(html, payloadStart)
+        val payloadStart = callMatch.range.last + 1
+        val payloadEnd = findUnescapedQuote(html, payloadStart, quoteChar)
         if (payloadEnd == -1) return ""
         val payload = unescapeJsSingleQuoted(html.substring(payloadStart, payloadEnd))
 
-        val metaRegex = Regex("""^',\s*(\d+),\s*(\d+),\s*'""")
+        val metaRegex = Regex("""^['"],\s*(\d+),\s*(\d+),\s*['"]""")
         val metaMatch = metaRegex.find(html.substring(payloadEnd)) ?: return ""
         val radix = metaMatch.groupValues[1].toIntOrNull() ?: return ""
         val count = metaMatch.groupValues[2].toIntOrNull() ?: return ""
@@ -921,7 +924,7 @@ object JayraStreamExtractor {
         }
     }
 
-    private fun findUnescapedQuote(text: String, startIndex: Int): Int {
+    private fun findUnescapedQuote(text: String, startIndex: Int, quoteChar: Char = '\''): Int {
         var escaped = false
         for (i in startIndex until text.length) {
             val ch = text[i]
@@ -933,7 +936,7 @@ object JayraStreamExtractor {
                 escaped = true
                 continue
             }
-            if (ch == '\'') return i
+            if (ch == quoteChar) return i
         }
         return -1
     }
@@ -1000,6 +1003,7 @@ object JayraStreamExtractor {
                 .build()
 
             client.newCall(req).execute().use { res ->
+                if (res.code == 404 || res.code == 410 || res.code >= 500) return@use null
                 val finalUrl = res.request.url.toString()
                 val contentType = res.header("Content-Type").orEmpty().lowercase()
                 val contentLength = res.header("Content-Length")?.toLongOrNull() ?: -1L
@@ -1034,6 +1038,7 @@ object JayraStreamExtractor {
                 .header("Referer", referer)
                 .build()
             client.newCall(req).execute().use { res ->
+                if (res.code == 404 || res.code == 410 || res.code >= 500) return@use null
                 val finalUrl = res.request.url.toString()
                 if (finalUrl.startsWith("http")) finalUrl else null
             }
@@ -1211,9 +1216,9 @@ object JayraStreamExtractor {
         }
     }
 
-    fun extractBlogger(bloggerUrl: String): List<AnimeStreamServer> {
+    fun extractBlogger(bloggerUrl: String, sharedClient: OkHttpClient? = null): List<AnimeStreamServer> {
         return runCatching {
-            val client = createSessionClient()
+            val client = sharedClient ?: createSessionClient()
             val page = downloadWebpage(client, bloggerUrl, "https://www.blogger.com/") ?: return emptyList()
             val html = page.body
             val bloggerHeaders = buildStreamHeaders("https://www.blogger.com/", "https://www.blogger.com")

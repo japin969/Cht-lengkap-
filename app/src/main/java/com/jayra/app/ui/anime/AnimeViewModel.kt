@@ -29,6 +29,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -300,10 +302,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            if (!exploreLoaded) {
-                delay(700L)
-                loadExploreTaxonomies()
-            }
+            // Explore taxonomies are loaded lazily when user opens Explore tab
         }
     }
 
@@ -319,22 +318,16 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isExploreLoading = true) }
 
             val filterListDef = async(Dispatchers.IO) { runCatching { api.getFilterList().body()?.data }.getOrNull() }
-            val genresDef = async(Dispatchers.IO) { runCatching { api.getGenres().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
-            val seasonsDef = async(Dispatchers.IO) { runCatching { api.getSeasons().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
-            val studiosDef = async(Dispatchers.IO) { runCatching { api.getStudios().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
-            val statusDef = async(Dispatchers.IO) { runCatching { api.getStatus().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
-            val typesDef = async(Dispatchers.IO) { runCatching { api.getTypes().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
-            val ordersDef = async(Dispatchers.IO) { runCatching { api.getOrders().body()?.data.orEmpty() }.getOrDefault(emptyList()) }
             val listDef = async(Dispatchers.IO) { runCatching { api.getList(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
             val azDef = async(Dispatchers.IO) { runCatching { api.getAz("A", 1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
 
             val fList = filterListDef.await()
-            val genres = genresDef.await().ifEmpty { fList?.genres.orEmpty() }
-            val seasons = seasonsDef.await().ifEmpty { fList?.seasons.orEmpty() }
-            val studios = studiosDef.await().ifEmpty { fList?.studios.orEmpty() }
-            val statuses = statusDef.await().ifEmpty { fList?.status.orEmpty() }
-            val types = typesDef.await().ifEmpty { fList?.types.orEmpty() }
-            val orders = ordersDef.await().ifEmpty { fList?.orders.orEmpty() }
+            val genres = fList?.genres.orEmpty().ifEmpty { withContext(Dispatchers.IO) { runCatching { api.getGenres().body()?.data.orEmpty() }.getOrDefault(emptyList()) } }
+            val seasons = fList?.seasons.orEmpty()
+            val studios = fList?.studios.orEmpty()
+            val statuses = fList?.status.orEmpty()
+            val types = fList?.types.orEmpty()
+            val orders = fList?.orders.orEmpty()
 
             _uiState.update {
                 it.copy(
@@ -615,11 +608,10 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
             launchSocialMetadataFetch(episodeSlug)
 
-            val (epData, extraMirrors) = coroutineScope {
-                val epDef = async(Dispatchers.IO) { runCatching { api.getEpisode(episodeSlug).body()?.data }.getOrNull() }
-                val mirrorsDef = async(Dispatchers.IO) { runCatching { api.getEpisodeMirrors(episodeSlug).body()?.data?.mirrors.orEmpty() }.getOrDefault(emptyList()) }
-                epDef.await() to mirrorsDef.await()
-            }
+            val epData = withContext(Dispatchers.IO) { runCatching { api.getEpisode(episodeSlug).body()?.data }.getOrNull() }
+            val extraMirrors = if (epData?.mirrors.isNullOrEmpty()) {
+                withContext(Dispatchers.IO) { runCatching { api.getEpisodeMirrors(episodeSlug).body()?.data?.mirrors.orEmpty() }.getOrDefault(emptyList()) }
+            } else emptyList()
 
             applyEpisodeMetadata(episodeSlug, epData, fallbackAnimeSlug, fallbackAnimeTitle)
             _uiState.update { it.copy(episodeStreamData = epData) }
@@ -704,14 +696,28 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         var hasPlayable = false
 
         coroutineScope {
+            val prioritized = allRawMirrors.sortedBy { m ->
+                val n = (m.resolvedName + " " + m.resolvedUrl).lowercase()
+                when {
+                    n.contains("blogger") || n.contains("gdrive") -> 0
+                    n.contains("pixeldrain") -> 1
+                    n.contains("ok.ru") || n.contains("ok ") || n.contains("rumble") -> 2
+                    n.contains("vidhide") || n.contains("filelions") || n.contains("streamwish") -> 3
+                    n.contains("mp4upload") || n.contains("dailymotion") -> 4
+                    else -> 5
+                }
+            }
+            val sem = Semaphore(4)
             val channel = Channel<List<AnimeStreamServer>>(Channel.UNLIMITED)
-            val jobs = allRawMirrors.map { mirror ->
+            val jobs = prioritized.map { mirror ->
                 launch(Dispatchers.IO) {
-                    val found = runCatching {
-                        withTimeoutOrNull(7_000L) {
-                            BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
-                        }.orEmpty()
-                    }.getOrDefault(emptyList())
+                    val found = sem.withPermit {
+                        runCatching {
+                            withTimeoutOrNull(14_000L) {
+                                BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
+                            }.orEmpty()
+                        }.getOrDefault(emptyList())
+                    }
                     channel.send(found)
                 }
             }
@@ -759,22 +765,18 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun fetchResolvedEpisodeStream(episodeSlug: String): PrefetchedEpisodeStream = coroutineScope {
-        val epDef = async(Dispatchers.IO) { runCatching { api.getEpisode(episodeSlug).body()?.data }.getOrNull() }
-        val mirrorsDef = async(Dispatchers.IO) { runCatching { api.getEpisodeMirrors(episodeSlug).body()?.data?.mirrors.orEmpty() }.getOrDefault(emptyList()) }
-        val danmakuDef = async(Dispatchers.IO) { runCatching { api.getEpisodeDanmaku(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList()) }
-        val commentsDef = async(Dispatchers.IO) { runCatching { api.getEpisodeComments(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList()) }
-        val reactionsDef = async(Dispatchers.IO) { runCatching { api.getEpisodeReactions(episodeSlug).body()?.data ?: AnimeReactionsData() }.getOrDefault(AnimeReactionsData()) }
-
-        val epData = epDef.await()
-        val extraMirrors = mirrorsDef.await()
-        val allRawMirrors = collectEpisodeMirrors(epData, extraMirrors)
+        val epData = withContext(Dispatchers.IO) { runCatching { api.getEpisode(episodeSlug).body()?.data }.getOrNull() }
+        val extraMirrors = if (epData?.mirrors.isNullOrEmpty()) {
+            withContext(Dispatchers.IO) { runCatching { api.getEpisodeMirrors(episodeSlug).body()?.data?.mirrors.orEmpty() }.getOrDefault(emptyList()) }
+        } else emptyList()
+        val allRawMirrors = collectEpisodeMirrors(epData, extraMirrors).take(4)
         val directStreams = resolveDirectStreamsSorted(allRawMirrors)
         PrefetchedEpisodeStream(
             epData = epData,
             directStreams = directStreams,
-            danmaku = danmakuDef.await(),
-            comments = commentsDef.await(),
-            reactions = reactionsDef.await(),
+            danmaku = emptyList(),
+            comments = emptyList(),
+            reactions = AnimeReactionsData(),
             triedMirrorsLabel = allRawMirrors.joinToString(", ") { m -> m.resolvedName }.ifBlank { "tidak ada" }
         )
     }
@@ -824,7 +826,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         if (alreadyCached) return
         nextEpisodePrefetchJob?.cancel()
         nextEpisodePrefetchJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(1_200L)
+            delay(4_500L)
             val prefetched = runCatching { fetchResolvedEpisodeStream(nextSlug) }.getOrNull() ?: return@launch
             if (prefetched.directStreams.isNotEmpty()) {
                 synchronized(prefetchLock) {

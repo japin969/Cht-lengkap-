@@ -21,6 +21,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -34,6 +36,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -104,28 +107,23 @@ fun AnimeHomeScreen(
             AnimatedContent(
                 targetState = state.currentRoute,
                 transitionSpec = {
-                    val isForward = targetState !is NetflixRoute.MainTabs
-                    if (isForward) {
-                        (slideInHorizontally(
-                            animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-                            initialOffsetX = { (it * 0.25f).toInt() }
-                        ) + fadeIn()).togetherWith(
-                            slideOutHorizontally(
-                                animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-                                targetOffsetX = { -(it * 0.12f).toInt() }
-                            ) + fadeOut()
-                        )
-                    } else {
-                        (slideInHorizontally(
-                            animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-                            initialOffsetX = { -(it * 0.12f).toInt() }
-                        ) + fadeIn()).togetherWith(
-                            slideOutHorizontally(
-                                animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-                                targetOffsetX = { (it * 0.25f).toInt() }
-                            ) + fadeOut()
-                        )
+                    fun rank(r: NetflixRoute) = when (r) {
+                        is NetflixRoute.MainTabs -> 0
+                        is NetflixRoute.Catalog -> 1
+                        is NetflixRoute.Detail -> 2
+                        is NetflixRoute.Player -> 3
                     }
+                    val isForward = rank(targetState) >= rank(initialState)
+                    val iosEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                    val enter = slideInHorizontally(
+                        animationSpec = tween(280, easing = iosEase),
+                        initialOffsetX = { if (isForward) (it * 0.28f).toInt() else -(it * 0.14f).toInt() }
+                    ) + fadeIn(tween(240, easing = iosEase))
+                    val exit = slideOutHorizontally(
+                        animationSpec = tween(260, easing = iosEase),
+                        targetOffsetX = { if (isForward) -(it * 0.14f).toInt() else (it * 0.28f).toInt() }
+                    ) + fadeOut(tween(200, easing = iosEase))
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
                 },
                 label = "netflix_route_transition"
             ) { route ->
@@ -327,18 +325,25 @@ private fun NetflixMainScaffold(
 @Composable
 private fun NetflixTopHeader(
     titleText: String? = null,
+    isScrolled: Boolean = false,
     onOpenSearch: () -> Unit,
     onExitAnimeModule: (() -> Unit)? = null,
     categoryChips: List<String> = emptyList(),
     selectedCategory: String = "Semua",
     onSelectCategory: (String) -> Unit = {}
 ) {
+    val headerBg by animateColorAsState(
+        targetValue = if (isScrolled) Color(0xF2080808) else Color(0x88000000),
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "netflix_header_bg"
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xF0000000), Color(0x99000000), Color.Transparent)
+                    if (isScrolled) listOf(headerBg, headerBg)
+                    else listOf(Color(0xE6000000), headerBg, Color.Transparent)
                 )
             )
             .statusBarsPadding()
@@ -369,14 +374,16 @@ private fun NetflixTopHeader(
                     }
                 }
                 NetflixMonogramBadge()
-                Text(
-                    text = titleText ?: "JAYRA ANIME",
-                    fontFamily = SFProFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    letterSpacing = 0.6.sp,
-                    color = Color.White
-                )
+                if (!titleText.isNullOrBlank()) {
+                    Text(
+                        text = titleText,
+                        fontFamily = SFProFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        letterSpacing = 0.3.sp,
+                        color = Color.White
+                    )
+                }
             }
 
             Box(
@@ -477,8 +484,23 @@ private fun NetflixHomeTab(
             }
         }
         else -> {
-            Box(modifier = Modifier.fillMaxSize()) {
+            val listState = rememberLazyListState()
+            val isScrolled by remember {
+                derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0xFF260609),
+                            0.38f to Color(0xFF0C0506),
+                            0.65f to NetflixColors.Black
+                        )
+                    )
+            ) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp)
@@ -663,6 +685,7 @@ private fun NetflixHomeTab(
                 }
 
                 NetflixTopHeader(
+                    isScrolled = isScrolled,
                     onOpenSearch = onOpenSearch,
                     onExitAnimeModule = onExitAnimeModule,
                     categoryChips = categoryPills,
