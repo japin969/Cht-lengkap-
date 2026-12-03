@@ -109,8 +109,7 @@ class ErrorHandler @JvmOverloads constructor(
             ?: throwable.stackTrace.firstOrNull()
         val loc = frame?.let { "${it.fileName ?: it.className.substringAfterLast('.')}:${it.lineNumber}" }
             ?: "unknown"
-        val msg = throwable.localizedMessage?.take(80)?.replace("
-", " ") ?: "-"
+        val msg = throwable.localizedMessage?.take(80)?.replace('\n', ' ') ?: "-"
         return "${throwable.javaClass.simpleName}: $msg [$loc]"
     }
 
