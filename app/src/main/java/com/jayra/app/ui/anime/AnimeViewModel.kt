@@ -27,6 +27,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -574,9 +576,12 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         loadEpisodePlayer(epSlug, animeSlug, animeTitle)
     }
 
+    private var loadEpisodeJob: Job? = null
+
     fun loadEpisodePlayer(episodeSlug: String, fallbackAnimeSlug: String = "", fallbackAnimeTitle: String = "") {
         nextEpisodePrefetchJob?.cancel()
-        viewModelScope.launch {
+        loadEpisodeJob?.cancel()
+        loadEpisodeJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isPlayerLoading = true,
@@ -590,40 +595,166 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val cached = synchronized(prefetchLock) { episodePrefetchCache[episodeSlug] }
-            val result = cached ?: fetchResolvedEpisodeStream(episodeSlug)
-            val epData = result.epData
-
-            val resolvedAnimeSlug = epData?.detailSlug ?: epData?.animeSlug ?: fallbackAnimeSlug
-            val resolvedAnimeTitle = epData?.animeTitle ?: fallbackAnimeTitle
-            val poster = _uiState.value.detailData?.bestBackdrop.orEmpty()
-            if (resolvedAnimeSlug.isNotBlank()) {
-                recordContinueWatching(
-                    ContinueWatchingItem(
-                        animeSlug = resolvedAnimeSlug,
-                        animeTitle = resolvedAnimeTitle.ifBlank { epData?.title.orEmpty() },
-                        posterUrl = poster,
-                        episodeSlug = episodeSlug,
-                        episodeLabel = epData?.title ?: "Episode ${epData?.episode.orEmpty()}"
+            if (cached != null) {
+                applyEpisodeMetadata(episodeSlug, cached.epData, fallbackAnimeSlug, fallbackAnimeTitle)
+                _uiState.update {
+                    it.copy(
+                        isPlayerLoading = false,
+                        episodeStreamData = cached.epData,
+                        resolvedServers = cached.directStreams,
+                        activeStreamUrl = cached.directStreams.firstOrNull()?.url,
+                        playerError = null,
+                        danmakuList = cached.danmaku,
+                        commentsList = cached.comments,
+                        reactionsData = cached.reactions
                     )
-                )
+                }
+                prefetchNextEpisodeInBackground(episodeSlug, cached.epData)
+                return@launch
             }
 
+            launchSocialMetadataFetch(episodeSlug)
+
+            val (epData, extraMirrors) = coroutineScope {
+                val epDef = async(Dispatchers.IO) { runCatching { api.getEpisode(episodeSlug).body()?.data }.getOrNull() }
+                val mirrorsDef = async(Dispatchers.IO) { runCatching { api.getEpisodeMirrors(episodeSlug).body()?.data?.mirrors.orEmpty() }.getOrDefault(emptyList()) }
+                epDef.await() to mirrorsDef.await()
+            }
+
+            applyEpisodeMetadata(episodeSlug, epData, fallbackAnimeSlug, fallbackAnimeTitle)
+            _uiState.update { it.copy(episodeStreamData = epData) }
+            prefetchNextEpisodeInBackground(episodeSlug, epData)
+
+            val allRawMirrors = collectEpisodeMirrors(epData, extraMirrors)
+            if (allRawMirrors.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        isPlayerLoading = false,
+                        playerError = "Stream video native langsung (MP4/HLS) belum tersedia untuk episode ini (mirror: tidak ada)."
+                    )
+                }
+                return@launch
+            }
+
+            resolveMirrorsProgressively(allRawMirrors)
+        }
+    }
+
+    private fun launchSocialMetadataFetch(episodeSlug: String) {
+        loadEpisodeJob?.let { _ -> }
+        viewModelScope.launch {
+            val danmaku = withContext(Dispatchers.IO) {
+                runCatching { api.getEpisodeDanmaku(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList())
+            }
+            if (_uiState.value.episodeStreamData != null || _uiState.value.isPlayerLoading) {
+                _uiState.update { it.copy(danmakuList = danmaku) }
+            }
+        }
+        viewModelScope.launch {
+            val comments = withContext(Dispatchers.IO) {
+                runCatching { api.getEpisodeComments(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList())
+            }
+            _uiState.update { it.copy(commentsList = comments) }
+        }
+        viewModelScope.launch {
+            val reactions = withContext(Dispatchers.IO) {
+                runCatching { api.getEpisodeReactions(episodeSlug).body()?.data ?: AnimeReactionsData() }.getOrDefault(AnimeReactionsData())
+            }
+            _uiState.update { it.copy(reactionsData = reactions) }
+        }
+    }
+
+    private fun applyEpisodeMetadata(
+        episodeSlug: String,
+        epData: AnimeEpisodeStreamData?,
+        fallbackAnimeSlug: String,
+        fallbackAnimeTitle: String
+    ) {
+        val resolvedAnimeSlug = epData?.detailSlug ?: epData?.animeSlug ?: fallbackAnimeSlug
+        val resolvedAnimeTitle = epData?.animeTitle ?: fallbackAnimeTitle
+        val poster = _uiState.value.detailData?.bestBackdrop.orEmpty()
+        if (resolvedAnimeSlug.isNotBlank()) {
+            recordContinueWatching(
+                ContinueWatchingItem(
+                    animeSlug = resolvedAnimeSlug,
+                    animeTitle = resolvedAnimeTitle.ifBlank { epData?.title.orEmpty() },
+                    posterUrl = poster,
+                    episodeSlug = episodeSlug,
+                    episodeLabel = epData?.title ?: "Episode ${epData?.episode.orEmpty()}"
+                )
+            )
+        }
+    }
+
+    private fun collectEpisodeMirrors(
+        epData: AnimeEpisodeStreamData?,
+        extraMirrors: List<AnimeMirrorRaw>
+    ): List<AnimeMirrorRaw> = buildList {
+        epData?.mirrors?.let { addAll(it) }
+        addAll(extraMirrors)
+        epData?.defaultIframe?.takeIf { it.isNotBlank() }?.let { iframe ->
+            if (none { it.resolvedUrl == iframe }) {
+                add(AnimeMirrorRaw(name = "Server Utama", url = iframe, type = "embed"))
+            }
+        }
+    }
+
+    private suspend fun resolveMirrorsProgressively(allRawMirrors: List<AnimeMirrorRaw>) {
+        val accumulated = LinkedHashMap<String, AnimeStreamServer>()
+        var hasPlayable = false
+
+        coroutineScope {
+            val channel = Channel<List<AnimeStreamServer>>(Channel.UNLIMITED)
+            val jobs = allRawMirrors.map { mirror ->
+                launch(Dispatchers.IO) {
+                    val found = runCatching {
+                        withTimeoutOrNull(7_000L) {
+                            BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
+                        }.orEmpty()
+                    }.getOrDefault(emptyList())
+                    channel.send(found)
+                }
+            }
+            launch {
+                jobs.joinAll()
+                channel.close()
+            }
+            for (batch in channel) {
+                if (batch.isEmpty()) continue
+                var changed = false
+                for (srv in batch) {
+                    if (srv.url.isNotBlank() && !accumulated.containsKey(srv.url)) {
+                        accumulated[srv.url] = srv
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    val sorted = sortStreamsByPriority(accumulated.values.toList())
+                    val firstUrl = sorted.firstOrNull()?.url
+                    _uiState.update { cur ->
+                        val keepActive = cur.activeStreamUrl?.takeIf { active -> sorted.any { it.url == active } }
+                        cur.copy(
+                            isPlayerLoading = false,
+                            resolvedServers = sorted,
+                            activeStreamUrl = keepActive ?: firstUrl,
+                            playerError = null
+                        )
+                    }
+                    hasPlayable = true
+                }
+            }
+        }
+
+        if (!hasPlayable) {
+            val triedLabel = allRawMirrors.joinToString(", ") { it.resolvedName }.ifBlank { "tidak ada" }
             _uiState.update {
                 it.copy(
                     isPlayerLoading = false,
-                    episodeStreamData = epData,
-                    resolvedServers = result.directStreams,
-                    activeStreamUrl = result.directStreams.firstOrNull()?.url,
-                    playerError = if (result.directStreams.isEmpty()) {
-                        "Stream video native langsung (MP4/HLS) belum tersedia untuk episode ini (mirror: ${result.triedMirrorsLabel})."
-                    } else null,
-                    danmakuList = result.danmaku,
-                    commentsList = result.comments,
-                    reactionsData = result.reactions
+                    resolvedServers = emptyList(),
+                    activeStreamUrl = null,
+                    playerError = "Stream video native langsung (MP4/HLS) belum tersedia untuk episode ini (mirror: $triedLabel)."
                 )
             }
-
-            prefetchNextEpisodeInBackground(episodeSlug, epData)
         }
     }
 
@@ -636,15 +767,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
         val epData = epDef.await()
         val extraMirrors = mirrorsDef.await()
-        val allRawMirrors = buildList {
-            epData?.mirrors?.let { addAll(it) }
-            addAll(extraMirrors)
-            epData?.defaultIframe?.takeIf { it.isNotBlank() }?.let { iframe ->
-                if (none { it.resolvedUrl == iframe }) {
-                    add(AnimeMirrorRaw(name = "Server Utama", url = iframe, type = "embed"))
-                }
-            }
-        }
+        val allRawMirrors = collectEpisodeMirrors(epData, extraMirrors)
         val directStreams = resolveDirectStreamsSorted(allRawMirrors)
         PrefetchedEpisodeStream(
             epData = epData,
@@ -658,10 +781,10 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun resolveDirectStreamsSorted(rawMirrors: List<AnimeMirrorRaw>): List<AnimeStreamServer> =
         withContext(Dispatchers.IO) {
-            rawMirrors
+            val streams = rawMirrors
                 .map { mirror ->
                     async {
-                        withTimeoutOrNull(10_000L) {
+                        withTimeoutOrNull(7_000L) {
                             BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
                         }.orEmpty()
                     }
@@ -669,17 +792,20 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                 .awaitAll()
                 .flatten()
                 .distinctBy { it.url }
-                .sortedByDescending { srv ->
-                    when {
-                        srv.url.contains(".m3u8", ignoreCase = true) -> 12
-                        srv.url.contains("pixeldrain.com", ignoreCase = true) -> 11
-                        srv.url.contains("vkuser.net", ignoreCase = true) -> 10
-                        srv.name.contains("OK", ignoreCase = true) -> 9
-                        srv.quality?.contains("1080") == true -> 8
-                        srv.quality?.contains("720") == true -> 7
-                        else -> 5
-                    }
-                }
+            sortStreamsByPriority(streams)
+        }
+
+    private fun sortStreamsByPriority(streams: List<AnimeStreamServer>): List<AnimeStreamServer> =
+        streams.sortedByDescending { srv ->
+            when {
+                srv.url.contains(".m3u8", ignoreCase = true) -> 12
+                srv.url.contains("pixeldrain.com", ignoreCase = true) -> 11
+                srv.url.contains("vkuser.net", ignoreCase = true) -> 10
+                srv.name.contains("OK", ignoreCase = true) -> 9
+                srv.quality?.contains("1080") == true -> 8
+                srv.quality?.contains("720") == true -> 7
+                else -> 5
+            }
         }
 
     private fun resolveNextEpisodeSlug(epData: AnimeEpisodeStreamData?, currentSlug: String): String? {
