@@ -154,6 +154,12 @@ class AnimeViewModel : ViewModel() {
     private val _settingsState = MutableStateFlow(AnimeSettingsUiState())
     val settingsState: StateFlow<AnimeSettingsUiState> = _settingsState
 
+    companion object {
+        // Simple in-memory cache to dedupe repeated detail loads (back-and-forth navigation)
+        // so the same slug is not re-fetched, keeping request volume under the API rate limit.
+        private val detailCache = java.util.concurrent.ConcurrentHashMap<String, com.jayra.app.data.AnimeKompiDetailData>()
+    }
+
     // ========================================================================
     // HOME SCREEN - Load all data for Netflix-style home
     // ========================================================================
@@ -219,19 +225,31 @@ class AnimeViewModel : ViewModel() {
     // ========================================================================
     fun loadDetail(slug: String) {
         viewModelScope.launch {
+            // Dedupe: serve from in-memory cache when the same detail was already fetched
+            detailCache[slug]?.let { cached ->
+                _detailState.value = _detailState.value.copy(
+                    isLoading = false,
+                    error = null,
+                    detail = cached,
+                    episodes = cached.episodes ?: emptyList(),
+                    recommendations = cached.recommendations ?: emptyList(),
+                )
+                return@launch
+            }
             _detailState.value = _detailState.value.copy(isLoading = true, error = null)
             try {
                 val detailRes: Response<com.jayra.app.data.AnimeKompiDetailResponse> = api.getDetail(slug)
                 if (detailRes.isSuccessful && detailRes.body()?.data != null) {
                     val data = detailRes.body()?.data!!
+                    detailCache[slug] = data
                     _detailState.value = _detailState.value.copy(
                         isLoading = false,
                         detail = data,
                         episodes = data.episodes ?: emptyList(),
                         recommendations = data.recommendations ?: emptyList(),
                     )
-                    // Load tooltip for quick info
-                    loadTooltip(slug)
+                    // NOTE: tooltip endpoint removed from the detail flow — it was fetched
+                    // but never rendered, doubling the requests per detail open (rate limit).
                 } else {
                     _detailState.value = _detailState.value.copy(
                         isLoading = false,
@@ -247,21 +265,7 @@ class AnimeViewModel : ViewModel() {
         }
     }
 
-    // Tooltip (Endpoint 30)
-    private fun loadTooltip(slug: String) {
-        viewModelScope.launch {
-            try {
-                val res: Response<com.jayra.app.data.AnimeKompiTooltipResponse> = api.getTooltip(slug)
-                if (res.isSuccessful && res.body()?.data != null) {
-                    _detailState.value = _detailState.value.copy(
-                        tooltip = res.body()?.data
-                    )
-                }
-            } catch (e: Exception) {
-                // Tooltip is optional
-            }
-        }
-    }
+    // Tooltip (Endpoint 30) — no longer fetched in the detail flow (see loadDetail).
 
     // ========================================================================
     // EPISODE / PLAYER (Endpoints 31, 32, 33, 34, 35)

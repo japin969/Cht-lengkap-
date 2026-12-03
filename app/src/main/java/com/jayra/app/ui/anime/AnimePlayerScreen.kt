@@ -116,10 +116,17 @@ fun AnimePlayerScreen(
     var showNextEpisodeCard by remember { mutableStateOf(false) }
     val nextEpisodeCountdown by remember { mutableStateOf(5) }
 
+    // Resolve a playable source: prefer the direct video URL, otherwise fall back to
+    // the first available mirror so items without a direct URL can still be played.
+    val initialUrl = episodeData.videoUrl?.takeIf { it.isNotBlank() }
+        ?: mirrors.firstOrNull()?.url?.takeIf { it.isNotBlank() }
+    var activeUrl by remember { mutableStateOf(initialUrl) }
+
     // Initialize player
-    LaunchedEffect(episodeData.videoUrl) {
-        if (episodeData.videoUrl?.isNotBlank() == true) {
-            preparePlayer(player, episodeData.videoUrl!!)
+    LaunchedEffect(activeUrl) {
+        if (!activeUrl.isNullOrBlank()) {
+            errorMessage = null
+            preparePlayer(player, activeUrl!!)
         } else {
             errorMessage = "Video URL tidak tersedia"
         }
@@ -208,7 +215,7 @@ fun AnimePlayerScreen(
                 ) {
                     Text(msg, fontSize = 16.sp, color = NetflixWhite, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = { errorMessage = null; episodeData.videoUrl?.let { preparePlayer(player, it) } }) {
+                    Button(onClick = { errorMessage = null; activeUrl?.let { preparePlayer(player, it) } }) {
                         Text("Coba Lagi", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -363,7 +370,7 @@ fun AnimePlayerScreen(
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(mirrors) { mirror ->
-                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).background(NetflixCardGray, RoundedCornerShape(8.dp)).clickable { onMirrorChange(mirror.url ?: "") }, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).background(NetflixCardGray, RoundedCornerShape(8.dp)).clickable { val url = mirror.url; if (!url.isNullOrBlank()) { activeUrl = url; showMirrorSheet = false }; onMirrorChange(url ?: "") }, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 Text(mirror.name ?: "", fontSize = 16.sp, color = NetflixWhite, modifier = Modifier.padding(16.dp).weight(1f))
                                 Text(mirror.type ?: "", fontSize = 12.sp, color = NetflixTextSecondary, modifier = Modifier.padding(end = 16.dp))
                             }

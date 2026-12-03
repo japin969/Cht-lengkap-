@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -27,6 +29,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -159,6 +162,8 @@ fun SearchHeader(
                     .focusRequester(focusRequester),
                 placeholder = { Text("Search anime...", color = NetflixTextMetadata, fontSize = 14.sp) },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearchSubmit(searchText.value) }),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = NetflixCardGray,
                     unfocusedContainerColor = NetflixCardGray,
@@ -170,8 +175,13 @@ fun SearchHeader(
                 ),
                 trailingIcon = {
                     if (searchText.value.isNotBlank()) {
-                        IconButton(onClick = { searchText.value = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear", tint = NetflixTextMetadata, modifier = Modifier.size(20.dp).padding(end = 8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onSearchSubmit(searchText.value) }) {
+                                Icon(Icons.Default.Search, contentDescription = "Search", tint = NetflixWhite, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { searchText.value = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = NetflixTextMetadata, modifier = Modifier.size(20.dp).padding(end = 8.dp))
+                            }
                         }
                     } else {
                         Icon(Icons.Default.Search, contentDescription = "Search", tint = NetflixTextMetadata, modifier = Modifier.size(20.dp).padding(end = 8.dp))
