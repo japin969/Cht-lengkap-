@@ -19,6 +19,7 @@ import com.jayra.app.data.WinbuItem
 import com.jayra.app.data.WinbuPagination
 import com.squareup.moshi.Types
 import java.util.Calendar
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -497,7 +498,17 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private var serverSelectJob: kotlinx.coroutines.Job? = null
+    private var serverSelectJob: Job? = null
+    private val failedOptionIds = LinkedHashSet<String>()
+    private val safeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        _playerState.update {
+            it.copy(
+                isLoading = false,
+                isResolvingServer = false,
+                error = it.error ?: (throwable.localizedMessage ?: "Gagal memuat stream Winbu.")
+            )
+        }
+    }
 
     fun loadPlayer(episodeId: String, titleHint: String, isDirectFilm: Boolean) {
         resolveJob?.cancel()
@@ -512,7 +523,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
-        resolveJob = viewModelScope.launch {
+        failedOptionIds.clear()
+        resolveJob = viewModelScope.launch(safeExceptionHandler) {
             _playerState.value = WinbuPlayerUiState(
                 episodeId = episodeId,
                 title = titleHint,
@@ -622,42 +634,66 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun selectServerOption(option: WinbuServerOption) {
+    fun selectServerOption(option: WinbuServerOption, allowCascade: Boolean = true) {
         serverSelectJob?.cancel()
-        serverSelectJob = viewModelScope.launch {
-            _playerState.update {
-                it.copy(
-                    selectedOptionId = option.id,
-                    isResolvingServer = true,
-                    fallbackEmbedUrl = null,
-                    error = null
-                )
+        serverSelectJob = viewModelScope.launch(safeExceptionHandler) {
+            val allOptions = _playerState.value.serverOptions
+            val startIndex = allOptions.indexOfFirst { it.id == option.id }.coerceAtLeast(0)
+            val candidates = if (allowCascade && allOptions.isNotEmpty()) {
+                allOptions.drop(startIndex).filterNot { it.id in failedOptionIds }.ifEmpty { listOf(option) }
+            } else {
+                listOf(option)
             }
-            val resolved = withContext(Dispatchers.IO) {
-                runCatching {
-                    withTimeoutOrNull(12_000L) { resolveOptionToStreams(option) } ?: emptyList()
-                }.getOrDefault(emptyList())
-            }
-            if (_playerState.value.selectedOptionId != option.id) return@launch
-            if (resolved.isNotEmpty()) {
+
+            var firstEmbedFallback: String? = null
+            var lastTriedLabel = option.label
+
+            for (candidate in candidates) {
+                lastTriedLabel = candidate.label
                 _playerState.update {
                     it.copy(
-                        resolvedStreams = resolved,
+                        selectedOptionId = candidate.id,
+                        resolvedStreams = emptyList(),
                         activeStreamIndex = 0,
-                        isResolvingServer = false,
+                        isResolvingServer = true,
+                        fallbackEmbedUrl = null,
                         error = null
                     )
                 }
-            } else {
-                val embed = withContext(Dispatchers.IO) { runCatching { fetchRawEmbedUrl(option) }.getOrNull() }
-                _playerState.update {
-                    it.copy(
-                        resolvedStreams = emptyList(),
-                        fallbackEmbedUrl = embed,
-                        isResolvingServer = false,
-                        error = if (embed == null) "Mirror ${option.label} gagal dimuat." else null
-                    )
+                val resolved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        withTimeoutOrNull(8_000L) { resolveOptionToStreams(candidate) } ?: emptyList()
+                    }.getOrDefault(emptyList())
                 }
+                if (_playerState.value.selectedOptionId != candidate.id) return@launch
+                if (resolved.isNotEmpty()) {
+                    _playerState.update {
+                        it.copy(
+                            resolvedStreams = resolved,
+                            activeStreamIndex = 0,
+                            isResolvingServer = false,
+                            fallbackEmbedUrl = null,
+                            error = null
+                        )
+                    }
+                    return@launch
+                }
+                failedOptionIds.add(candidate.id)
+                if (firstEmbedFallback == null) {
+                    firstEmbedFallback = withContext(Dispatchers.IO) {
+                        runCatching { fetchRawEmbedUrl(candidate) }.getOrNull()
+                    }
+                }
+            }
+
+            _playerState.update {
+                it.copy(
+                    resolvedStreams = emptyList(),
+                    activeStreamIndex = 0,
+                    fallbackEmbedUrl = firstEmbedFallback,
+                    isResolvingServer = false,
+                    error = if (firstEmbedFallback == null) "Mirror $lastTriedLabel gagal dimuat." else null
+                )
             }
         }
     }
@@ -676,9 +712,9 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             _playerState.update { it.copy(activeStreamIndex = nextIdx) }
             return true
         }
-        val curOptIdx = state.serverOptions.indexOfFirst { it.id == state.selectedOptionId }
-        val nextOption = state.serverOptions.getOrNull(curOptIdx + 1) ?: return false
-        selectServerOption(nextOption)
+        state.selectedOptionId?.let { failedOptionIds.add(it) }
+        val nextOption = state.serverOptions.firstOrNull { it.id !in failedOptionIds } ?: return false
+        selectServerOption(nextOption, allowCascade = true)
         return true
     }
 
