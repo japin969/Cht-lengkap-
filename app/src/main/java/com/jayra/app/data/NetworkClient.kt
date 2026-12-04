@@ -91,7 +91,17 @@ object NetworkClient {
             h.contains("krakenfiles") ||
             h.contains("fileditch") ||
             h.contains("desustream") ||
-            h.contains("yourupload")
+            h.contains("yourupload") ||
+            h.contains("anichin") ||
+            h.contains("donghub") ||
+            h.contains("1a-1791.com") ||
+            h.contains("filemoon") ||
+            h.contains("lulustream") ||
+            h.contains("earnvids") ||
+            h.contains("googlevideo.com") ||
+            h.contains("googleusercontent.com") ||
+            h.contains("blogger.com") ||
+            h.contains("winbu.org")
     }
 
     private fun fallbackCloudflareAddresses(hostname: String): List<InetAddress> {
@@ -201,8 +211,10 @@ object NetworkClient {
                 }
             }
             return try {
-                val sys = Dns.SYSTEM.lookup(hostname)
-                val ipv4First = sys.sortedBy { if (it is Inet4Address) 0 else 1 }
+                val sys = Dns.SYSTEM.lookup(hostname).filter {
+                    !it.isLoopbackAddress && !it.isAnyLocalAddress && !it.isSiteLocalAddress
+                }
+                val ipv4First = sys.filterIsInstance<Inet4Address>().ifEmpty { sys }
                 ipv4First.ifEmpty { resolveViaDoh(hostname) }
             } catch (e: Exception) {
                 val dohAddresses = resolveViaDoh(hostname)
@@ -366,7 +378,7 @@ object NetworkClient {
         OkHttpClient.Builder()
             .dispatcher(dispatcher)
             .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-            .protocols(listOf(Protocol.HTTP_1_1))
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .dns(smartDns)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

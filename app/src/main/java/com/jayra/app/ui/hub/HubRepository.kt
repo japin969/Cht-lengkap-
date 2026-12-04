@@ -13,7 +13,7 @@ class HubRepository {
         return listOf(
             HubCategory(
                 id = "anime",
-                title = "Animekompi (anime)",
+                title = "Animekompi",
                 countLabel = "4.000+ judul",
                 thumbRes = 0,
                 startColor = 0xFFF7B8CCL,

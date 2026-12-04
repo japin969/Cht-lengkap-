@@ -200,6 +200,7 @@ object JayraStreamExtractor {
         val lower = url.lowercase()
         return when {
             isBloggerUrl(url) -> extractBlogger(url, client)
+            lower.contains("drive.google.com/") -> extractGoogleDrive(url, serverLabel, defaultQuality)
             lower.contains("pixeldrain.com/") -> extractPixeldrain(url, serverLabel, defaultQuality)
             lower.contains("ok.ru/videoembed/") || lower.contains("ok.ru/video/") ||
                 lower.contains("odnoklassniki.ru/video") -> extractOkRuPage(client, url, serverLabel)
@@ -214,6 +215,19 @@ object JayraStreamExtractor {
             isMixdropHost(lower) -> extractMixdrop(client, url, serverLabel, defaultQuality, referer)
             else -> emptyList()
         }
+    }
+
+
+    private fun extractGoogleDrive(url: String, serverLabel: String, defaultQuality: String?): List<AnimeStreamServer> {
+        val id = Regex("""(?:/d/|id=)([A-Za-z0-9_-]{15,})""").find(url)?.groupValues?.getOrNull(1) ?: return emptyList()
+        return listOf(
+            makeServer(
+                name = serverLabel.ifBlank { "Google Drive" },
+                quality = defaultQuality ?: "720p HD",
+                url = "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t",
+                referer = "https://drive.google.com/"
+            )
+        )
     }
 
     private fun extractPixeldrain(
@@ -1173,10 +1187,10 @@ object JayraStreamExtractor {
         val lower = server.url.lowercase()
         val q = server.quality.orEmpty().lowercase()
         val hostScore = when {
+            lower.contains("googlevideo.com") || lower.contains("drive.google.com") || lower.contains("googleusercontent.com") -> 50
             lower.contains(".m3u8") -> 45
             lower.contains(".mpd") -> 42
             lower.contains("pixeldrain.com") -> 38
-            lower.contains("googlevideo.com") -> 34
             lower.contains("vkuser.net") || lower.contains("okcdn.ru") -> 32
             lower.contains(".mp4") || lower.contains(".mkv") || lower.contains(".webm") || lower.contains(".mov") -> 28
             else -> 20

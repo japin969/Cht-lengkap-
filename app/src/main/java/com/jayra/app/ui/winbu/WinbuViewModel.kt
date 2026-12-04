@@ -877,8 +877,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     private fun priorityRank(server: String?, resolution: String?): Int {
         val srv = server.orEmpty().lowercase()
         val srvScore = when {
-            srv.contains("pixeldrain") -> 0
-            srv.contains("blog") || srv.contains("gdrive") -> 5
+            srv.contains("gdrive") || srv.contains("google") || srv.contains("drive") || srv.contains("blog") -> 0
+            srv.contains("pixeldrain") -> 5
             srv.contains("ok") || srv.contains("rumble") -> 10
             srv.contains("vidhide") || srv.contains("filelions") || srv.contains("streamwish") -> 15
             srv.contains("mp4upload") || srv.contains("dailymotion") -> 25
