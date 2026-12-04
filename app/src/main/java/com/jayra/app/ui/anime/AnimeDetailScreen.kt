@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.jayra.app.data.AnimeCardItem
+import com.jayra.app.data.StreamErrorRecord
 import com.jayra.app.data.AnimeEpisodeItem
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.viewinterop.AndroidView

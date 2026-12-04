@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jayra.app.data.WinbuGenreItem
+import com.jayra.app.data.StreamErrorRecord
 import com.jayra.app.data.WinbuItem
 import com.jayra.app.ui.anime.JayraCustomExoPlayer
 import com.jayra.app.ui.theme.SFProFontFamily
