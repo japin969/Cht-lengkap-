@@ -14,6 +14,7 @@ import com.jayra.app.data.AnimeEpisodeStreamData
 import com.jayra.app.data.AnimeFilterListData
 import com.jayra.app.data.AnimeGenreDetailData
 import com.jayra.app.data.AnimeHomeData
+import com.jayra.app.data.StreamErrorRecord
 import com.jayra.app.data.AnimeMirrorRaw
 import com.jayra.app.data.AnimeReactionsData
 import com.jayra.app.data.AnimeSettingsData
@@ -125,6 +126,7 @@ data class AnimeNetflixUiState(
     val episodeStreamData: AnimeEpisodeStreamData? = null,
     val resolvedServers: List<AnimeStreamServer> = emptyList(),
     val activeStreamUrl: String? = null,
+    val streamErrors: List<StreamErrorRecord> = emptyList(),
     val danmakuList: List<AnimeDanmakuItem> = emptyList(),
     val commentsList: List<AnimeCommentItem> = emptyList(),
     val reactionsData: AnimeReactionsData = AnimeReactionsData(),
@@ -581,6 +583,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                     playerError = null,
                     resolvedServers = emptyList(),
                     activeStreamUrl = null,
+                    streamErrors = emptyList(),
                     danmakuList = emptyList(),
                     commentsList = emptyList(),
                     localReactionChoice = null
@@ -838,6 +841,14 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectStreamServer(url: String) {
         _uiState.update { it.copy(activeStreamUrl = url) }
+    }
+
+    /** Dipanggil player setiap kali satu sumber gagal. Menyimpan detail lengkap per sumber. */
+    fun reportStreamError(record: StreamErrorRecord) {
+        _uiState.update { cur ->
+            val exists = cur.streamErrors.any { it.sourceName == record.sourceName && it.exceptionText == record.exceptionText }
+            if (exists) cur else cur.copy(streamErrors = cur.streamErrors + record)
+        }
     }
 
     fun toggleDanmaku() {

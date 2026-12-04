@@ -9,6 +9,7 @@ import com.jayra.app.data.AnimeMirrorRaw
 import com.jayra.app.data.AnimeStreamServer
 import com.jayra.app.data.BloggerStreamExtractor
 import com.jayra.app.data.NetworkClient
+import com.jayra.app.data.StreamErrorRecord
 import com.jayra.app.data.WinbuApiClient
 import com.jayra.app.data.WinbuDirectScraper
 import com.jayra.app.data.WinbuDetailData
@@ -115,6 +116,7 @@ data class WinbuPlayerUiState(
     val selectedOptionId: String? = null,
     val resolvedStreams: List<AnimeStreamServer> = emptyList(),
     val activeStreamIndex: Int = 0,
+    val streamErrors: List<StreamErrorRecord> = emptyList(),
     val fallbackEmbedUrl: String? = null,
     val isLoading: Boolean = false,
     val isResolvingServer: Boolean = false,
@@ -579,6 +581,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 title = epData.title?.takeIf { t -> t.isNotBlank() } ?: titleHint,
                 episodeData = epData,
                 serverOptions = options,
+                streamErrors = emptyList(),
                 isLoading = false,
                 error = if (options.isEmpty()) "Belum ada sumber stream." else null
             )
@@ -598,6 +601,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 selectedOptionId = if (hasPreResolved) cached.firstOptionId else null,
                 resolvedStreams = if (hasPreResolved) cached.preResolvedStreams else emptyList(),
                 activeStreamIndex = 0,
+                streamErrors = emptyList(),
                 isLoading = false,
                 isResolvingServer = false,
                 error = if (cached.options.isEmpty()) "Belum ada sumber stream." else null
@@ -706,6 +710,14 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         if (index !in streams.indices) return false
         _playerState.update { it.copy(activeStreamIndex = index) }
         return true
+    }
+
+    /** Dipanggil player setiap kali satu sumber gagal. Menyimpan detail lengkap per sumber. */
+    fun reportStreamError(record: StreamErrorRecord) {
+        _playerState.update { cur ->
+            val exists = cur.streamErrors.any { it.sourceName == record.sourceName && it.exceptionText == record.exceptionText }
+            if (exists) cur else cur.copy(streamErrors = cur.streamErrors + record)
+        }
     }
 
     fun autoFallbackNextServer(): Boolean {

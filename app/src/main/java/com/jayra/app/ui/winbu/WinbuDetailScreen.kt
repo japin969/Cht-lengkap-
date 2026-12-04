@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import android.content.ClipboardManager
+import android.content.ClipData
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -478,10 +484,14 @@ fun WinbuPlayerScreen(
                 }
 
                 activeStream != null && activeStream.url.isNotBlank() -> {
+                    val srcName = listOf(activeStream.name, activeStream.quality)
+                        .filterNotNull().joinToString(" ").ifBlank { "Stream" }
                     JayraCustomExoPlayer(
                         videoUrl = activeStream.url,
                         title = state.title,
                         streamHeaders = activeStream.headers,
+                        sourceLabel = srcName,
+                        onStreamError = { record -> viewModel.reportStreamError(record) },
                         onAutoFallbackNext = { viewModel.autoFallbackNextServer() },
                         onEnterInAppPip = { pos ->
                             JayraPipManager.startInAppPip(activeStream.url, state.title, pos)
@@ -576,6 +586,76 @@ fun WinbuPlayerScreen(
                 .weight(1f)
                 .background(WinbuColors.Background)
         ) {
+            if (state.streamErrors.isNotEmpty()) {
+                item(key = "stream_error_panel") {
+                    var expanded by remember { mutableStateOf(true) }
+                    val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val allText = state.streamErrors.joinToString("\n") { "[${it.sourceName}] ${it.exceptionText}" }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xDD1A1A1A), RoundedCornerShape(12.dp))
+                            .border(0.5.dp, Color(0x33FF6B60), RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Detail Error (${state.streamErrors.size} sumber gagal)",
+                                color = Color(0xFFFF6B60),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0x33FFFFFF))
+                                    .winbuSpringClickable { expanded = !expanded }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = if (expanded) "Tutup" else "Lihat",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        if (expanded) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            state.streamErrors.forEachIndexed { idx, rec ->
+                                Text(
+                                    text = "${idx + 1}. [${rec.sourceName}] ${rec.exceptionText}",
+                                    color = Color(0xFFFFD0CB),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0x33FFFFFF))
+                                    .winbuSpringClickable {
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("stream_errors", allText))
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "Salin Semua Error",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             item(key = "player_title") {
                 Text(
                     text = state.title.ifBlank { "Winbu Player" },

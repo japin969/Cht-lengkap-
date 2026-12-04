@@ -42,6 +42,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import android.content.ClipboardManager
+import android.content.ClipData
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -671,10 +675,15 @@ fun AnimeNativePlayerScreen(
                     val activeServer = state.resolvedServers.firstOrNull { it.url == activeUrl }
                         ?: state.resolvedServers.firstOrNull()
                     val failedUrls = remember(episodeSlug) { mutableStateListOf<String>() }
+                    val sourceName = activeServer?.let { srv ->
+                        listOf(srv.name, srv.quality).filterNotNull().joinToString(" ").ifBlank { "Stream" }
+                    } ?: "Stream"
                     JayraCustomExoPlayer(
                         videoUrl = activeUrl,
                         title = epData?.title ?: animeTitle,
                         streamHeaders = activeServer?.headers.orEmpty(),
+                        sourceLabel = sourceName,
+                        onStreamError = { record -> viewModel.reportStreamError(record) },
                         onEnterInAppPip = { pos ->
                             JayraPipManager.startInAppPip(activeUrl, epData?.title ?: animeTitle, pos)
                             onBack()
@@ -752,6 +761,77 @@ fun AnimeNativePlayerScreen(
                                 color = Color.White
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Panel agregat: SEMUA error per sumber (selalu tampil jika ada kegagalan tercatat).
+        if (!isInPip && state.streamErrors.isNotEmpty()) {
+            var expanded by remember(episodeSlug) { mutableStateOf(true) }
+            val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val allText = state.streamErrors.joinToString("\n") { "[${it.sourceName}] ${it.exceptionText}" }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .background(Color(0xDD1A1A1A), RoundedCornerShape(12.dp))
+                    .border(0.5.dp, Color(0x33FF6B60), RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Detail Error (${state.streamErrors.size} sumber gagal)",
+                        color = Color(0xFFFF6B60),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x33FFFFFF))
+                            .iosSpringClickable(pressedScale = 0.94f) { expanded = !expanded }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (expanded) "Tutup" else "Lihat",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (expanded) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    state.streamErrors.forEachIndexed { idx, rec ->
+                        Text(
+                            text = "${idx + 1}. [${rec.sourceName}] ${rec.exceptionText}",
+                            color = Color(0xFFFFD0CB),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x33FFFFFF))
+                            .iosSpringClickable(pressedScale = 0.94f) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("stream_errors", allText))
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "Salin Semua Error",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -1049,7 +1129,9 @@ fun JayraCustomExoPlayer(
     modifier: Modifier = Modifier,
     initialPositionMs: Long = 0L,
     streamHeaders: Map<String, String> = emptyMap(),
-    onEnterInAppPip: ((Long) -> Unit)? = null
+    onEnterInAppPip: ((Long) -> Unit)? = null,
+    sourceLabel: String = "Stream",
+    onStreamError: (StreamErrorRecord) -> Unit = {}
 ) {
     val context = LocalContext.current
     val isInPip = JayraPipManager.isInSystemPip
@@ -1058,10 +1140,36 @@ fun JayraCustomExoPlayer(
     var autoRetried by remember(videoUrl) { mutableStateOf(false) }
     var pendingAutoRetry by remember(videoUrl) { mutableStateOf(false) }
     var playerErrorMsg by remember(videoUrl) { mutableStateOf<String?>(null) }
+    var playerErrorDetail by remember(videoUrl) { mutableStateOf<String?>(null) }
     var playbackSpeed by remember(videoUrl) { mutableStateOf(1.0f) }
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var playerBounds by remember { mutableStateOf<AndroidRect?>(null) }
     val currentOnAutoFallback by rememberUpdatedState(onAutoFallbackNext)
+    val currentOnStreamError by rememberUpdatedState(onStreamError)
+    val currentSourceLabel by rememberUpdatedState(sourceLabel)
+
+    // Laporan error LENGKAP ke listener + UI. Tidak ada detail yang dipotong.
+    fun reportStreamError(code: String, cause: Throwable?) {
+        val sb = StringBuilder()
+        sb.append(code)
+        val msg = cause?.localizedMessage ?: cause?.message
+        if (!msg.isNullOrBlank()) sb.append(": ").append(msg)
+        val root = cause?.cause
+        if (root != null) {
+            val rootMsg = root.localizedMessage ?: root.message
+            if (!rootMsg.isNullOrBlank()) sb.append(" <- ").append(root.javaClass.simpleName).append(": ").append(rootMsg)
+        }
+        val full = sb.toString()
+        playerErrorMsg = "$sourceLabel gagal ($code). Lihat detail."
+        playerErrorDetail = full
+        currentOnStreamError(
+            StreamErrorRecord(
+                sourceName = currentSourceLabel,
+                errorCode = code,
+                exceptionText = full
+            )
+        )
+    }
 
     val exoPlayer = remember(videoUrl, streamHeaders) {
         runCatching {
@@ -1109,6 +1217,7 @@ fun JayraCustomExoPlayer(
                             isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
                             if (playbackState == Player.STATE_READY) {
                                 playerErrorMsg = null
+                                playerErrorDetail = null
                                 isAutoSwitching = false
                             }
                         }
@@ -1119,25 +1228,23 @@ fun JayraCustomExoPlayer(
 
                         override fun onPlayerError(error: PlaybackException) {
                             JayraPipManager.updateAutoPipParams(context, false, playerBounds)
+                            // WAJIB: laporkan SETIAP kegagalan sumber secara lengkap (kode + exception asli).
+                            reportStreamError(error.errorCodeName, error.cause ?: error)
                             val switched = currentOnAutoFallback?.invoke() == true
                             if (switched) {
                                 isAutoSwitching = true
                                 isBuffering = true
                                 playerErrorMsg = null
+                                playerErrorDetail = null
                             } else if (!autoRetried) {
                                 autoRetried = true
                                 isBuffering = true
                                 playerErrorMsg = null
+                                playerErrorDetail = null
                                 pendingAutoRetry = true
                             } else {
                                 isAutoSwitching = false
                                 isBuffering = false
-                                val detail = error.cause?.localizedMessage?.take(60)
-                                playerErrorMsg = if (detail.isNullOrBlank()) {
-                                    "Stream gagal dimuat (${error.errorCodeName}). Pilih server lain."
-                                } else {
-                                    "Stream gagal (${error.errorCodeName}): $detail"
-                                }
                             }
                         }
                     })
@@ -1159,7 +1266,9 @@ fun JayraCustomExoPlayer(
                 isAutoSwitching = true
             } else {
                 isBuffering = false
-                playerErrorMsg = "Player tidak dapat memutar stream."
+                reportStreamError("PLAYER_INIT_FAILED", null)
+                playerErrorMsg = "$sourceLabel gagal (PLAYER_INIT_FAILED). Lihat detail."
+                playerErrorDetail = "Player tidak dapat dibuat untuk URL: $videoUrl"
             }
         }
     }
@@ -1173,7 +1282,9 @@ fun JayraCustomExoPlayer(
                 exoPlayer.playWhenReady = true
             }.onFailure {
                 isBuffering = false
-                playerErrorMsg = "Stream gagal dimuat. Pilih server lain."
+                reportStreamError("RETRY_FAILED", it)
+                playerErrorMsg = "$sourceLabel gagal (RETRY_FAILED). Lihat detail."
+                playerErrorDetail = (it.localizedMessage ?: it.message) ?: "Retry prepare() gagal."
             }
         }
     }
@@ -1360,6 +1471,8 @@ fun JayraCustomExoPlayer(
 
         if (!isInPip) {
             playerErrorMsg?.let { msg ->
+                var showDetail by remember(videoUrl) { mutableStateOf(false) }
+                val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -1374,6 +1487,55 @@ fun JayraCustomExoPlayer(
                         fontSize = 13.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
+                    if (playerErrorDetail != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x33FFFFFF))
+                                .iosSpringClickable(pressedScale = 0.94f) { showDetail = !showDetail }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (showDetail) "Sembunyikan Detail Error" else "Lihat Detail Error",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    if (showDetail && playerErrorDetail != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = playerErrorDetail ?: "",
+                            color = Color(0xFFFFB4AB),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0x99000000))
+                                .padding(10.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x33FFFFFF))
+                                .iosSpringClickable(pressedScale = 0.94f) {
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("stream_error", playerErrorDetail))
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Salin Detail Error",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     Box(
                         modifier = Modifier

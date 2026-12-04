@@ -416,6 +416,20 @@ data class AnimeStreamServer(
     val headers: Map<String, String> = emptyMap()
 )
 
+/**
+ * Catatan satu kegagalan stream per sumber. Menyimpan detail LENGKAP
+ * (nama sumber, kode error, exception asli) tanpa dipotong.
+ */
+@Immutable
+data class StreamErrorRecord(
+    val sourceName: String,
+    val errorCode: String,
+    val exceptionText: String,
+    val timestamp: Long = System.currentTimeMillis()
+) {
+    fun oneLine(): String = "$sourceName — $errorCode — $exceptionText"
+}
+
 @Immutable
 data class AnimeDanmakuItem(
     @Json(name = "id") val id: Int? = null,
