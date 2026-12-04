@@ -503,7 +503,7 @@ private fun NetflixHomeTab(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 104.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (hero != null) {
                         item(key = "netflix_billboard") {
@@ -536,6 +536,45 @@ private fun NetflixHomeTab(
                                     fontSize = 12.sp,
                                     color = NetflixColors.TextPrimary
                                 )
+                            }
+                        }
+                    }
+
+                    item(key = "netflix_quick_genres") {
+                        val quickGenres = remember {
+                            listOf(
+                                "Action" to "action",
+                                "Fantasy" to "fantasy",
+                                "Isekai" to "isekai",
+                                "Romance" to "romance",
+                                "Comedy" to "comedy",
+                                "Adventure" to "adventure",
+                                "Sci-Fi" to "sci-fi"
+                            )
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(quickGenres, key = { it.second }) { (label, slug) ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(NetflixColors.SurfaceElevated)
+                                        .border(0.6.dp, NetflixColors.HairlineBorder, CircleShape)
+                                        .iosSpringClickable(pressedScale = 0.93f) {
+                                            viewModel.openCatalog("Genre: $label", "genre", slug)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontFamily = SFProFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }

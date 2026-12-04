@@ -10,6 +10,7 @@ import com.jayra.app.data.AnimeStreamServer
 import com.jayra.app.data.BloggerStreamExtractor
 import com.jayra.app.data.NetworkClient
 import com.jayra.app.data.WinbuApiClient
+import com.jayra.app.data.WinbuDirectScraper
 import com.jayra.app.data.WinbuDetailData
 import com.jayra.app.data.WinbuDownloadGroup
 import com.jayra.app.data.WinbuEpisodeData
@@ -206,7 +207,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             val homeResult = withContext(Dispatchers.IO) {
-                runCatching { api.getHome().data }
+                runCatching { api.getHome().data ?: WinbuDirectScraper.fetchHomeFallback() }
+                    .recoverCatching { WinbuDirectScraper.fetchHomeFallback() }
             }
             homeResult.onSuccess { data ->
                 if (data != null) {
@@ -219,14 +221,14 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                     if (forceRefresh || _homeState.value.donghuaRail.isEmpty()) loadSecondaryHomeRails()
                 } else {
                     _homeState.update {
-                        it.copy(isLoading = false, error = "Data beranda Winbu kosong.")
+                        it.copy(isLoading = false, error = "Server sedang dalam gangguan")
                     }
                 }
             }.onFailure { err ->
                 _homeState.update {
                     it.copy(
                         isLoading = false,
-                        error = if (it.homeData == null) err.localizedMessage ?: "Gagal memuat beranda" else null
+                        error = if (it.homeData == null) err.localizedMessage ?: "Server sedang dalam gangguan" else null
                     )
                 }
             }
@@ -442,8 +444,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                         else ->
                             runCatching { api.getAnimeDetail(id).data }.getOrNull()
                                 ?: runCatching { api.getSeriesDetail(id).data }.getOrNull()
-                                ?: api.getFilmDetail(id).data
-                    }
+                                ?: runCatching { api.getFilmDetail(id).data }.getOrNull()
+                    } ?: WinbuDirectScraper.fetchDetailFallback(id, kindHint)
                 }
             }
             result.onSuccess { data ->
@@ -459,11 +461,11 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                 } else {
-                    _detailState.update { it.copy(isLoading = false, error = "Detail tidak ditemukan.") }
+                    _detailState.update { it.copy(isLoading = false, error = "Server sedang dalam gangguan") }
                 }
             }.onFailure { err ->
                 _detailState.update {
-                    it.copy(isLoading = false, error = err.localizedMessage ?: "Gagal memuat detail")
+                    it.copy(isLoading = false, error = err.localizedMessage ?: "Server sedang dalam gangguan")
                 }
             }
         }
@@ -506,7 +508,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 isLoading = false,
                 isResolvingServer = false,
-                error = it.error ?: (throwable.localizedMessage ?: "Gagal memuat stream Winbu.")
+                error = it.error ?: (throwable.localizedMessage ?: "Server sedang dalam gangguan")
             )
         }
     }
@@ -540,16 +542,16 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 applyPrefetchedEpisode(episodeId, titleHint, cached)
                 return@launch
             }
-            val epRes = withContext(Dispatchers.IO) { runCatching { api.getEpisodeDetail(episodeId).data } }
+            val epRes = withContext(Dispatchers.IO) { runCatching { api.getEpisodeDetail(episodeId).data ?: WinbuDirectScraper.fetchEpisodeFallback(episodeId) }.recoverCatching { WinbuDirectScraper.fetchEpisodeFallback(episodeId) } }
             epRes.onSuccess { epData ->
                 if (epData == null) {
-                    _playerState.update { it.copy(isLoading = false, error = "Data episode kosong.") }
+                    _playerState.update { it.copy(isLoading = false, error = "Server sedang dalam gangguan") }
                     return@onSuccess
                 }
                 applyLoadedEpisode(episodeId, titleHint, epData)
             }.onFailure { err ->
                 _playerState.update {
-                    it.copy(isLoading = false, error = err.localizedMessage ?: "Gagal memuat episode")
+                    it.copy(isLoading = false, error = err.localizedMessage ?: "Server sedang dalam gangguan")
                 }
             }
         }
@@ -818,9 +820,14 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         val nume = option.nume ?: return null
         val cacheKey = "${post}_${nume}_${option.type}"
         embedUrlCache[cacheKey]?.let { return it }
-        val res = runCatching { api.getServerEmbed(post, nume, option.type) }.getOrNull() ?: return null
+        val res = runCatching { api.getServerEmbed(post, nume, option.type) }.getOrNull()
+        if (res == null || (res.embedUrl.isNullOrBlank() && res.html.isNullOrBlank())) {
+            return WinbuDirectScraper.fetchEmbedFallback(post, nume, option.type)
+        }
         val direct = res.embedUrl?.trim()?.takeIf { it.isNotBlank() }
-        val extracted = direct ?: Regex("""src=["']([^"']+)["']""").find(res.html.orEmpty())?.groupValues?.getOrNull(1)
+        val html = res.html.orEmpty()
+        val raw = direct ?: Regex("""<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1) ?: Regex("""src=["']([^"']+)["']""").find(html)?.groupValues?.getOrNull(1)
+        val extracted = raw?.trim()?.let { if (it.startsWith("//")) "https:$it" else it }
         if (!extracted.isNullOrBlank()) {
             embedUrlCache[cacheKey] = extracted
         }
@@ -849,7 +856,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             com.jayra.app.data.JayraStreamExtractor.extract(
                 rawUrl = embed,
                 serverName = option.label,
-                quality = option.resolution
+                quality = option.resolution,
+                referer = "https://winbu.org/"
             )
         }.getOrDefault(emptyList())
     }
@@ -857,11 +865,13 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     private fun priorityRank(server: String?, resolution: String?): Int {
         val srv = server.orEmpty().lowercase()
         val srvScore = when {
-            srv.contains("blog") -> 0
-            srv.contains("vidhide") -> 20
-            srv.contains("ok") || srv.contains("rumble") -> 30
-            srv.contains("kraken") -> 40
-            else -> 60
+            srv.contains("pixeldrain") -> 0
+            srv.contains("blog") || srv.contains("gdrive") -> 5
+            srv.contains("ok") || srv.contains("rumble") -> 10
+            srv.contains("vidhide") || srv.contains("filelions") || srv.contains("streamwish") -> 15
+            srv.contains("mp4upload") || srv.contains("dailymotion") -> 25
+            srv.contains("kraken") -> 35
+            else -> 50
         }
         val resScore = when {
             resolution.orEmpty().contains("720") -> 0

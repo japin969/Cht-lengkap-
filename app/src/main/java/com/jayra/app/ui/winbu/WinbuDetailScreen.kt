@@ -500,7 +500,7 @@ fun WinbuPlayerScreen(
                             .padding(20.dp)
                     ) {
                         Text(
-                            text = "Mirror ini memakai player eksternal.",
+                            text = "Server sedang dalam gangguan atau tidak mendukung stream langsung.",
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
@@ -509,23 +509,7 @@ fun WinbuPlayerScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(WinbuColors.VidioRed)
-                                    .winbuSpringClickable {
-                                        runCatching { uriHandler.openUri(state.fallbackEmbedUrl.orEmpty()) }
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp)
-                            ) {
-                                Text(
-                                    text = "Buka Player Web",
-                                    fontFamily = SFProFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = Color.White
-                                )
-                            }
+
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))

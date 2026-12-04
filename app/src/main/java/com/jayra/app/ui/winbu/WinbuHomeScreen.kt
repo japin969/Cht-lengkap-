@@ -492,6 +492,32 @@ private fun WinbuHomeTab(
                         }
                     }
 
+                    item(key = "vidio_shortcuts") {
+                        val quickLinks = remember {
+                            listOf(
+                                "Populer" to "populer",
+                                "Terbaru" to "latest",
+                                "Ongoing" to "ongoing",
+                                "Tamat" to "completed",
+                                "Donghua" to "animedonghua",
+                                "Film" to "film",
+                                "Series" to "series"
+                            )
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(quickLinks, key = { it.second }) { (label, key) ->
+                                WinbuFilterChip(
+                                    label = label,
+                                    selected = false,
+                                    onClick = { onOpenCatalog(label, key) }
+                                )
+                            }
+                        }
+                    }
+
                     if (history.isNotEmpty()) {
                         item(key = "history_rail") {
                             WinbuHorizontalRail(

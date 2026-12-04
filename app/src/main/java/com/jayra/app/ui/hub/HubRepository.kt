@@ -13,8 +13,8 @@ class HubRepository {
         return listOf(
             HubCategory(
                 id = "anime",
-                title = "Anime",
-                countLabel = "4.820+ Judul",
+                title = "Animekompi (anime)",
+                countLabel = "4.000+ judul",
                 thumbRes = 0,
                 startColor = 0xFFF7B8CCL,
                 endColor = 0xFFB8DCF2L,
@@ -23,7 +23,7 @@ class HubRepository {
             HubCategory(
                 id = "winbu",
                 title = "Winbu",
-                countLabel = "5.400+ Judul",
+                countLabel = "5.500+ judul",
                 thumbRes = 0,
                 startColor = 0xFFFCD6E0L,
                 endColor = 0xFFD9C7EEL,
