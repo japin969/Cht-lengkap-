@@ -187,6 +187,10 @@ object JayraStreamExtractor {
 
         return collected
             .distinctBy { it.url }
+            .filter { srv ->
+                val u = srv.url.lowercase()
+                if (u.contains(".m3u8")) isValidHlsManifest(sessionClient, srv.url, srv.headers["Referer"].orEmpty()) else true
+            }
             .sortedByDescending { rankStreamServer(it) }
     }
 
@@ -1053,6 +1057,33 @@ object JayraStreamExtractor {
                 if (finalUrl.startsWith("http")) finalUrl else null
             }
         }.getOrNull()
+    }
+
+
+    private fun isValidHlsManifest(client: OkHttpClient, url: String, referer: String): Boolean {
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", NetworkClient.BROWSER_UA)
+                .apply { if (referer.isNotBlank()) header("Referer", referer) }
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use false
+                val src = res.body?.source() ?: return@use false
+                val buf = Buffer()
+                src.read(buf, 4096L)
+                val text = buf.readUtf8()
+                if (!text.trimStart().startsWith("#EXTM3U")) return@use false
+                val lines = text.lines()
+                for (i in lines.indices) {
+                    if (lines[i].startsWith("#EXT-X-STREAM-INF")) {
+                        val next = lines.getOrNull(i + 1)?.trim().orEmpty()
+                        if (next.isBlank() || next.startsWith("#")) return@use false
+                    }
+                }
+                true
+            }
+        }.getOrDefault(true)
     }
 
     private fun safeReadText(res: Response): String {

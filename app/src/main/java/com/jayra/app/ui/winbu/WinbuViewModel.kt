@@ -220,7 +220,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                             prefs.edit().putString(KEY_HOME_CACHE, homeAdapter.toJson(data)).apply()
                         }
                     }
-                    if (forceRefresh || _homeState.value.donghuaRail.isEmpty()) loadSecondaryHomeRails()
+                    // Secondary rails loaded on demand when user selects category pill
                 } else {
                     _homeState.update {
                         it.copy(isLoading = false, error = "Server sedang dalam gangguan")

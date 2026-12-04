@@ -162,6 +162,9 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     private var nextEpisodePrefetchJob: Job? = null
+    private val detailCache = object : LinkedHashMap<String, AnimeDetailData>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AnimeDetailData>?) = size > 24
+    }
     private val homeAdapter = NetworkClient.moshi.adapter(AnimeHomeData::class.java)
 
     private val _uiState = MutableStateFlow(AnimeNetflixUiState())
@@ -187,6 +190,8 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (tab == NetflixTab.EXPLORE && !exploreLoaded) {
             loadExploreTaxonomies()
+        } else if (tab == NetflixTab.NEW_HOT && _uiState.value.upcomingList.isEmpty() && _uiState.value.scheduleMap.isEmpty()) {
+            loadNewAndHotLazy()
         }
     }
 
@@ -207,6 +212,44 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHomeCategoryFilter(category: String) {
         _uiState.update { it.copy(homeCategoryFilter = category) }
+        viewModelScope.launch(Dispatchers.IO) {
+            when (category) {
+                "Batch" -> if (_uiState.value.batchList.isEmpty()) {
+                    val list = runCatching { api.getBatch(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+                    if (list.isNotEmpty()) _uiState.update { it.copy(batchList = list) }
+                }
+                "Donghua" -> if (_uiState.value.donghuaList.isEmpty()) {
+                    val list = runCatching { api.getDonghua(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+                    if (list.isNotEmpty()) _uiState.update { it.copy(donghuaList = list) }
+                }
+                "Live Action" -> if (_uiState.value.liveActionList.isEmpty()) {
+                    val list = runCatching { api.getLiveAction(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+                    if (list.isNotEmpty()) _uiState.update { it.copy(liveActionList = list) }
+                }
+                "Tokusatsu" -> if (_uiState.value.tokusatsuList.isEmpty()) {
+                    val list = runCatching { api.getTokusatsu(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+                    if (list.isNotEmpty()) _uiState.update { it.copy(tokusatsuList = list) }
+                }
+            }
+        }
+    }
+
+    private fun loadNewAndHotLazy() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val upc = runCatching { api.getUpcoming(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList())
+            val sch = runCatching {
+                val data = api.getSchedule().body()?.data
+                data?.schedule ?: data?.days ?: emptyMap()
+            }.getOrDefault(emptyMap())
+            val firstDay = sch.keys.firstOrNull().orEmpty()
+            _uiState.update {
+                it.copy(
+                    upcomingList = upc.ifEmpty { it.upcomingList },
+                    scheduleMap = sch.ifEmpty { it.scheduleMap },
+                    selectedScheduleDay = it.selectedScheduleDay.ifBlank { firstDay }
+                )
+            }
+        }
     }
 
     // ==================== HOME & CURATED ENDPOINTS ====================
@@ -267,42 +310,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            // Stagger secondary rows so initial home + posters are not starved or rate-limited
-            delay(350L)
-            val batchDef = async(Dispatchers.IO) { runCatching { api.getBatch(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
-            val liveActionDef = async(Dispatchers.IO) { runCatching { api.getLiveAction(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
-            val donghuaDef = async(Dispatchers.IO) { runCatching { api.getDonghua(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
-            val tokusatsuDef = async(Dispatchers.IO) { runCatching { api.getTokusatsu(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
-            val upcomingDef = async(Dispatchers.IO) { runCatching { api.getUpcoming(1).body()?.data?.resolveItems().orEmpty() }.getOrDefault(emptyList()) }
-            val scheduleDef = async(Dispatchers.IO) {
-                runCatching {
-                    val data = api.getSchedule().body()?.data
-                    data?.schedule ?: data?.days ?: emptyMap()
-                }.getOrDefault(emptyMap())
-            }
-            val settingsDef = async(Dispatchers.IO) { runCatching { api.getSettings().body()?.data }.getOrNull() }
-
-            val batch = batchDef.await()
-            val liveAction = liveActionDef.await()
-            val donghua = donghuaDef.await()
-            val tokusatsu = tokusatsuDef.await()
-            val upcoming = upcomingDef.await()
-            val schedule = scheduleDef.await()
-            val settings = settingsDef.await()
-            val firstDay = schedule.keys.firstOrNull().orEmpty()
-
-            _uiState.update {
-                it.copy(
-                    batchList = if (batch.isNotEmpty()) batch else it.batchList,
-                    liveActionList = if (liveAction.isNotEmpty()) liveAction else it.liveActionList,
-                    donghuaList = if (donghua.isNotEmpty()) donghua else it.donghuaList,
-                    tokusatsuList = if (tokusatsu.isNotEmpty()) tokusatsu else it.tokusatsuList,
-                    upcomingList = if (upcoming.isNotEmpty()) upcoming else it.upcomingList,
-                    scheduleMap = if (schedule.isNotEmpty()) schedule else it.scheduleMap,
-                    selectedScheduleDay = it.selectedScheduleDay.ifBlank { firstDay },
-                    settings = settings ?: it.settings
-                )
-            }
+            // Secondary categories & New&Hot are loaded lazily on demand
 
             // Explore taxonomies are loaded lazily when user opens Explore tab
         }
@@ -525,16 +533,32 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadDetail(slug: String) {
+        val cached = synchronized(prefetchLock) { detailCache[slug] }
+        if (cached != null) {
+            _uiState.update { it.copy(isDetailLoading = false, detailData = cached, detailError = null) }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isDetailLoading = true, detailError = null, detailData = null) }
+            var errCode = 0
             val detail = withContext(Dispatchers.IO) {
-                runCatching { api.getDetail(slug).body()?.data }.getOrNull()
+                runCatching {
+                    val res = api.getDetail(slug)
+                    errCode = res.code()
+                    res.body()?.data
+                }.getOrNull()
+            }
+            if (detail != null) {
+                synchronized(prefetchLock) { detailCache[slug] = detail }
             }
             _uiState.update {
                 it.copy(
                     isDetailLoading = false,
                     detailData = detail,
-                    detailError = if (detail == null) "Gagal memuat detail serial anime." else null
+                    detailError = if (detail == null) {
+                        if (errCode == 429) "Server sedang sibuk (rate limit 49/menit). Tunggu beberapa detik lalu coba lagi."
+                        else "Gagal memuat detail serial anime."
+                    } else null
                 )
             }
         }
@@ -546,9 +570,10 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         if (animeSlug.isBlank()) return
         viewModelScope.launch {
             _uiState.update { it.copy(isPlayerLoading = true, playerError = null) }
-            val detail = withContext(Dispatchers.IO) {
+            val cached = synchronized(prefetchLock) { detailCache[animeSlug] }
+            val detail = cached ?: withContext(Dispatchers.IO) {
                 runCatching { api.getDetail(animeSlug).body()?.data }.getOrNull()
-            }
+            }?.also { d -> synchronized(prefetchLock) { detailCache[animeSlug] = d } }
             val firstEp = detail?.episodes?.lastOrNull() ?: detail?.episodes?.firstOrNull()
             if (firstEp != null && firstEp.resolvedSlug.isNotBlank()) {
                 _uiState.update { it.copy(detailData = detail ?: it.detailData) }
@@ -636,8 +661,9 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun launchSocialMetadataFetch(episodeSlug: String) {
-        loadEpisodeJob?.let { _ -> }
         viewModelScope.launch {
+            delay(1_500L)
+            if (!_uiState.value.danmakuEnabled) return@launch
             val danmaku = withContext(Dispatchers.IO) {
                 runCatching { api.getEpisodeDanmaku(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList())
             }

@@ -58,7 +58,7 @@ object NetworkClient {
                 while (sankaTimestamps.isNotEmpty() && now - sankaTimestamps.first() >= 60_000L) {
                     sankaTimestamps.removeFirst()
                 }
-                if (sankaTimestamps.size < 44) {
+                if (sankaTimestamps.size < 38) {
                     sankaTimestamps.addLast(now)
                     return
                 }
@@ -337,7 +337,7 @@ object NetworkClient {
                 }
 
                 val canRetry = request.method.equals("GET", ignoreCase = true)
-                val maxAttempts = if (canRetry) 2 else 1
+                val maxAttempts = if (canRetry) (if (isSanka) 3 else 2) else 1
                 var lastException: IOException? = null
                 var response: Response? = null
 
