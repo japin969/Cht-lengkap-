@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.google.firebase.FirebaseApp
@@ -19,6 +20,7 @@ class JayraApp : Application(), ImageLoaderFactory {
         super.onCreate()
         com.jayra.app.util.GlassEffectPrefs.init(this)
         instance = this
+        runCatching { Coil.setImageLoader(this) }
 
         initTimber()
 

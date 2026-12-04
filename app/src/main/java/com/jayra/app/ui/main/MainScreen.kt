@@ -2,8 +2,45 @@
 
 package com.jayra.app.ui.main
 
+import com.jayra.app.ui.hub.HubHomeScreen
+import com.jayra.app.ui.anime.AnimeHomeScreen
+import com.jayra.app.ui.komik.KomikHomeScreen
+import com.jayra.app.ui.donghua.DonghuaHomeScreen
+import com.jayra.app.ui.donghub.DonghubHomeScreen
+import com.jayra.app.ui.winbu.WinbuRootScreen
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import com.jayra.app.ui.anime.JayraCustomExoPlayer
+import com.jayra.app.util.JayraPipManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.MutableTransitionState
+import com.jayra.app.util.InAppPipSession
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.Job
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -175,7 +212,7 @@ class MainViewModel(
             icon = Icons.Rounded.MusicNote
         ),
         NavItem(
-            route = ROUTE_DRAMA_HOME,
+            route = ROUTE_HUB,
             icon = Icons.Rounded.PlayArrow,
             label = "VidHub"
         ),
@@ -216,7 +253,7 @@ class MainViewModel(
         const val ROUTE_CHAT_LIST = "chat_list"
         const val ROUTE_CALLS = "calls"
         const val ROUTE_MUSIC_HOME = "music_home"
-    const val ROUTE_DRAMA_HOME = "drama_home"
+    const val ROUTE_HUB = "hub"
     const val ROUTE_DRAMA_DETAIL = "drama_detail?url={url}"
     const val ROUTE_KOMIK_DETAIL = "komik_detail?slug={slug}"
     const val ROUTE_KOMIK_READER = "komik_reader?slug={slug}"
@@ -229,7 +266,7 @@ class MainViewModel(
             ROUTE_CHAT_LIST,
             ROUTE_CALLS,
             ROUTE_MUSIC_HOME,
-            ROUTE_DRAMA_HOME,
+            ROUTE_HUB,
             ROUTE_SETTINGS
         )
     }
@@ -321,13 +358,61 @@ fun MainScreen(
     val isDark = isSystemInDarkTheme()
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val showBottomBar = currentRoute in MainViewModel.BOTTOM_BAR_ROUTES && currentUser != null
+    val navCoroutineScope = rememberCoroutineScope()
+    var isNavFolded by remember { mutableStateOf(false) }
+    val navScrollBounce = remember { Animatable(0f) }
+    var navBounceJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(currentRoute) {
+        isNavFolded = false
+    }
+
+    val navNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -14f) {
+                    isNavFolded = true
+                } else if (available.y > 14f) {
+                    isNavFolded = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val edgeDelta = available.y
+                val scrollKick = when {
+                    abs(edgeDelta) > 2f -> (edgeDelta / 110f).coerceIn(-1f, 1f)
+                    abs(consumed.y) > 8f -> (consumed.y / 280f).coerceIn(-0.42f, 0.42f)
+                    else -> 0f
+                }
+                if (scrollKick != 0f) {
+                    navBounceJob?.cancel()
+                    navBounceJob = navCoroutineScope.launch {
+                        navScrollBounce.snapTo(scrollKick)
+                        navScrollBounce.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.50f,
+                                stiffness = 360f
+                            )
+                        )
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     Scaffold(
         contentWindowInsets = if (showBottomBar) WindowInsets.safeDrawing else WindowInsets(0, 0, 0, 0),
         containerColor = screenBg,
         bottomBar = { }
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().nestedScroll(navNestedScroll)) {
             MainNavigationGraph(
             navController = navController,
             currentUser = currentUser,
@@ -344,11 +429,14 @@ fun MainScreen(
             if (showBottomBar) {
                 Box(Modifier.align(Alignment.BottomCenter)) {
                     LiquidNavBarRow(
+                        isFolded = isNavFolded,
+                        scrollBounce = navScrollBounce.value,
+                        onExpandRequested = { isNavFolded = false },
                         selectedIndex = when (currentRoute) {
                             "chat_list" -> 0
                             "calls" -> 1
                             "music_home" -> 2
-                            "drama_home" -> 3
+                            MainViewModel.ROUTE_HUB -> 3
                             "settings" -> 4
                             else -> 0
                         },
@@ -357,20 +445,117 @@ fun MainScreen(
                                 0 -> "chat_list"
                                 1 -> "calls"
                                 2 -> "music_home"
-                                3 -> "drama_home"
+                                3 -> MainViewModel.ROUTE_HUB
                                 4 -> "settings"
                                 else -> "chat_list"
                             }
-                            navController.navigate(route) {
-                                popUpTo(MainViewModel.ROUTE_CHAT_LIST) {
-                                    saveState = true
+                            if (currentRoute != route) {
+                                navController.navigate(route) {
+                                    val hasChatRoot = runCatching {
+                                        navController.getBackStackEntry(MainViewModel.ROUTE_CHAT_LIST)
+                                    }.isSuccess
+                                    if (hasChatRoot) {
+                                        popUpTo(MainViewModel.ROUTE_CHAT_LIST) {
+                                            saveState = true
+                                        }
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
                         }
                     )
                 }
+            }
+            JayraInAppPipOverlay(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = 96.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
+    val activeSession = if (JayraPipManager.isInSystemPip) null else JayraPipManager.inAppSession
+    var retainedSession by remember { mutableStateOf<InAppPipSession?>(null) }
+    val visibleState = remember { MutableTransitionState(false) }
+
+    LaunchedEffect(activeSession) {
+        if (activeSession != null) {
+            retainedSession = activeSession
+            visibleState.targetState = true
+        } else {
+            visibleState.targetState = false
+        }
+    }
+
+    LaunchedEffect(visibleState.isIdle, visibleState.currentState, activeSession) {
+        if (activeSession == null && visibleState.isIdle && !visibleState.currentState) {
+            retainedSession = null
+        }
+    }
+
+    val session = retainedSession ?: return
+
+    var offsetX by remember(session.videoUrl) { mutableStateOf(0f) }
+    var offsetY by remember(session.videoUrl) { mutableStateOf(0f) }
+
+    AnimatedVisibility(
+        visibleState = visibleState,
+        enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+            scaleIn(
+                initialScale = 0.82f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+            ),
+        exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+            scaleOut(
+                targetScale = 0.78f,
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+            ),
+        modifier = modifier.offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+    ) {
+        Box(
+            modifier = Modifier
+                .pointerInput(session.videoUrl) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        offsetX += dragAmount.x
+                        offsetY += dragAmount.y
+                    }
+                }
+                .width(220.dp)
+                .aspectRatio(16f / 9f)
+                .shadow(12.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black)
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+        ) {
+            JayraCustomExoPlayer(
+                videoUrl = session.videoUrl,
+                title = session.title,
+                initialPositionMs = session.startPositionMs,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xB3000000))
+                    .clickable(enabled = activeSession != null) {
+                        JayraPipManager.dismissInAppPip()
+                    }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Tutup Mini Player",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
@@ -512,6 +697,7 @@ fun JayraBottomNavigationBar(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun MainNavigationGraph(
     navController: NavHostController,
@@ -547,48 +733,56 @@ private fun MainNavigationGraph(
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                androidx.compose.animation.EnterTransition.None
+                fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                    scaleIn(
+                        initialScale = 0.968f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
+                    )
             } else {
                 slideInHorizontally(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-                    initialOffsetX = { fullWidth -> fullWidth / 3 }
-                ) + fadeIn(animationSpec = tween(150))
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetX = { fullWidth -> fullWidth }
+                ) + fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing))
             }
         },
         exitTransition = {
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                androidx.compose.animation.ExitTransition.None
+                fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing))
             } else {
                 slideOutHorizontally(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-                    targetOffsetX = { fullWidth -> -fullWidth / 3 }
-                ) + fadeOut(animationSpec = tween(150))
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+                    targetOffsetX = { fullWidth -> -fullWidth / 4 }
+                ) + fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))
             }
         },
         popEnterTransition = {
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                androidx.compose.animation.EnterTransition.None
+                fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                    scaleIn(
+                        initialScale = 0.968f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
+                    )
             } else {
                 slideInHorizontally(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-                    initialOffsetX = { fullWidth -> -fullWidth / 3 }
-                ) + fadeIn(animationSpec = tween(150))
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetX = { fullWidth -> -fullWidth / 4 }
+                ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing))
             }
         },
         popExitTransition = {
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                androidx.compose.animation.ExitTransition.None
+                fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing))
             } else {
                 slideOutHorizontally(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-                    targetOffsetX = { fullWidth -> fullWidth / 3 }
-                ) + fadeOut(animationSpec = tween(150))
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+                    targetOffsetX = { fullWidth -> fullWidth }
+                ) + fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing))
             }
         }
     ) {
@@ -718,18 +912,45 @@ private fun MainNavigationGraph(
             )
         }
 
-        composable(MainViewModel.ROUTE_DRAMA_HOME) {
-            com.jayra.app.ui.VidHubScreen(
-                onDramaClick = { url ->
-                    val encoded = java.net.URLEncoder.encode(url, "UTF-8")
-                    navController.navigate("drama_detail?url=$encoded")
-                },
-                onAnimeClick = { url ->
-                    val encoded = java.net.URLEncoder.encode(url, "UTF-8")
-                    navController.navigate("anime_detail?url=$encoded")
-                },
+        composable(MainViewModel.ROUTE_HUB) {
+            HubHomeScreen(
+                onOpenCategory = { categoryId ->
+                    when (categoryId) {
+                        "anime" -> navController.navigate("anime_home")
+                        "winbu" -> navController.navigate("winbu_home")
+                        "komik" -> navController.navigate("komik_home")
+                        "donghua" -> navController.navigate("donghua_home")
+                        "donghub" -> navController.navigate("donghub_home")
+                    }
+                }
+            )
+        }
+        composable("anime_home") {
+            AnimeHomeScreen()
+        }
+        composable("winbu_home") {
+            WinbuRootScreen(
+                onExit = { navController.popBackStack() }
+            )
+        }
+        composable("komik_home") {
+            KomikHomeScreen(
                 onKomikClick = { slug ->
                     navController.navigate("komik_detail?slug=$slug")
+                }
+            )
+        }
+        composable("donghua_home") {
+            DonghuaHomeScreen(
+                onDonghuaClick = { url ->
+                    navController.navigate("donghua_detail?url=$url")
+                }
+            )
+        }
+        composable("donghub_home") {
+            DonghubHomeScreen(
+                onDonghubClick = { url ->
+                    navController.navigate("donghub_detail?url=$url")
                 }
             )
         }
@@ -739,13 +960,12 @@ private fun MainNavigationGraph(
             arguments = listOf(androidx.navigation.navArgument("url") { type = androidx.navigation.NavType.StringType; defaultValue = "" })
         ) { backStackEntry ->
             val url = backStackEntry.arguments?.getString("url") ?: ""
-            val decoded = java.net.URLDecoder.decode(url, "UTF-8")
+            val decoded = java.net.URLDecoder.decode(url, "UTF-8").trimEnd('/').substringAfterLast('/')
+            val vm: com.jayra.app.ui.anime.AnimeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
             com.jayra.app.ui.anime.AnimeDetailScreen(
-                animeUrl = decoded,
-                onPlayEpisode = { epUrl ->
-                    val epEncoded = java.net.URLEncoder.encode(epUrl, "UTF-8")
-                    navController.navigate("anime_player?url=$epEncoded")
-                }
+                animeSlug = decoded,
+                viewModel = vm,
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -754,18 +974,15 @@ private fun MainNavigationGraph(
             arguments = listOf(androidx.navigation.navArgument("url") { type = androidx.navigation.NavType.StringType; defaultValue = "" })
         ) { backStackEntry ->
             val url = backStackEntry.arguments?.getString("url") ?: ""
-            val decoded = java.net.URLDecoder.decode(url, "UTF-8")
+            val decoded = java.net.URLDecoder.decode(url, "UTF-8").trimEnd('/').substringAfterLast('/')
             val vm: com.jayra.app.ui.anime.AnimeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-            val state by vm.uiState.collectAsState()
-            LaunchedEffect(decoded) { vm.loadStream(decoded) }
-            val stream = state.streamUrl
-            if (stream.isNullOrBlank()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                com.jayra.app.ui.anime.AnimePlayerScreen(videoUrl = stream ?: "")
-            }
+            com.jayra.app.ui.anime.AnimeNativePlayerScreen(
+                episodeSlug = decoded,
+                animeSlug = "",
+                animeTitle = "",
+                viewModel = vm,
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable(
@@ -1325,21 +1542,32 @@ private fun MainScreenDarkPreview() {
 @Composable
 fun LiquidNavBarRow(
     selectedIndex: Int,
-    onSelect: (Int) -> Unit
+    onSelect: (Int) -> Unit,
+    isFolded: Boolean = false,
+    scrollBounce: Float = 0f,
+    onExpandRequested: () -> Unit = {}
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
-            .navigationBarsPadding(),
+            .padding(start = 14.dp, end = 14.dp, bottom = 18.dp)
+            .navigationBarsPadding()
+            .graphicsLayer {
+                val absBounce = abs(scrollBounce).coerceIn(0f, 1f)
+                scaleY = (1f - absBounce * 0.11f).coerceIn(0.88f, 1.05f)
+                scaleX = (1f + absBounce * 0.03f).coerceIn(0.97f, 1.04f)
+                translationY = scrollBounce * 8.dp.toPx()
+            },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.End
     ) {
         com.jayra.app.ui.component.LiquidNavBar(
             modifier = Modifier.weight(1f),
             selectedIndex = selectedIndex,
             onSelect = onSelect,
-            isFolded = false
+            isFolded = isFolded,
+            scrollStretch = scrollBounce,
+            onExpandRequested = onExpandRequested
         )
     }
 }

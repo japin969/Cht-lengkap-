@@ -1,75 +1,40 @@
 package com.jayra.app.ui.anime
 
-import android.annotation.SuppressLint
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
-import android.os.Message
-import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.delay
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,471 +47,818 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.jayra.app.R
-import com.jayra.app.data.AnimeEpisode
-import com.jayra.app.data.AnimeStreamServer
+import com.jayra.app.data.AnimeCardItem
+import com.jayra.app.data.AnimeEpisodeItem
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.jayra.app.data.NetworkClient
-import com.jayra.app.ui.theme.IOSBlue
-import com.jayra.app.ui.theme.IOSBlueDark
-import com.jayra.app.ui.theme.IOSGray6
-import com.jayra.app.ui.theme.IOSGray6Dark
-import com.jayra.app.ui.theme.IOSLabel
-import com.jayra.app.ui.theme.IOSLabelDark
-import com.jayra.app.ui.theme.IOSOrange
-import com.jayra.app.ui.theme.IOSRed
-import com.jayra.app.ui.theme.IOSSecondaryLabel
-import com.jayra.app.ui.theme.IOSSecondaryLabelDark
-import com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark
-import com.jayra.app.ui.theme.IOSSecondarySystemGroupedBackground
-import com.jayra.app.ui.theme.IOSSystemGroupedBackground
-import com.jayra.app.ui.theme.IOSSystemGroupedBackgroundDark
-import com.jayra.app.ui.theme.LiquidGlassSpecV2
-import com.jayra.app.ui.theme.squircle
-import kotlinx.coroutines.delay
-import java.util.Locale
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+import com.jayra.app.ui.theme.SFProFontFamily
+import android.graphics.Rect as AndroidRect
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.jayra.app.util.JayraPipManager
 
 @Composable
 fun AnimeDetailScreen(
-    animeUrl: String,
-    viewModel: AnimeViewModel = viewModel(),
-    onPlayEpisode: (String) -> Unit
+    animeSlug: String,
+    viewModel: AnimeViewModel,
+    onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-    val isDark = isSystemInDarkTheme()
-    val bgColor = if (isDark) IOSSystemGroupedBackgroundDark else IOSSystemGroupedBackground
-    val cardBg = if (isDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemGroupedBackground
-    val labelColor = if (isDark) IOSLabelDark else IOSLabel
-    val subLabelColor = if (isDark) IOSSecondaryLabelDark else IOSSecondaryLabel
-    val accentBlue = if (isDark) IOSBlueDark else IOSBlue
-    val borderColor = if (isDark) LiquidGlassSpecV2.DarkBorderTop else Color(0x14000000)
+    val detail = state.detailData
+    val context = LocalContext.current
 
-    var activeEpisode by remember { mutableStateOf<AnimeEpisode?>(null) }
-    var sortAscending by remember { mutableStateOf(false) }
-    var expandSynopsis by remember { mutableStateOf(false) }
-
-    LaunchedEffect(animeUrl) {
-        viewModel.loadDetail(animeUrl)
-    }
-
-    if (activeEpisode != null) {
-        BackHandler {
-            activeEpisode = null
-            viewModel.clearStream()
+    LaunchedEffect(animeSlug) {
+        if (detail == null || detail.slug != animeSlug) {
+            viewModel.loadDetail(animeSlug)
         }
-        AnimeNativeEpisodePlayer(
-            episodeTitle = activeEpisode?.title ?: "Episode ${activeEpisode?.episode.orEmpty()}",
-            animeTitle = state.detail?.title.orEmpty(),
-            episodes = state.episodes,
-            activeEpisodeUrl = activeEpisode?.episodeUrl.orEmpty(),
-            isLoading = state.isStreamLoading,
-            error = state.streamError,
-            streamUrl = state.streamUrl,
-            servers = state.streamServers,
-            onSelectServer = viewModel::selectStreamServer,
-            onSelectEpisode = { ep ->
-                ep.episodeUrl?.let { url ->
-                    activeEpisode = ep
-                    viewModel.loadStream(url)
-                }
-            },
-            onRetry = { activeEpisode?.episodeUrl?.let { viewModel.loadStream(it) } },
-            onBack = {
-                activeEpisode = null
-                viewModel.clearStream()
-            }
-        )
-        return
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgColor)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .background(NetflixColors.Black)
     ) {
         when {
-            state.isDetailLoading -> CircularProgressIndicator(
-                color = accentBlue,
-                modifier = Modifier.align(Alignment.Center)
-            )
-            state.detailError != null -> Column(
-                modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(Icons.Rounded.Warning, contentDescription = null, tint = IOSRed, modifier = Modifier.size(44.dp))
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(state.detailError ?: "Gagal memuat detail", color = labelColor, fontSize = 15.sp, textAlign = TextAlign.Center)
-                Spacer(modifier = Modifier.height(14.dp))
-                Button(
-                    onClick = { viewModel.loadDetail(animeUrl) },
-                    colors = ButtonDefaults.buttonColors(containerColor = accentBlue),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Coba Lagi", color = Color.White, fontWeight = FontWeight.SemiBold)
+            state.isDetailLoading && detail == null -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = NetflixColors.Red)
                 }
             }
-            else -> {
-                val detail = state.detail
-                val orderedEpisodes = remember(state.episodes, sortAscending) {
-                    if (sortAscending) state.episodes.reversed() else state.episodes
+            state.detailError != null && detail == null -> {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = state.detailError ?: "Gagal memuat detail.",
+                        fontFamily = SFProFontFamily,
+                        color = NetflixColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(NetflixColors.Red)
+                            .iosSpringClickable { viewModel.loadDetail(animeSlug) }
+                            .padding(horizontal = 24.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "Muat Ulang",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
                 }
+            }
+            detail != null -> {
+                val episodes = detail.episodes.orEmpty()
+                val firstEpisode = episodes.lastOrNull() ?: episodes.firstOrNull()
+                val inMyList = viewModel.isInMyList(animeSlug)
+                var expandSynopsis by remember { mutableStateOf(false) }
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(bottom = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    item(key = "header") {
-                        Row(
+                    item(key = "detail_hero") {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(squircle(18))
-                                .background(cardBg)
-                                .border(0.75.dp, borderColor, squircle(18))
-                                .padding(14.dp)
+                                .height(420.dp)
                         ) {
                             AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current).data(detail?.image)
+            imageLoader = NetworkClient.imageLoader(context),
+            model = ImageRequest.Builder(context)
+                                    .data(detail.bestBackdrop)
                                     .crossfade(true)
-                                    .addHeader("Referer", "https://animasu.love/")
                                     .build(),
-                                contentDescription = detail?.title,
-                                modifier = Modifier
-                                    .width(116.dp)
-                                    .height(168.dp)
-                                    .clip(squircle(12))
-                                    .background(if (isDark) IOSGray6Dark else IOSGray6),
+                                contentDescription = detail.title,
                                 contentScale = ContentScale.Crop,
-                                placeholder = painterResource(id = R.drawable.ic_placeholder_image),
-                                error = painterResource(id = R.drawable.ic_placeholder_image)
+                                modifier = Modifier.fillMaxSize()
                             )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = detail?.title ?: "Memuat...",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = labelColor,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to Color(0x99000000),
+                                            0.35f to Color(0x22000000),
+                                            0.78f to Color(0xDD000000),
+                                            1.0f to NetflixColors.Black
+                                        )
+                                    )
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                            ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    detail?.rating?.let { r ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(IOSOrange.copy(alpha = 0.16f))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Star, contentDescription = null, tint = IOSOrange, modifier = Modifier.size(14.dp))
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(String.format(Locale.US, "%.2f", r), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IOSOrange)
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(accentBlue.copy(alpha = 0.14f))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = "${detail?.displayEpisodeCount ?: state.episodes.size} Episode",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = accentBlue
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                listOfNotNull(
-                                    detail?.info?.get("Status")?.let { "Status: $it" },
-                                    detail?.info?.get("Studio")?.takeIf { it != "Unknown" }?.let { "Studio: $it" },
-                                    detail?.info?.get("Durasi")?.takeIf { it != "Unknown" }?.let { "Durasi: $it" }
-                                ).forEach { line ->
-                                    Text(line, fontSize = 12.sp, color = subLabelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
-
-                    val genres = detail?.genres.orEmpty()
-                    if (genres.isNotEmpty()) {
-                        item(key = "genres") {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(genres, key = { it }) { g ->
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(cardBg)
-                                            .border(0.75.dp, borderColor, RoundedCornerShape(14.dp))
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(g, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = labelColor)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "synopsis") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(squircle(16))
-                                .background(cardBg)
-                                .border(0.75.dp, borderColor, squircle(16))
-                                .clickable { expandSynopsis = !expandSynopsis }
-                                .padding(14.dp)
-                        ) {
-                            Text("Sinopsis", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = labelColor)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = detail?.displaySynopsis ?: "Memuat sinopsis...",
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                color = subLabelColor,
-                                maxLines = if (expandSynopsis) Int.MAX_VALUE else 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (expandSynopsis) "Tampilkan lebih sedikit" else "Baca selengkapnya",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accentBlue
-                            )
-                        }
-                    }
-
-                    item(key = "ep_header") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Daftar Episode (${state.episodes.size})", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = labelColor)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(cardBg)
-                                    .border(0.75.dp, borderColor, RoundedCornerShape(10.dp))
-                                    .clickable { sortAscending = !sortAscending }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Rounded.SwapVert, contentDescription = "Urutkan", tint = accentBlue, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (sortAscending) "Ep 1 Dulu" else "Terbaru", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = accentBlue)
-                            }
-                        }
-                    }
-
-                    if (orderedEpisodes.isEmpty()) {
-                        item(key = "ep_empty") {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().clip(squircle(14)).background(cardBg).padding(20.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Belum ada daftar episode", color = subLabelColor, fontSize = 14.sp)
-                            }
-                        }
-                    } else {
-                        itemsIndexed(orderedEpisodes, key = { idx, ep -> "ep_${idx}_${ep.episodeUrl}" }) { _, ep ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(squircle(14))
-                                    .background(cardBg)
-                                    .border(0.75.dp, borderColor, squircle(14))
-                                    .clickable {
-                                        ep.episodeUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                                            activeEpisode = ep
-                                            viewModel.loadStream(url)
-                                        }
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(36.dp).clip(CircleShape).background(accentBlue.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Putar", tint = accentBlue, modifier = Modifier.size(20.dp))
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                    NetflixMonogramBadge(modifier = Modifier.size(18.dp))
                                     Text(
-                                        text = ep.title?.takeIf { it.isNotBlank() } ?: "Episode ${ep.episode.orEmpty()}",
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = labelColor,
+                                        text = (detail.type ?: "SERIES").uppercase(),
+                                        fontFamily = SFProFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        letterSpacing = 1.5.sp,
+                                        color = NetflixColors.TextSecondary
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = detail.title ?: "Serial Anime",
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    lineHeight = 29.sp,
+                                    color = Color.White
+                                )
+
+                                detail.alternativeTitle?.takeIf { it.isNotBlank() }?.let { alt ->
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = alt,
+                                        fontFamily = SFProFontFamily,
+                                        fontSize = 12.sp,
+                                        color = NetflixColors.TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    ep.date?.takeIf { it.isNotBlank() }?.let { d ->
-                                        Text(d, fontSize = 12.sp, color = subLabelColor)
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    detail.rating?.takeIf { it.isNotBlank() }?.let { r ->
+                                        Text(
+                                            text = "Skor $r",
+                                            fontFamily = SFProFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = NetflixColors.MatchGreen
+                                        )
+                                    }
+                                    detail.released?.takeIf { it.isNotBlank() }?.let { rel ->
+                                        Text(
+                                            text = rel,
+                                            fontFamily = SFProFontFamily,
+                                            fontSize = 13.sp,
+                                            color = NetflixColors.TextSecondary
+                                        )
+                                    }
+                                    detail.status?.takeIf { it.isNotBlank() }?.let { st ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(NetflixColors.SurfaceElevated)
+                                                .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = st,
+                                                fontFamily = SFProFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp,
+                                                color = Color.White
+                                            )
+                                        }
                                     }
                                 }
-                                Text("Tonton", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = accentBlue)
+                            }
+                        }
+                    }
+
+                    item(key = "detail_actions") {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (firstEpisode != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White)
+                                        .iosSpringClickable(pressedScale = 0.96f) {
+                                            viewModel.playEpisode(
+                                                episode = firstEpisode,
+                                                animeSlug = animeSlug,
+                                                animeTitle = detail.title.orEmpty()
+                                            )
+                                        }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Putar ${firstEpisode.displayTitle}",
+                                        fontFamily = SFProFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = Color.Black
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(NetflixColors.SurfaceElevated)
+                                    .border(0.5.dp, NetflixColors.HairlineBorder, RoundedCornerShape(14.dp))
+                                    .iosSpringClickable(pressedScale = 0.96f) {
+                                        viewModel.toggleMyList(
+                                            AnimeCardItem(
+                                                title = detail.title,
+                                                slug = animeSlug,
+                                                poster = detail.bestBackdrop,
+                                                rating = detail.rating,
+                                                type = detail.type
+                                            )
+                                        )
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (inMyList) "Tersimpan di Daftar Saya" else "Tambahkan ke Daftar Saya",
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    detail.synopsis?.takeIf { it.isNotBlank() }?.let { syn ->
+                        item(key = "detail_synopsis") {
+                            Column(
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(NetflixColors.Surface)
+                                    .border(0.5.dp, NetflixColors.HairlineBorder, RoundedCornerShape(16.dp))
+                                    .iosSpringClickable(pressedScale = 0.98f) { expandSynopsis = !expandSynopsis }
+                                    .padding(14.dp)
+                            ) {
+                                Text(
+                                    text = syn,
+                                    fontFamily = SFProFontFamily,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    color = NetflixColors.TextPrimary,
+                                    maxLines = if (expandSynopsis) 20 else 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = if (expandSynopsis) "Sembunyikan" else "Selengkapnya",
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = NetflixColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "detail_taxonomies") {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val genres = detail.genres.orEmpty()
+                            if (genres.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    itemsIndexed(genres, key = { idx, g -> "dg_${idx}_${g.resolvedSlug}" }) { _, g ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(NetflixColors.SurfaceElevated)
+                                                .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                                                .iosSpringClickable(pressedScale = 0.92f) {
+                                                    viewModel.openCatalog("Genre: ${g.displayName}", "genre", g.resolvedSlug)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = g.displayName,
+                                                fontFamily = SFProFontFamily,
+                                                fontSize = 12.sp,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            val metaItems = listOfNotNull(
+                                detail.studio?.takeIf { it.isNotBlank() }?.let { "Studio: $it" },
+                                detail.season?.takeIf { it.isNotBlank() }?.let { "Musim: $it" },
+                                detail.duration?.takeIf { it.isNotBlank() }?.let { "Durasi: $it" },
+                                detail.totalEpisodes?.takeIf { it.isNotBlank() }?.let { "Total: $it Ep" }
+                            )
+                            if (metaItems.isNotEmpty()) {
+                                Text(
+                                    text = metaItems.joinToString("  •  "),
+                                    fontFamily = SFProFontFamily,
+                                    fontSize = 12.sp,
+                                    color = NetflixColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "episodes_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Daftar Episode (${episodes.size})",
+                                fontFamily = SFProFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    itemsIndexed(episodes, key = { idx, ep -> "ep_${idx}_${ep.resolvedSlug}" }) { _, ep ->
+                        NetflixEpisodeRowItem(
+                            episode = ep,
+                            backdropUrl = detail.bestBackdrop,
+                            onClick = {
+                                viewModel.playEpisode(
+                                    episode = ep,
+                                    animeSlug = animeSlug,
+                                    animeTitle = detail.title.orEmpty()
+                                )
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+
+                    val related = detail.recommendations.orEmpty().ifEmpty { detail.related.orEmpty() }
+                    if (related.isNotEmpty()) {
+                        item(key = "detail_related") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "Serial Serupa",
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    itemsIndexed(related, key = { idx, r -> "rel_${idx}_${r.resolvedSlug}" }) { _, item ->
+                                        NetflixPosterTile(
+                                            anime = item,
+                                            onClick = { viewModel.openDetail(item.resolvedSlug) },
+                                            onQuickInfo = { viewModel.openTooltip(item.resolvedSlug) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+
+        // Floating iOS Back Pill
+        Box(
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(14.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color(0x99000000))
+                .border(0.6.dp, NetflixColors.HairlineBorder, CircleShape)
+                .iosSpringClickable(pressedScale = 0.88f, onClick = onBack),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Kembali",
+                tint = Color.White,
+                modifier = Modifier.size(19.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun AnimeNativeEpisodePlayer(
-    episodeTitle: String,
-    animeTitle: String,
-    episodes: List<AnimeEpisode>,
-    activeEpisodeUrl: String,
-    isLoading: Boolean,
-    error: String?,
-    streamUrl: String?,
-    servers: List<AnimeStreamServer>,
-    onSelectServer: (String) -> Unit,
-    onSelectEpisode: (AnimeEpisode) -> Unit,
-    onRetry: () -> Unit,
-    onBack: () -> Unit
+private fun NetflixEpisodeRowItem(
+    episode: AnimeEpisodeItem,
+    backdropUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var isFullscreen by remember { mutableStateOf(false) }
+    val rowShape = RoundedCornerShape(16.dp)
 
-    DisposableEffect(isFullscreen) {
-        val activity = context.findActivity()
-        activity?.requestedOrientation = if (isFullscreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(NetflixColors.Surface)
+            .border(0.5.dp, NetflixColors.HairlineBorder, rowShape)
+            .iosSpringClickable(pressedScale = 0.96f, onClick = onClick)
+            .padding(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(118.dp)
+                .height(68.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(NetflixColors.SurfaceElevated)
+        ) {
+            AsyncImage(
+            imageLoader = NetworkClient.imageLoader(context),
+            model = ImageRequest.Builder(context).data(backdropUrl).crossfade(true).build(),
+                contentDescription = episode.displayTitle,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xAA000000))
+                    .border(1.2.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Putar",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
-        onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = episode.displayTitle,
+                fontFamily = SFProFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            episode.date?.takeIf { it.isNotBlank() }?.let { d ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = d,
+                    fontFamily = SFProFontFamily,
+                    fontSize = 11.sp,
+                    color = NetflixColors.TextSecondary
+                )
+            }
+        }
+    }
+}
+
+// ==================== NATIVE EXOPLAYER SCREEN (100% ZERO WEBVIEW) ====================
+
+@Composable
+fun AnimeNativePlayerScreen(
+    episodeSlug: String,
+    animeSlug: String,
+    animeTitle: String,
+    viewModel: AnimeViewModel,
+    onBack: () -> Unit
+) {
+    val state by viewModel.uiState.collectAsState()
+    val epData = state.episodeStreamData
+    val isInPip = JayraPipManager.isInSystemPip
+
+    LaunchedEffect(episodeSlug) {
+        if (epData == null || state.activeStreamUrl == null) {
+            viewModel.loadEpisodePlayer(episodeSlug, animeSlug, animeTitle)
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0C))
-            .then(if (isFullscreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
+            .background(NetflixColors.Black)
+            .then(if (isInPip) Modifier else Modifier.statusBarsPadding())
     ) {
-        if (!isFullscreen) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // Top Player Header Bar
+        if (!isInPip) Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(NetflixColors.SurfaceElevated)
+                    .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                    .iosSpringClickable(pressedScale = 0.88f, onClick = onBack),
+                contentAlignment = Alignment.Center
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(episodeTitle, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (animeTitle.isNotBlank()) {
-                        Text(animeTitle, fontSize = 12.sp, color = IOSSecondaryLabelDark, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Kembali",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = epData?.animeTitle ?: animeTitle.ifBlank { "Pemutar Native" },
+                    fontFamily = SFProFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = epData?.title ?: episodeSlug,
+                    fontFamily = SFProFontFamily,
+                    fontSize = 12.sp,
+                    color = NetflixColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
+        // Native ExoPlayer Viewport + Danmaku Ticker Overlay
         Box(
-            modifier = if (isFullscreen) {
-                Modifier.fillMaxSize().background(Color.Black)
-            } else {
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
-            },
+            modifier = (if (isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             when {
-                isLoading -> CircularProgressIndicator(color = IOSBlueDark)
-                error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(16.dp)) {
-                    Text(error, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = IOSBlueDark)) {
-                        Text("Muat Ulang", color = Color.White)
-                    }
-                }
-                !streamUrl.isNullOrBlank() -> {
-                    if (isDirectMp4Stream(streamUrl)) {
-                        JayraCustomExoPlayer(
-                            videoUrl = streamUrl,
-                            isFullscreen = isFullscreen,
-                            onToggleFullscreen = { isFullscreen = !isFullscreen }
+                state.isPlayerLoading -> {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = NetflixColors.Red)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Menyiapkan stream video native...",
+                            fontFamily = SFProFontFamily,
+                            fontSize = 12.sp,
+                            color = NetflixColors.TextSecondary
                         )
-                    } else {
-                        AnimePlayerScreen(videoUrl = streamUrl)
                     }
                 }
-            }
-        }
+                state.activeStreamUrl != null -> {
+                    val activeUrl = state.activeStreamUrl.orEmpty()
+                    val activeServer = state.resolvedServers.firstOrNull { it.url == activeUrl }
+                        ?: state.resolvedServers.firstOrNull()
+                    val failedUrls = remember(episodeSlug) { mutableStateListOf<String>() }
+                    JayraCustomExoPlayer(
+                        videoUrl = activeUrl,
+                        title = epData?.title ?: animeTitle,
+                        streamHeaders = activeServer?.headers.orEmpty(),
+                        onEnterInAppPip = { pos ->
+                            JayraPipManager.startInAppPip(activeUrl, epData?.title ?: animeTitle, pos)
+                            onBack()
+                        },
+                        onAutoFallbackNext = {
+                            if (activeUrl.isNotBlank() && !failedUrls.contains(activeUrl)) {
+                                failedUrls.add(activeUrl)
+                            }
+                            val nextServer = state.resolvedServers.firstOrNull { srv ->
+                                srv.url != activeUrl && !failedUrls.contains(srv.url)
+                            }
+                            if (nextServer != null) {
+                                viewModel.selectStreamServer(nextServer.url)
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
 
-        if (!isFullscreen) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                if (servers.isNotEmpty()) {
-                    item(key = "quality_picker") {
-                        Text("Kualitas & Stream", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(servers, key = { idx, srv -> "srv_${idx}_${srv.url}" }) { _, srv ->
-                                val active = srv.url == streamUrl
+                    if (!JayraPipManager.isInSystemPip && state.danmakuEnabled && state.danmakuList.isNotEmpty()) {
+                        LazyRow(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .padding(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemsIndexed(state.danmakuList.take(12), key = { idx, _ -> "dmk_$idx" }) { _, dmk ->
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (active) IOSBlueDark else Color(0xFF1C1C1E))
-                                        .border(0.75.dp, if (active) IOSBlueDark else Color(0x33FFFFFF), RoundedCornerShape(10.dp))
-                                        .clickable { onSelectServer(srv.url) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x88000000))
+                                        .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
-                                    val label = if (!srv.quality.isNullOrBlank()) "${srv.name} • ${srv.quality}" else srv.name
-                                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    Text(
+                                        text = dmk.resolvedText,
+                                        fontFamily = SFProFontFamily,
+                                        fontSize = 11.sp,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
                     }
                 }
+                else -> {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = state.playerError ?: "Stream video tidak tersedia.",
+                            fontFamily = SFProFontFamily,
+                            fontSize = 13.sp,
+                            color = NetflixColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(NetflixColors.Red)
+                                .iosSpringClickable { viewModel.loadEpisodePlayer(episodeSlug, animeSlug, animeTitle) }
+                                .padding(horizontal = 18.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = "Coba Lagi",
+                                fontFamily = SFProFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
-                if (episodes.isNotEmpty()) {
-                    item(key = "quick_eps") {
-                        Text("Episode Lainnya", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Spacer(modifier = Modifier.height(8.dp))
+        // Controls, Servers, Prev/Next Episode, Reactions & Comments
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Prev / Next Episode Navigation Bar
+            val prevEp = epData?.prevEpisode
+            val nextEp = epData?.nextEpisode
+            if (prevEp != null || nextEp != null) {
+                item(key = "ep_prev_next") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (prevEp != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(NetflixColors.SurfaceElevated)
+                                    .border(0.5.dp, NetflixColors.HairlineBorder, RoundedCornerShape(14.dp))
+                                    .iosSpringClickable(pressedScale = 0.95f) {
+                                        viewModel.loadEpisodePlayer(prevEp.trimEnd('/').substringAfterLast('/'), animeSlug, animeTitle)
+                                    }
+                            ) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Sebelumnya",
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        if (nextEp != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White)
+                                    .iosSpringClickable(pressedScale = 0.95f) {
+                                        viewModel.loadEpisodePlayer(nextEp.trimEnd('/').substringAfterLast('/'), animeSlug, animeTitle)
+                                    }
+                            ) {
+                                Text(
+                                    text = "Berikutnya",
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = Color.Black
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.Black)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Direct Stream Server & Resolution Selector
+            if (state.resolvedServers.isNotEmpty()) {
+                item(key = "server_selector") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Kualitas & Server Native",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = Color.White
+                        )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(episodes, key = { idx, ep -> "qep_${idx}_${ep.episodeUrl}" }) { _, ep ->
-                                val active = ep.episodeUrl == activeEpisodeUrl
+                            itemsIndexed(state.resolvedServers, key = { idx, s -> "srv_${idx}_${s.url}" }) { _, srv ->
+                                val active = srv.url == state.activeStreamUrl
+                                val bg by animateColorAsState(
+                                    targetValue = if (active) NetflixColors.Red else NetflixColors.SurfaceElevated,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                                    label = "srv_bg"
+                                )
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (active) IOSBlueDark else Color(0xFF1C1C1E))
-                                        .border(0.75.dp, if (active) IOSBlueDark else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
-                                        .clickable { onSelectEpisode(ep) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .clip(CircleShape)
+                                        .background(bg)
+                                        .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                                        .iosSpringClickable(pressedScale = 0.92f) {
+                                            viewModel.selectStreamServer(srv.url)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
                                 ) {
                                     Text(
-                                        text = ep.title ?: "Ep ${ep.episode.orEmpty()}",
+                                        text = "${srv.name} • ${srv.quality}",
+                                        fontFamily = SFProFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
                                         color = Color.White
                                     )
                                 }
@@ -555,288 +867,542 @@ private fun AnimeNativeEpisodePlayer(
                     }
                 }
             }
+
+            // Reactions & Danmaku Bar
+            item(key = "reactions_bar") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val liked = state.localReactionChoice == "like"
+                    val disliked = state.localReactionChoice == "dislike"
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (liked) NetflixColors.Red else NetflixColors.SurfaceElevated)
+                            .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                            .iosSpringClickable(pressedScale = 0.92f) { viewModel.reactToEpisode("like") }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (liked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                            contentDescription = "Suka",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "${state.reactionsData.likes}",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (disliked) NetflixColors.SurfaceHighlight else NetflixColors.SurfaceElevated)
+                            .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                            .iosSpringClickable(pressedScale = 0.92f) { viewModel.reactToEpisode("dislike") }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (disliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
+                            contentDescription = "Tidak Suka",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "${state.reactionsData.dislikes}",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (state.danmakuEnabled) Color(0x28FFFFFF) else NetflixColors.SurfaceElevated)
+                            .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                            .iosSpringClickable(pressedScale = 0.92f) { viewModel.toggleDanmaku() }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Subtitles,
+                            contentDescription = "Danmaku",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (state.danmakuEnabled) "Danmaku Aktif" else "Danmaku Mati",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+
+            // Episode Comments Section
+            item(key = "comments_header") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Comment,
+                        contentDescription = null,
+                        tint = NetflixColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Komentar Penonton (${state.commentsList.size})",
+                        fontFamily = SFProFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = Color.White
+                    )
+                }
+            }
+
+            if (state.commentsList.isEmpty()) {
+                item(key = "comments_empty") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(NetflixColors.Surface)
+                            .border(0.5.dp, NetflixColors.HairlineBorder, RoundedCornerShape(16.dp))
+                            .padding(16.dp)
+                    ) {
+                        Text(
+                            text = "Belum ada komentar pada episode ini.",
+                            fontFamily = SFProFontFamily,
+                            fontSize = 13.sp,
+                            color = NetflixColors.TextSecondary
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(state.commentsList, key = { idx, _ -> "cmt_$idx" }) { _, cmt ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(NetflixColors.Surface)
+                            .border(0.5.dp, NetflixColors.HairlineBorder, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = cmt.resolvedAuthor,
+                                fontFamily = SFProFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                            cmt.createdAt?.takeIf { it.isNotBlank() }?.let { dt ->
+                                Text(
+                                    text = dt,
+                                    fontFamily = SFProFontFamily,
+                                    fontSize = 11.sp,
+                                    color = NetflixColors.TextMuted
+                                )
+                            }
+                        }
+                        Text(
+                            text = cmt.resolvedContent,
+                            fontFamily = SFProFontFamily,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = NetflixColors.TextSecondary
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-@androidx.annotation.OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun JayraCustomExoPlayer(
+fun JayraCustomExoPlayer(
     videoUrl: String,
-    isFullscreen: Boolean,
-    onToggleFullscreen: () -> Unit
+    title: String,
+    onAutoFallbackNext: (() -> Boolean)? = null,
+    modifier: Modifier = Modifier,
+    initialPositionMs: Long = 0L,
+    streamHeaders: Map<String, String> = emptyMap(),
+    onEnterInAppPip: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    var isPlaying by remember { mutableStateOf(true) }
-    var isBuffering by remember { mutableStateOf(true) }
-    var showControls by remember { mutableStateOf(true) }
-    var currentPos by remember { mutableLongStateOf(0L) }
-    var totalDuration by remember { mutableLongStateOf(0L) }
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekValue by remember { mutableFloatStateOf(0f) }
-    var savedPosition by remember { mutableLongStateOf(0L) }
+    val isInPip = JayraPipManager.isInSystemPip
+    var isBuffering by remember(videoUrl) { mutableStateOf(true) }
+    var isAutoSwitching by remember(videoUrl) { mutableStateOf(false) }
+    var autoRetried by remember(videoUrl) { mutableStateOf(false) }
+    var pendingAutoRetry by remember(videoUrl) { mutableStateOf(false) }
+    var playerErrorMsg by remember(videoUrl) { mutableStateOf<String?>(null) }
+    var playbackSpeed by remember(videoUrl) { mutableStateOf(1.0f) }
+    var speedMenuExpanded by remember { mutableStateOf(false) }
+    var playerBounds by remember { mutableStateOf<AndroidRect?>(null) }
+    val currentOnAutoFallback by rememberUpdatedState(onAutoFallbackNext)
 
-    val exoPlayer = remember {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(NetworkClient.BROWSER_UA)
-            .setDefaultRequestProperties(mapOf("Referer" to "https://www.blogger.com/"))
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(30_000)
-
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .build()
-    }
-
-    LaunchedEffect(videoUrl) {
-        if (exoPlayer.currentPosition > 0L) {
-            savedPosition = exoPlayer.currentPosition
-        }
-        exoPlayer.setMediaItem(MediaItem.fromUri(videoUrl))
-        if (savedPosition > 0L) {
-            exoPlayer.seekTo(savedPosition)
-        }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
-    }
-
-    DisposableEffect(Unit) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_READY && exoPlayer.duration > 0L) {
-                    totalDuration = exoPlayer.duration
+    val exoPlayer = remember(videoUrl, streamHeaders) {
+        runCatching {
+            val headers = mutableMapOf<String, String>()
+            val lower = videoUrl.lowercase()
+            when {
+                lower.contains("vkuser.net") || lower.contains("okcdn.ru") || lower.contains("ok.ru") -> {
+                    headers["Referer"] = "https://ok.ru/"
+                }
+                lower.contains("rumble.com") || lower.contains("rmbl.ws") || lower.contains("1a-1791") -> {
+                    headers["Referer"] = "https://rumble.com/"
+                }
+                lower.contains("mecdn") -> {
+                    headers["Referer"] = "https://vip69.mecdn.website/"
+                }
+                lower.contains("pixeldrain.com") -> {
+                    headers["Referer"] = "https://pixeldrain.com/"
                 }
             }
-        }
-        exoPlayer.addListener(listener)
-        onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-        }
-    }
-
-    LaunchedEffect(isPlaying) {
-        while (true) {
-            if (!isSeeking) {
-                currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                if (exoPlayer.duration > 0L) totalDuration = exoPlayer.duration
+            streamHeaders.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) headers[k] = v
             }
-            delay(400L)
+
+            val httpFactory = OkHttpDataSource.Factory(NetworkClient.videoOkHttpClient)
+                .setUserAgent(NetworkClient.BROWSER_UA)
+                .apply {
+                    if (headers.isNotEmpty()) {
+                        setDefaultRequestProperties(headers)
+                    }
+                }
+
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(8_000, 24_000, 750, 1_500)
+                .setTargetBufferBytes(16 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+
+            ExoPlayer.Builder(context)
+                .setLoadControl(loadControl)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .build()
+                .apply {
+                    addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
+                            if (playbackState == Player.STATE_READY) {
+                                playerErrorMsg = null
+                                isAutoSwitching = false
+                            }
+                        }
+
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            JayraPipManager.updateAutoPipParams(context, isPlaying, playerBounds)
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            JayraPipManager.updateAutoPipParams(context, false, playerBounds)
+                            val switched = currentOnAutoFallback?.invoke() == true
+                            if (switched) {
+                                isAutoSwitching = true
+                                isBuffering = true
+                                playerErrorMsg = null
+                            } else if (!autoRetried) {
+                                autoRetried = true
+                                isBuffering = true
+                                playerErrorMsg = null
+                                pendingAutoRetry = true
+                            } else {
+                                isAutoSwitching = false
+                                isBuffering = false
+                                val detail = error.cause?.localizedMessage?.take(60)
+                                playerErrorMsg = if (detail.isNullOrBlank()) {
+                                    "Stream gagal dimuat (${error.errorCodeName}). Pilih server lain."
+                                } else {
+                                    "Stream gagal (${error.errorCodeName}): $detail"
+                                }
+                            }
+                        }
+                    })
+                    setMediaItem(MediaItem.fromUri(videoUrl))
+                    if (initialPositionMs > 0L) {
+                        seekTo(initialPositionMs)
+                    }
+                    prepare()
+                    playWhenReady = true
+                }
+        }.getOrNull()
+    }
+
+    LaunchedEffect(videoUrl, exoPlayer) {
+        if (exoPlayer == null) {
+            isBuffering = true
+            val switched = currentOnAutoFallback?.invoke() == true
+            if (switched) {
+                isAutoSwitching = true
+            } else {
+                isBuffering = false
+                playerErrorMsg = "Player tidak dapat memutar stream."
+            }
         }
     }
 
-    LaunchedEffect(showControls, isPlaying) {
-        if (showControls && isPlaying) {
-            delay(3500L)
-            showControls = false
+    LaunchedEffect(pendingAutoRetry, exoPlayer) {
+        if (pendingAutoRetry && exoPlayer != null) {
+            pendingAutoRetry = false
+            delay(550L)
+            runCatching {
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+            }.onFailure {
+                isBuffering = false
+                playerErrorMsg = "Stream gagal dimuat. Pilih server lain."
+            }
+        }
+    }
+
+    LaunchedEffect(isInPip) {
+        if (isInPip) {
+            speedMenuExpanded = false
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        onDispose {
+            JayraPipManager.updateAutoPipParams(context, false, null)
+            runCatching { exoPlayer?.release() }
         }
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { showControls = !showControls }
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
+        modifier = modifier
+            .background(Color.Black)
+            .onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
+                runCatching {
+                    val b = coords.boundsInWindow()
+                    if (b.width > 0f && b.height > 0f) {
+                        val rect = AndroidRect(
+                            b.left.toInt(),
+                            b.top.toInt(),
+                            b.right.toInt(),
+                            b.bottom.toInt()
+                        )
+                        playerBounds = rect
+                        JayraPipManager.videoBoundsRect = rect
+                    }
                 }
             },
-            modifier = Modifier.fillMaxSize()
-        )
-
-        if (isBuffering) {
-            CircularProgressIndicator(
-                color = IOSBlueDark,
-                modifier = Modifier.align(Alignment.Center)
+        contentAlignment = Alignment.Center
+    ) {
+        if (exoPlayer != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = !isInPip
+                        keepScreenOn = true
+                        setKeepContentOnPlayerReset(true)
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                        contentDescription = title
+                    }
+                },
+                update = { view ->
+                    if (view.player !== exoPlayer) {
+                        view.player = exoPlayer
+                    }
+                    view.useController = !isInPip
+                },
+                modifier = Modifier.fillMaxSize()
             )
         }
 
-        AnimatedVisibility(
-            visible = showControls,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
+        if (!isInPip && exoPlayer != null && playerErrorMsg == null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0x66000000), Color(0x33000000), Color(0xAA000000))
-                        )
-                    )
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(Color(0x55000000))
-                    ) {
-                        Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(28.dp))
-                    }
-
-                    if (!isBuffering) {
-                        IconButton(
-                            onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
-                            modifier = Modifier.size(60.dp).clip(CircleShape).background(IOSBlueDark.copy(alpha = 0.9f))
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Jeda" else "Putar",
-                                tint = Color.White,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.size(60.dp))
-                    }
-
-                    IconButton(
-                        onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) },
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(Color(0x55000000))
-                    ) {
-                        Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(28.dp))
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    val safeDuration = totalDuration.coerceAtLeast(1L)
-                    val shownPos = if (isSeeking) seekValue.toLong() else currentPos
-                    Slider(
-                        value = shownPos.toFloat().coerceIn(0f, safeDuration.toFloat()),
-                        onValueChange = {
-                            isSeeking = true
-                            seekValue = it
-                        },
-                        onValueChangeFinished = {
-                            isSeeking = false
-                            exoPlayer.seekTo(seekValue.toLong())
-                            currentPos = seekValue.toLong()
-                        },
-                        valueRange = 0f..safeDuration.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = IOSBlueDark,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                        ),
-                        modifier = Modifier.fillMaxWidth().height(26.dp)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Box {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(Color(0x99000000))
+                            .border(0.5.dp, Color(0x44FFFFFF), RoundedCornerShape(17.dp))
+                            .iosSpringClickable(pressedScale = 0.92f) {
+                                speedMenuExpanded = true
+                            }
+                            .padding(horizontal = 10.dp)
                     ) {
                         Text(
-                            text = "${formatVideoTime(shownPos)} / ${formatVideoTime(totalDuration)}",
+                            text = "${playbackSpeed}x",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            color = Color.White,
-                            fontWeight = FontWeight.Medium
+                            color = Color.White
                         )
-                        IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                contentDescription = "Layar Penuh",
-                                tint = Color.White
+                    }
+                    DropdownMenu(
+                        expanded = speedMenuExpanded,
+                        onDismissRequest = { speedMenuExpanded = false }
+                    ) {
+                        listOf(0.5f, 1.0f, 1.5f, 2.0f).forEach { speed ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "${speed}x",
+                                        fontFamily = SFProFontFamily,
+                                        fontWeight = if (playbackSpeed == speed) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (playbackSpeed == speed) Color(0xFFE50914) else Color.Unspecified
+                                    )
+                                },
+                                onClick = {
+                                    playbackSpeed = speed
+                                    speedMenuExpanded = false
+                                    runCatching { exoPlayer.setPlaybackSpeed(speed) }
+                                }
                             )
                         }
                     }
                 }
-            }
-        }
-    }
-}
 
-private fun isDirectMp4Stream(url: String): Boolean {
-    val lower = url.lowercase()
-    return lower.contains("googlevideo.com/videoplayback") ||
-        lower.contains(".mp4") ||
-        lower.contains(".m3u8") ||
-        lower.contains(".mkv")
-}
-
-private fun formatVideoTime(millis: Long): String {
-    val totalSec = (millis / 1000L).coerceAtLeast(0L)
-    val h = totalSec / 3600L
-    val m = (totalSec % 3600L) / 60L
-    val s = totalSec % 60L
-    return if (h > 0L) String.format(Locale.getDefault(), "%d:%02d:%02d", h, m, s)
-    else String.format(Locale.getDefault(), "%02d:%02d", m, s)
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun AnimePlayerScreen(videoUrl: String) {
-    if (isDirectMp4Stream(videoUrl)) {
-        var fs by remember { mutableStateOf(false) }
-        JayraCustomExoPlayer(videoUrl = videoUrl, isFullscreen = fs, onToggleFullscreen = { fs = !fs })
-        return
-    }
-
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    DisposableEffect(videoUrl) {
-        onDispose {
-            webViewRef?.apply {
-                stopLoading()
-                loadUrl("about:blank")
-                removeAllViews()
-                destroy()
-            }
-            webViewRef = null
-        }
-    }
-
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                setBackgroundColor(android.graphics.Color.BLACK)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.userAgentString = NetworkClient.BROWSER_UA
-                settings.setSupportMultipleWindows(false)
-                webChromeClient = object : WebChromeClient() {
-                    override fun onCreateWindow(v: WebView?, d: Boolean, u: Boolean, r: Message?): Boolean = false
-                }
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
-                        val u = r?.url?.toString()?.lowercase().orEmpty()
-                        return listOf("ads", "doubleclick", "popads", "bet", "casino").any { u.contains(it) }
+                if (onEnterInAppPip != null) {
+                    IconButton(
+                        onClick = {
+                            speedMenuExpanded = false
+                            val pos = runCatching { exoPlayer.currentPosition }.getOrDefault(0L)
+                            onEnterInAppPip(pos)
+                        },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x99000000))
+                            .border(0.5.dp, Color(0x44FFFFFF), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Mini Player Dalam Aplikasi",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
-                loadUrl(videoUrl)
-                webViewRef = this
+
+                IconButton(
+                    onClick = {
+                        speedMenuExpanded = false
+                        val started = JayraPipManager.enterSystemPip(context, playerBounds)
+                        if (!started) {
+                            val pos = runCatching { exoPlayer.currentPosition }.getOrDefault(0L)
+                            JayraPipManager.startInAppPip(videoUrl, title, pos)
+                            onEnterInAppPip?.invoke(pos)
+                        }
+                    },
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x99000000))
+                        .border(0.5.dp, Color(0x44FFFFFF), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureInPicture,
+                        contentDescription = "Mode Picture-in-Picture",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
+        }
+
+        AnimatedVisibility(
+            visible = !isInPip && (isBuffering || isAutoSwitching) && playerErrorMsg == null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180))
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(
+                    color = Color(0xFFE50914),
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(36.dp)
+                )
+                if (isAutoSwitching) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Beralih server...",
+                        fontFamily = SFProFontFamily,
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
+            }
+        }
+
+        if (!isInPip) {
+            playerErrorMsg?.let { msg ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .background(Color(0xDD141416), RoundedCornerShape(14.dp))
+                        .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = msg,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFE50914))
+                            .iosSpringClickable(pressedScale = 0.94f) {
+                                if (exoPlayer != null) {
+                                    playerErrorMsg = null
+                                    isBuffering = true
+                                    runCatching {
+                                        exoPlayer.prepare()
+                                        exoPlayer.playWhenReady = true
+                                    }
+                                } else {
+                                    onAutoFallbackNext?.invoke()
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Muat Ulang Stream",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

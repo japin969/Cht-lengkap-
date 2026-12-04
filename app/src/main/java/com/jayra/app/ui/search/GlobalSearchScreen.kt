@@ -11,6 +11,19 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import com.jayra.app.ui.theme.SFProFontFamily
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -130,6 +143,9 @@ fun GlobalSearchScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
     val uiStrings by viewModel.uiStrings.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+    val filteredResults by viewModel.filteredResults.collectAsStateWithLifecycle()
+    val filterCounts by viewModel.filterCounts.collectAsStateWithLifecycle()
 
     BackHandler(enabled = searchQuery.isNotEmpty()) {
         viewModel.onClearQuery()
@@ -141,12 +157,23 @@ fun GlobalSearchScreen(
         selectedFilter = selectedFilter,
         strings = uiStrings,
         autoFocusSearch = true,
+        recentSearches = recentSearches,
+        preFilteredResults = filteredResults,
+        filterCounts = filterCounts,
         onQueryChange = viewModel::onQueryChange,
+        onSubmitSearch = viewModel::onSubmitSearch,
         onClearQuery = viewModel::onClearQuery,
         onFilterChange = viewModel::onFilterChange,
+        onResetFilter = viewModel::resetFilter,
+        onSelectRecentSearch = viewModel::selectRecentSearch,
+        onRemoveRecentSearch = viewModel::removeRecentSearch,
+        onClearRecentSearches = viewModel::clearRecentSearches,
         onRetry = viewModel::onRetry,
         onBackClick = onBackClick,
-        onResultClick = onResultClick
+        onResultClick = { type, targetId ->
+            viewModel.commitRecentSearch()
+            onResultClick(type, targetId)
+        }
     )
 }
 
@@ -157,9 +184,17 @@ fun GlobalSearchContent(
     selectedFilter: SearchFilter,
     strings: GlobalSearchStrings = GlobalSearchStrings(),
     autoFocusSearch: Boolean = false,
+    recentSearches: List<String> = emptyList(),
+    preFilteredResults: List<SearchResult>? = null,
+    filterCounts: Map<SearchFilter, Int> = emptyMap(),
     onQueryChange: (String) -> Unit,
+    onSubmitSearch: () -> Unit = {},
     onClearQuery: () -> Unit,
     onFilterChange: (SearchFilter) -> Unit,
+    onResetFilter: () -> Unit = { onFilterChange(SearchFilter.ALL) },
+    onSelectRecentSearch: (String) -> Unit = onQueryChange,
+    onRemoveRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
     onRetry: () -> Unit,
     onBackClick: () -> Unit,
     onResultClick: (SearchResultType, String) -> Unit
@@ -177,6 +212,7 @@ fun GlobalSearchContent(
                 placeholder = strings.searchPlaceholder,
                 autoFocus = autoFocusSearch,
                 onQueryChange = onQueryChange,
+                onSubmitSearch = onSubmitSearch,
                 onClearQuery = onClearQuery,
                 onBackClick = onBackClick
             )
@@ -191,7 +227,9 @@ fun GlobalSearchContent(
             GlobalSearchFilterRow(
                 filters = SearchFilter.GLOBAL_SEARCH_FILTERS,
                 selectedFilter = selectedFilter,
-                onFilterSelected = onFilterChange
+                filterCounts = filterCounts,
+                onFilterSelected = onFilterChange,
+                onResetFilter = onResetFilter
             )
 
             Box(
@@ -203,7 +241,11 @@ fun GlobalSearchContent(
                     is GlobalSearchUiState.Idle -> {
                         GlobalSearchIdleView(
                             title = strings.idleTitle,
-                            subtitle = strings.idleSubtitle
+                            subtitle = strings.idleSubtitle,
+                            recentSearches = recentSearches,
+                            onSelectRecentSearch = onSelectRecentSearch,
+                            onRemoveRecentSearch = onRemoveRecentSearch,
+                            onClearRecentSearches = onClearRecentSearches
                         )
                     }
 
@@ -230,9 +272,9 @@ fun GlobalSearchContent(
 
                     is GlobalSearchUiState.Success -> {
                         val allResults = uiState.results
-                        val filteredResults by remember(allResults, selectedFilter) {
+                        val filteredResults by remember(allResults, selectedFilter, preFilteredResults) {
                             derivedStateOf {
-                                allResults.filter { item ->
+                                preFilteredResults ?: allResults.filter { item ->
                                     GlobalSearchViewModel.matchesFilter(item, selectedFilter)
                                 }
                             }
@@ -264,6 +306,7 @@ fun GlobalSearchTopBar(
     placeholder: String,
     autoFocus: Boolean = false,
     onQueryChange: (String) -> Unit,
+    onSubmitSearch: () -> Unit = {},
     onClearQuery: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -345,7 +388,10 @@ fun GlobalSearchTopBar(
                         cursorBrush = SolidColor(JayraBlue),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
-                            onSearch = { keyboardController?.hide() }
+                            onSearch = {
+                                onSubmitSearch()
+                                keyboardController?.hide()
+                            }
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -384,11 +430,14 @@ fun GlobalSearchTopBar(
 fun GlobalSearchFilterRow(
     filters: List<SearchFilter>,
     selectedFilter: SearchFilter,
+    filterCounts: Map<SearchFilter, Int> = emptyMap(),
     onFilterSelected: (SearchFilter) -> Unit,
+    onResetFilter: () -> Unit = { onFilterSelected(SearchFilter.ALL) },
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
-    val inactiveChipBg = if (isDark) JayraCardDark else JayraCardLight
+    val spec = LiquidGlassSpecV2.forTier(GlassEffectPrefs.resolveTier(), isDark)
+    val unselectedSolid = if (isDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
 
     LazyRow(
         modifier = modifier
@@ -399,13 +448,19 @@ fun GlobalSearchFilterRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        items(
-            items = filters,
-            key = { it.name }
-        ) { filter ->
+        if (selectedFilter != SearchFilter.ALL) {
+            item(key = "reset_filter") {
+                GlobalSearchResetFilterChip(onClick = onResetFilter)
+            }
+        }
+        items(items = filters, key = { it.name }) { filter ->
             val isSelected = filter == selectedFilter
-            val spec = LiquidGlassSpecV2.forTier(GlassEffectPrefs.resolveTier(), isDark)
-            val unselectedSolid = if (isDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
+            val count = filterCounts[filter]
+            val chipLabel = if (count != null && count > 0) {
+                "${filter.globalChipLabel} ($count)"
+            } else {
+                filter.globalChipLabel
+            }
             val chipModifier = if (isSelected) {
                 Modifier.background(IOSBlue.copy(alpha = 0.15f), RoundedCornerShape(18.dp))
             } else {
@@ -416,26 +471,53 @@ fun GlobalSearchFilterRow(
                 animationSpec = tween(durationMillis = 200),
                 label = "chip_text_${filter.name}"
             )
-            val onChipClick = remember(filter, onFilterSelected) {
-                { onFilterSelected(filter) }
-            }
-
             Box(
                 modifier = chipModifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clickable(onClick = onChipClick)
+                    .clickable(onClick = remember(filter, onFilterSelected) { { onFilterSelected(filter) } })
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("global_search_chip_${filter.name.lowercase()}"),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = filter.globalChipLabel,
+                    text = chipLabel,
+                    fontFamily = SFProFontFamily,
                     fontSize = 15.sp,
                     fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                     color = chipTextColor
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun GlobalSearchResetFilterChip(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(JayraDangerRed.copy(alpha = 0.14f))
+            .border(0.6.dp, JayraDangerRed.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .testTag("global_search_filter_reset_button"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = "Reset filter",
+            tint = JayraDangerRed,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = "Reset",
+            fontFamily = SFProFontFamily,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = JayraDangerRed
+        )
     }
 }
 
@@ -448,10 +530,30 @@ fun GlobalSearchResultsList(
 ) {
     val isDark = isSystemInDarkTheme()
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
+    val density = LocalDensity.current
+    var populatedVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(results.isNotEmpty()) {
+        if (results.isNotEmpty()) populatedVisible = true
+    }
+    val listAlpha by animateFloatAsState(
+        targetValue = if (populatedVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "global_search_results_fade"
+    )
+    val listSlideFraction by animateFloatAsState(
+        targetValue = if (populatedVisible) 0f else 1f,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+        label = "global_search_results_slide"
+    )
+    val slideOffsetPx = with(density) { 22.dp.toPx() } * listSlideFraction
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                alpha = listAlpha
+                translationY = slideOffsetPx
+            }
             .testTag("global_search_results_list")
     ) {
         items(
@@ -880,10 +982,25 @@ private fun GlobalSearchAvatar(
 fun GlobalSearchIdleView(
     title: String,
     subtitle: String,
+    recentSearches: List<String> = emptyList(),
+    onSelectRecentSearch: (String) -> Unit = {},
+    onRemoveRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
     val titleColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
+
+    if (recentSearches.isNotEmpty()) {
+        RecentSearchesSection(
+            recentSearches = recentSearches,
+            onSelect = onSelectRecentSearch,
+            onRemove = onRemoveRecentSearch,
+            onClearAll = onClearRecentSearches,
+            modifier = modifier
+        )
+        return
+    }
 
     Column(
         modifier = modifier
@@ -899,25 +1016,133 @@ fun GlobalSearchIdleView(
             tint = JayraSubtext,
             modifier = Modifier.size(64.dp)
         )
-
         Spacer(modifier = Modifier.height(16.dp))
-
         Text(
             text = title,
+            fontFamily = SFProFontFamily,
             fontSize = 17.sp,
             fontWeight = FontWeight.Medium,
             color = titleColor,
             textAlign = TextAlign.Center
         )
-
         Spacer(modifier = Modifier.height(6.dp))
-
         Text(
             text = subtitle,
+            fontFamily = SFProFontFamily,
             fontSize = 15.sp,
             color = JayraSubtext,
             textAlign = TextAlign.Center
         )
+    }
+}
+
+@Composable
+private fun RecentSearchesSection(
+    recentSearches: List<String>,
+    onSelect: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onClearAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = isSystemInDarkTheme()
+    val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("global_search_recent_section"),
+        contentPadding = PaddingValues(vertical = 8.dp)
+    ) {
+        item(key = "recent_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Pencarian Terakhir",
+                    fontFamily = SFProFontFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = JayraSubtext
+                )
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onClearAll)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Hapus Semua",
+                        fontFamily = SFProFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = IOSBlue
+                    )
+                }
+            }
+        }
+        items(items = recentSearches, key = { "recent_$it" }) { term ->
+            RecentSearchItemRow(
+                term = term,
+                onSelect = { onSelect(term) },
+                onRemove = { onRemove(term) }
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = dividerColor,
+                modifier = Modifier.padding(start = 52.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentSearchItemRow(
+    term: String,
+    onSelect: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val titleColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(onClick = onSelect)
+            .padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.History,
+            contentDescription = null,
+            tint = JayraSubtext,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = term,
+            fontFamily = SFProFontFamily,
+            fontSize = 15.sp,
+            color = titleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Hapus riwayat $term",
+                tint = JayraSubtext,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
