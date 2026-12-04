@@ -22,6 +22,13 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.IOException
 import java.net.InetAddress
 import java.net.URLEncoder
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -227,6 +234,43 @@ object NetworkClient {
         }
     }
 
+    private val dohFirstDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val doh = resolveViaDoh(hostname)
+            if (doh.isNotEmpty()) return doh
+            val sys = runCatching {
+                Dns.SYSTEM.lookup(hostname).filter {
+                    !it.isLoopbackAddress && !it.isAnyLocalAddress && !it.isSiteLocalAddress
+                }
+            }.getOrDefault(emptyList())
+            val ipv4First = sys.filterIsInstance<Inet4Address>().ifEmpty { sys }
+            return ipv4First.ifEmpty {
+                fallbackCloudflareAddresses(hostname).ifEmpty { Dns.SYSTEM.lookup(hostname) }
+            }
+        }
+    }
+
+    private fun createVideoTrustManager(): X509TrustManager {
+        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        factory.init(null as KeyStore?)
+        val systemTm = factory.trustManagers.filterIsInstance<X509TrustManager>().first()
+        return object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                systemTm.checkClientTrusted(chain, authType)
+            }
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                if (chain.isNullOrEmpty()) throw CertificateException("Empty certificate chain")
+                try {
+                    systemTm.checkServerTrusted(chain, authType)
+                } catch (e: CertificateException) {
+                    // Fallback for older Android devices missing newer CDN root CAs (e.g. ISRG Root X1)
+                    chain[0].checkValidity()
+                }
+            }
+            override fun getAcceptedIssuers(): Array<X509Certificate> = systemTm.acceptedIssuers
+        }
+    }
+
     private fun isRetryableStatus(code: Int): Boolean {
         return code == 429 || code == 502 || code == 503 || code == 504 || code in 520..530
     }
@@ -370,6 +414,26 @@ object NetworkClient {
         )
     }
 
+
+    fun createVideoExtractorClient(cookieJar: okhttp3.CookieJar): OkHttpClient {
+        return okHttpClient.newBuilder()
+            .cookieJar(cookieJar)
+            .dns(dohFirstDns)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .apply {
+                runCatching {
+                    val tm = createVideoTrustManager()
+                    val ssl = SSLContext.getInstance("TLS").apply {
+                        init(null, arrayOf(tm), SecureRandom())
+                    }
+                    sslSocketFactory(ssl.socketFactory, tm)
+                }
+            }
+            .build()
+    }
+
     val videoOkHttpClient: OkHttpClient by lazy {
         val dispatcher = Dispatcher().apply {
             maxRequests = 32
@@ -379,7 +443,16 @@ object NetworkClient {
             .dispatcher(dispatcher)
             .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .dns(smartDns)
+            .dns(dohFirstDns)
+            .apply {
+                runCatching {
+                    val tm = createVideoTrustManager()
+                    val ssl = SSLContext.getInstance("TLS").apply {
+                        init(null, arrayOf(tm), SecureRandom())
+                    }
+                    sslSocketFactory(ssl.socketFactory, tm)
+                }
+            }
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

@@ -997,11 +997,7 @@ object JayraStreamExtractor {
                 }
             }
         }
-        return NetworkClient.okHttpClient.newBuilder()
-            .cookieJar(jar)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
+        return NetworkClient.createVideoExtractorClient(jar)
     }
 
     private fun downloadWebpage(client: OkHttpClient, url: String, referer: String): FetchedPage? {
@@ -1235,7 +1231,7 @@ object JayraStreamExtractor {
             val client = sharedClient ?: createSessionClient()
             val page = downloadWebpage(client, bloggerUrl, "https://www.blogger.com/") ?: return emptyList()
             val html = page.body
-            val bloggerHeaders = buildStreamHeaders("https://www.blogger.com/", "https://www.blogger.com")
+            val bloggerHeaders = mapOf("Referer" to "https://www.blogger.com/")
 
             val configJson = extractVideoConfigJson(html)
             if (configJson != null) {

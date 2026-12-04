@@ -1249,7 +1249,14 @@ fun JayraCustomExoPlayer(
                             }
                         }
                     })
-                    setMediaItem(MediaItem.fromUri(videoUrl))
+                    val mediaBuilder = MediaItem.Builder().setUri(videoUrl)
+                    val lowerUrl = videoUrl.lowercase()
+                    if (lowerUrl.contains(".m3u8") || lowerUrl.contains("master.txt") || lowerUrl.contains("ondemandhls")) {
+                        mediaBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    } else if (lowerUrl.contains(".mpd")) {
+                        mediaBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+                    }
+                    setMediaItem(mediaBuilder.build())
                     if (initialPositionMs > 0L) {
                         seekTo(initialPositionMs)
                     }

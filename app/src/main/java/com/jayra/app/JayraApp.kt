@@ -23,6 +23,15 @@ class JayraApp : Application(), ImageLoaderFactory {
         runCatching { Coil.setImageLoader(this) }
 
         initTimber()
+        runCatching {
+            com.google.android.gms.security.ProviderInstaller.installIfNeededAsync(
+                this,
+                object : com.google.android.gms.security.ProviderInstaller.ProviderInstallListener {
+                    override fun onProviderInstalled() {}
+                    override fun onProviderInstallFailed(errorCode: Int, recoveryIntent: android.content.Intent?) {}
+                }
+            )
+        }
 
         // Eksplisit inisialisasi Firebase sebelum modul lain mengaksesnya
         try {

@@ -7,6 +7,7 @@ import org.jsoup.Jsoup
 object WinbuDirectScraper {
 
     private const val BASE = "https://winbu.org"
+    private val client by lazy { NetworkClient.createVideoExtractorClient(okhttp3.CookieJar.NO_COOKIES) }
 
     private fun fetchHtml(url: String, referer: String = "$BASE/"): String? {
         return runCatching {
@@ -16,7 +17,7 @@ object WinbuDirectScraper {
                 .header("Referer", referer)
                 .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
                 .build()
-            NetworkClient.okHttpClient.newCall(req).execute().use { res ->
+            client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return@use null
                 res.body?.string()?.takeIf { it.isNotBlank() && !it.contains("cf-turnstile") }
             }
@@ -149,7 +150,7 @@ object WinbuDirectScraper {
                     .header("Referer", "$BASE/")
                     .header("X-Requested-With", "XMLHttpRequest")
                     .build()
-                NetworkClient.okHttpClient.newCall(req).execute().use { res ->
+                client.newCall(req).execute().use { res ->
                     if (res.isSuccessful) res.body?.string().orEmpty() else ""
                 }
             }.getOrDefault("")
