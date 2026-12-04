@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -490,10 +491,10 @@ fun WinbuPosterGridSection(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(
+                itemsIndexed(
                     items = items,
-                    key = { item -> "${item.resolvedId}_${item.displayTitle}_${item.badgeLabel}" }
-                ) { item ->
+                    key = { idx, item -> "grid_${idx}_${item.resolvedId}" }
+                ) { _, item ->
                     WinbuVidioPosterCard(
                         item = item,
                         onClick = { onOpenItem(item) },

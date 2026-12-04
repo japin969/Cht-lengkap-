@@ -40,6 +40,12 @@ import com.jayra.app.ui.main.MainScreen
 import com.jayra.app.ui.theme.JayraDarkChatBg
 import com.jayra.app.ui.theme.JayraLightChatBg
 import com.jayra.app.ui.theme.JayraTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.jayra.app.util.ErrorHandler
 import com.jayra.app.util.JayraPipManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -53,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private var pendingCallParticipantId by mutableStateOf<String?>(null)
     private var pendingCallType by mutableStateOf("voice")
     private var pendingOpenGlobalSearch by mutableStateOf(false)
+    private var lastCrashSummary by mutableStateOf<String?>(null)
     private var cachedFcmToken: String? = null
     private var authStateListener: FirebaseAuth.AuthStateListener? = null
 
@@ -74,6 +81,7 @@ class MainActivity : ComponentActivity() {
             AppModule.chatRepository.seedDummyChatsIfEmpty()
         }
         extractNotificationExtras(intent)
+        lastCrashSummary = intent?.getStringExtra(ErrorHandler.EXTRA_LAST_CRASH_SUMMARY)
         observeAuthForTokenSync()
         requestNotificationPermissionAndSetupFCM()
         addOnPictureInPictureModeChangedListener { info ->
@@ -109,6 +117,23 @@ class MainActivity : ComponentActivity() {
                             pendingOpenGlobalSearch = false
                         }
                     )
+                    lastCrashSummary?.let { crashText ->
+                        val clipboard = LocalClipboardManager.current
+                        AlertDialog(
+                            onDismissRequest = { lastCrashSummary = null },
+                            title = { Text("Info Crash Terakhir") },
+                            text = { Text(crashText) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    clipboard.setText(AnnotatedString(crashText))
+                                    lastCrashSummary = null
+                                }) { Text("Salin & Tutup") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { lastCrashSummary = null }) { Text("Tutup") }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -128,6 +153,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         extractNotificationExtras(intent)
+        lastCrashSummary = intent?.getStringExtra(ErrorHandler.EXTRA_LAST_CRASH_SUMMARY)
     }
 
     override fun onDestroy() {

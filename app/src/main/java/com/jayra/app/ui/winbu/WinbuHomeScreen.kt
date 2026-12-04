@@ -2,6 +2,7 @@ package com.jayra.app.ui.winbu
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -472,11 +473,16 @@ private fun WinbuHomeTab(
                                 ) {
                                     repeat(heroItems.size) { idx ->
                                         val active = pagerState.currentPage == idx
+                                        val dotW by animateDpAsState(
+                                            targetValue = if (active) 20.dp else 6.dp,
+                                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                                            label = "hero_dot_w"
+                                        )
                                         Box(
                                             modifier = Modifier
                                                 .padding(horizontal = 3.dp)
                                                 .height(5.dp)
-                                                .width(if (active) 18.dp else 5.dp)
+                                                .width(dotW)
                                                 .clip(CircleShape)
                                                 .background(if (active) WinbuColors.VidioRed else Color(0x44FFFFFF))
                                         )

@@ -169,17 +169,16 @@ fun WinbuDetailScreen(
                                     color = WinbuColors.TextPrimary
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     detail.info?.rating?.takeIf { it.isNotBlank() && it != "N/A" }?.let { r ->
-                                        WinbuMetaPill(text = r, isGold = true)
+                                        item(key = "meta_rating") { WinbuMetaPill(text = r, isGold = true) }
                                     }
-                                    detail.info?.type?.takeIf { it.isNotBlank() }?.let { WinbuMetaPill(it) }
-                                    detail.info?.status?.takeIf { it.isNotBlank() }?.let { WinbuMetaPill(it) }
-                                    detail.info?.duration?.takeIf { it.isNotBlank() }?.let { WinbuMetaPill(it) }
-                                    detail.info?.season?.takeIf { it.isNotBlank() }?.let { WinbuMetaPill(it) }
+                                    detail.info?.type?.takeIf { it.isNotBlank() }?.let { v -> item(key = "meta_type") { WinbuMetaPill(v) } }
+                                    detail.info?.status?.takeIf { it.isNotBlank() }?.let { v -> item(key = "meta_status") { WinbuMetaPill(v) } }
+                                    detail.info?.duration?.takeIf { it.isNotBlank() }?.let { v -> item(key = "meta_dur") { WinbuMetaPill(v) } }
+                                    detail.info?.season?.takeIf { it.isNotBlank() }?.let { v -> item(key = "meta_season") { WinbuMetaPill(v) } }
                                 }
                             }
                         }

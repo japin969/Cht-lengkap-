@@ -334,8 +334,12 @@ fun WinbuVidioPosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.68f)
-                .clip(RoundedCornerShape(14.dp))
-                .border(0.6.dp, WinbuColors.GlassBorderDim, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .border(
+                    0.6.dp,
+                    Brush.verticalGradient(listOf(Color(0x30FFFFFF), Color(0x0AFFFFFF))),
+                    RoundedCornerShape(16.dp)
+                )
         ) {
             WinbuPosterImage(
                 url = item.bestImage,
@@ -466,9 +470,9 @@ fun WinbuFloatingGlassNavBar(
                 .fillMaxWidth()
                 .height(64.dp)
                 .winbuGlassSurface(
-                    cornerRadius = 26.dp,
-                    fillColor = Color(0xEB111726),
-                    borderTopColor = Color(0x40FFFFFF),
+                    cornerRadius = 32.dp,
+                    fillColor = Color(0xF00F1523),
+                    borderTopColor = Color(0x52FFFFFF),
                     borderBottomColor = Color(0x14FFFFFF)
                 )
                 .padding(horizontal = 8.dp),
@@ -497,11 +501,19 @@ fun WinbuFloatingGlassNavBar(
                         .background(WinbuColors.VidioRed.copy(alpha = bgAlpha))
                         .winbuSpringClickable(pressedScale = 0.90f) { onSelectTab(tab) }
                 ) {
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.08f else 0.96f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                        label = "tab_icon_scale"
+                    )
                     Icon(
                         imageVector = if (isSelected) tab.selectedIcon else tab.icon,
                         contentDescription = tab.label,
                         tint = tint,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(22.dp).graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -561,8 +573,12 @@ fun WinbuLandscapeEpisodeCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(14.dp))
-                .border(0.6.dp, WinbuColors.GlassBorderDim, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .border(
+                    0.6.dp,
+                    Brush.verticalGradient(listOf(Color(0x30FFFFFF), Color(0x0AFFFFFF))),
+                    RoundedCornerShape(16.dp)
+                )
         ) {
             WinbuPosterImage(
                 url = item.bestImage,
