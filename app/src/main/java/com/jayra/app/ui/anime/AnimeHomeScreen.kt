@@ -359,7 +359,7 @@ private fun NetflixTopHeader(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(0x2EFFFFFF))
+                            .background(NetflixColors.SurfaceElevated.copy(alpha = 0.72f))
                             .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
                             .iosSpringClickable(pressedScale = 0.88f, onClick = onExitAnimeModule),
                         contentAlignment = Alignment.Center
@@ -1004,7 +1004,7 @@ private fun NetflixContinueWatchingRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(3.dp)
-                            .background(Color(0x33FFFFFF))
+                            .background(NetflixColors.SurfaceHighlight)
                     ) {
                         Box(
                             modifier = Modifier
@@ -1560,7 +1560,7 @@ private fun TaxonomySelectorRow(
                         modifier = Modifier
                             .size(18.dp)
                             .clip(CircleShape)
-                            .background(Color(0x28FFFFFF))
+                            .background(NetflixColors.SurfaceElevated)
                             .iosSpringClickable(pressedScale = 0.85f) { onDrill(item) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1719,7 +1719,7 @@ private fun NetflixSearchOverlay(
                     modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
-                        .background(Color(0x26FFFFFF))
+                        .background(NetflixColors.SurfaceHighlight)
                         .iosSpringClickable(pressedScale = 0.88f) { onQueryChange("") },
                     contentAlignment = Alignment.Center
                 ) {

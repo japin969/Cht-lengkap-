@@ -240,8 +240,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadSecondaryHomeRails() {
         viewModelScope.launch(Dispatchers.IO) {
             delay(450L)
-            val populer = runCatching { api.getPopuler(1).resolveItems() }.getOrDefault(emptyList())
-            val ongoing = runCatching { api.getOngoing(1).resolveItems() }.getOrDefault(emptyList())
+            val populer = runCatching { api.getPopuler(1).resolveItems().distinctBy { it.resolvedId.ifBlank { it.displayTitle } } }.getOrDefault(emptyList())
+            val ongoing = runCatching { api.getOngoing(1).resolveItems().distinctBy { it.resolvedId.ifBlank { it.displayTitle } } }.getOrDefault(emptyList())
             _homeState.update {
                 it.copy(
                     populerRail = populer.ifEmpty { it.populerRail },
@@ -249,8 +249,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             delay(500L)
-            val update = runCatching { api.getUpdate(1).resolveItems() }.getOrDefault(emptyList())
-            val donghua = runCatching { api.getAnimeDonghua(1).resolveItems() }.getOrDefault(emptyList())
+            val update = runCatching { api.getUpdate(1).resolveItems().distinctBy { it.resolvedId.ifBlank { it.displayTitle } } }.getOrDefault(emptyList())
+            val donghua = runCatching { api.getAnimeDonghua(1).resolveItems().distinctBy { it.resolvedId.ifBlank { it.displayTitle } } }.getOrDefault(emptyList())
             _homeState.update {
                 it.copy(
                     updateRail = update.ifEmpty { it.updateRail },
@@ -787,7 +787,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         if (detail == null) return emptyList()
         val list = mutableListOf<WinbuServerOption>()
         detail.streamOptions.orEmpty().forEach { (resKey, opts) ->
-            opts.sortedBy { priorityRank(it.server, resKey) }.forEachIndexed { idx, o ->
+            if (resKey.contains("trailer", true)) return@forEach
+            opts.filterNot { it.server.orEmpty().contains("trailer", true) || it.type.orEmpty().contains("trailer", true) }.sortedBy { priorityRank(it.server, resKey) }.forEachIndexed { idx, o ->
                 val post = o.post?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
                 val nume = o.nume?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
                 val srv = o.server?.takeIf { it.isNotBlank() } ?: "Server"
@@ -880,7 +881,18 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }.getOrDefault(emptyList())
         }
-        val embed = runCatching { fetchRawEmbedUrl(option) }.getOrNull() ?: return emptyList()
+        val embed = runCatching { fetchRawEmbedUrl(option) }.getOrNull()
+        if (embed.isNullOrBlank()) {
+            val post = option.post ?: return emptyList()
+            val nume = option.nume ?: return emptyList()
+            val rawHtml = runCatching { api.getServerEmbed(post, nume, option.type).html }.getOrNull().orEmpty()
+            if (rawHtml.isNotBlank()) {
+                return runCatching {
+                    com.jayra.app.data.JayraStreamExtractor.extractFromRawHtml(rawHtml, "https://winbu.org/", option.label, option.resolution)
+                }.getOrDefault(emptyList())
+            }
+            return emptyList()
+        }
         return runCatching {
             com.jayra.app.data.JayraStreamExtractor.extract(
                 rawUrl = embed,

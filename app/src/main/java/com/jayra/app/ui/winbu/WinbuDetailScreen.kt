@@ -124,7 +124,7 @@ fun WinbuDetailScreen(
             }
 
             detail != null -> {
-                val episodes = detail.episodes.orEmpty()
+                val episodes = detail.episodes.orEmpty().distinctBy { it.resolvedId.ifBlank { it.displayTitle } }
                 val hasDirectFilm = !detail.streamOptions.isNullOrEmpty() || !detail.downloads.isNullOrEmpty()
                 val currentAsItem = WinbuItem(
                     title = detail.displayTitle,
@@ -343,7 +343,7 @@ fun WinbuDetailScreen(
                         }
                     }
 
-                    val recs = detail.recommendations.orEmpty()
+                    val recs = detail.recommendations.orEmpty().distinctBy { it.resolvedId.ifBlank { it.displayTitle } }
                     if (recs.isNotEmpty()) {
                         item(key = "recs") {
                             Spacer(modifier = Modifier.height(18.dp))

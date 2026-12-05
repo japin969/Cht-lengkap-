@@ -44,6 +44,8 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -312,6 +314,21 @@ private fun WinbuHomeTab(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .winbuGlassSurface(cornerRadius = 20.dp, fillColor = WinbuColors.SurfaceElevated)
+                        .winbuSpringClickable { WinbuColors.isDarkTheme = !WinbuColors.isDarkTheme }
+                ) {
+                    Icon(
+                        imageVector = if (WinbuColors.isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = "Ganti Tema",
+                        tint = WinbuColors.TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -767,6 +784,7 @@ private fun WinbuHorizontalRail(
     onSeeAll: (() -> Unit)?,
     onOpenItem: (WinbuItem) -> Unit
 ) {
+    val uniqueItems = remember(items) { items.distinctBy { it.resolvedId.ifBlank { it.displayTitle } } }
     Column {
         WinbuSectionHeader(
             title = title,
@@ -779,7 +797,7 @@ private fun WinbuHorizontalRail(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             itemsIndexed(
-                items = items,
+                items = uniqueItems,
                 key = { idx, item -> "${title}_${item.resolvedId}_$idx" }
             ) { index, item ->
                 if (landscape) {

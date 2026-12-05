@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -78,38 +79,25 @@ import com.jayra.app.ui.theme.SFProFontFamily
 import com.jayra.app.ui.theme.Typography
 
 object WinbuColors {
-    val Background = Color(0xFF000000)
-    val BackgroundDeep = Color(0xFF000000)
-    val Surface = Color(0xFF141416)
-    val SurfaceElevated = Color(0xFF1E1E22)
-    val SurfaceGlass = Color(0xEB101013)
-    val SurfaceChip = Color(0xFF212B42)
+    var isDarkTheme by mutableStateOf(true)
+    val Background: Color get() = if (isDarkTheme) Color(0xFF000000) else Color(0xFFF5F5F7)
+    val BackgroundDeep: Color get() = if (isDarkTheme) Color(0xFF000000) else Color(0xFFF2F2F7)
+    val Surface: Color get() = if (isDarkTheme) Color(0xFF141416) else Color(0xFFFFFFFF)
+    val SurfaceElevated: Color get() = if (isDarkTheme) Color(0xFF1E1E22) else Color(0xFFE5E5EA)
+    val SurfaceGlass: Color get() = if (isDarkTheme) Color(0xEB101013) else Color(0xF2FFFFFF)
+    val SurfaceChip: Color get() = if (isDarkTheme) Color(0xFF2C2C32) else Color(0xFFE5E5EA)
     val VidioRed = Color(0xFFE50914)
     val VidioRedDark = Color(0xFFB20710)
     val VidioGold = Color(0xFFFFB800)
     val VidioCyan = Color(0xFF00B4FF)
     val VidioGreen = Color(0xFF30D158)
-    val TextPrimary = Color(0xFFF6F8FC)
-    val TextSecondary = Color(0xFFA6B0C3)
-    val TextMuted = Color(0xFF6C778D)
-    val GlassBorderBright = Color(0x38FFFFFF)
-    val GlassBorderDim = Color(0x12FFFFFF)
-    val Hairline = Color(0x1CFFFFFF)
+    val TextPrimary: Color get() = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF111113)
+    val TextSecondary: Color get() = if (isDarkTheme) Color(0xFFAEAEB2) else Color(0xFF5C5C62)
+    val TextMuted: Color get() = if (isDarkTheme) Color(0xFF6E6E73) else Color(0xFF8E8E93)
+    val GlassBorderBright: Color get() = if (isDarkTheme) Color(0x38FFFFFF) else Color(0x24000000)
+    val GlassBorderDim: Color get() = if (isDarkTheme) Color(0x16FFFFFF) else Color(0x14000000)
+    val Hairline: Color get() = if (isDarkTheme) Color(0x22FFFFFF) else Color(0x18000000)
 }
-
-private val WinbuDarkColorScheme = darkColorScheme(
-    primary = WinbuColors.VidioRed,
-    onPrimary = Color.White,
-    secondary = WinbuColors.VidioCyan,
-    onSecondary = Color.White,
-    background = WinbuColors.Background,
-    onBackground = WinbuColors.TextPrimary,
-    surface = WinbuColors.Surface,
-    onSurface = WinbuColors.TextPrimary,
-    surfaceVariant = WinbuColors.SurfaceElevated,
-    onSurfaceVariant = WinbuColors.TextSecondary,
-    outline = WinbuColors.Hairline
-)
 
 enum class WinbuTab(
     val label: String,
@@ -146,8 +134,27 @@ sealed interface WinbuRoute {
 
 @Composable
 fun WinbuVidioTheme(content: @Composable () -> Unit) {
+    val scheme = if (WinbuColors.isDarkTheme) {
+        darkColorScheme(
+            primary = WinbuColors.VidioRed, onPrimary = Color.White,
+            secondary = WinbuColors.VidioCyan, onSecondary = Color.White,
+            background = WinbuColors.Background, onBackground = WinbuColors.TextPrimary,
+            surface = WinbuColors.Surface, onSurface = WinbuColors.TextPrimary,
+            surfaceVariant = WinbuColors.SurfaceElevated, onSurfaceVariant = WinbuColors.TextSecondary,
+            outline = WinbuColors.Hairline
+        )
+    } else {
+        lightColorScheme(
+            primary = WinbuColors.VidioRed, onPrimary = Color.White,
+            secondary = WinbuColors.VidioCyan, onSecondary = WinbuColors.TextPrimary,
+            background = WinbuColors.Background, onBackground = WinbuColors.TextPrimary,
+            surface = WinbuColors.Surface, onSurface = WinbuColors.TextPrimary,
+            surfaceVariant = WinbuColors.SurfaceElevated, onSurfaceVariant = WinbuColors.TextSecondary,
+            outline = WinbuColors.Hairline
+        )
+    }
     MaterialTheme(
-        colorScheme = WinbuDarkColorScheme,
+        colorScheme = scheme,
         typography = Typography,
         content = content
     )
@@ -471,9 +478,9 @@ fun WinbuFloatingGlassNavBar(
                 .height(64.dp)
                 .winbuGlassSurface(
                     cornerRadius = 32.dp,
-                    fillColor = Color(0xEB101013),
-                    borderTopColor = Color(0x52FFFFFF),
-                    borderBottomColor = Color(0x14FFFFFF)
+                    fillColor = WinbuColors.SurfaceGlass,
+                    borderTopColor = WinbuColors.GlassBorderBright,
+                    borderBottomColor = WinbuColors.GlassBorderDim
                 )
                 .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -497,7 +504,7 @@ fun WinbuFloatingGlassNavBar(
                     modifier = Modifier
                         .weight(1f)
                         .height(50.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(WinbuColors.VidioRed.copy(alpha = bgAlpha))
                         .winbuSpringClickable(pressedScale = 0.90f) { onSelectTab(tab) }
                 ) {

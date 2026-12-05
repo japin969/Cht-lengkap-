@@ -62,6 +62,25 @@ object JayraStreamExtractor {
             SUPPORTED_MEDIA_EXT_REGEX.containsMatchIn(lower)
     }
 
+
+    fun extractFromRawHtml(
+        html: String,
+        pageUrl: String,
+        serverLabel: String = "Native HD",
+        defaultQuality: String? = null
+    ): List<AnimeStreamServer> {
+        if (html.isBlank()) return emptyList()
+        val client = createSessionClient()
+        val direct = extractFromHtmlAndScripts(client, html, pageUrl, serverLabel, defaultQuality)
+        if (direct.isNotEmpty()) return direct.sortedByDescending { rankStreamServer(it) }
+        val iframes = extractCandidateIframes(html, pageUrl)
+        for (iframe in iframes) {
+            val found = extract(iframe, serverLabel, defaultQuality, referer = pageUrl)
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
     fun resolveMirrorToDirectStreams(
         mirror: AnimeMirrorRaw,
         defaultReferer: String? = null

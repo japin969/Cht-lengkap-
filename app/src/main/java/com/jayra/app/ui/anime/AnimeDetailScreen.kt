@@ -279,8 +279,8 @@ fun AnimeDetailScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (NetflixColors.isDarkTheme) Color.White else Color(0xFF111113))
                                         .iosSpringClickable(pressedScale = 0.96f) {
                                             viewModel.playEpisode(
                                                 episode = firstEpisode,
@@ -289,10 +289,11 @@ fun AnimeDetailScreen(
                                             )
                                         }
                                 ) {
+                                    val playFg = if (NetflixColors.isDarkTheme) Color.Black else Color.White
                                     Icon(
                                         imageVector = Icons.Rounded.PlayArrow,
                                         contentDescription = null,
-                                        tint = Color.Black,
+                                        tint = playFg,
                                         modifier = Modifier.size(24.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -301,7 +302,7 @@ fun AnimeDetailScreen(
                                         fontFamily = SFProFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
-                                        color = Color.Black
+                                        color = playFg
                                     )
                                 }
                             }
@@ -1028,7 +1029,7 @@ fun AnimeNativePlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (state.danmakuEnabled) Color(0x28FFFFFF) else NetflixColors.SurfaceElevated)
+                            .background(if (state.danmakuEnabled) NetflixColors.SurfaceHighlight else NetflixColors.SurfaceElevated)
                             .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
                             .iosSpringClickable(pressedScale = 0.92f) { viewModel.toggleDanmaku() }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
