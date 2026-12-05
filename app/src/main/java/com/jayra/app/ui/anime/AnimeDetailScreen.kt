@@ -129,7 +129,7 @@ fun AnimeDetailScreen(
                             text = "Muat Ulang",
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = NetflixColors.TextPrimary
                         )
                     }
                 }
@@ -207,7 +207,7 @@ fun AnimeDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 24.sp,
                                     lineHeight = 29.sp,
-                                    color = Color.White
+                                    color = NetflixColors.TextPrimary
                                 )
 
                                 detail.alternativeTitle?.takeIf { it.isNotBlank() }?.let { alt ->
@@ -257,7 +257,7 @@ fun AnimeDetailScreen(
                                                 fontFamily = SFProFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 11.sp,
-                                                color = Color.White
+                                                color = NetflixColors.TextPrimary
                                             )
                                         }
                                     }
@@ -329,7 +329,7 @@ fun AnimeDetailScreen(
                                 Icon(
                                     imageVector = if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = NetflixColors.TextPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -338,7 +338,7 @@ fun AnimeDetailScreen(
                                     fontFamily = SFProFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp,
-                                    color = Color.White
+                                    color = NetflixColors.TextPrimary
                                 )
                             }
                         }
@@ -400,7 +400,7 @@ fun AnimeDetailScreen(
                                                 text = g.displayName,
                                                 fontFamily = SFProFontFamily,
                                                 fontSize = 12.sp,
-                                                color = Color.White
+                                                color = NetflixColors.TextPrimary
                                             )
                                         }
                                     }
@@ -437,7 +437,7 @@ fun AnimeDetailScreen(
                                 fontFamily = SFProFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
-                                color = Color.White
+                                color = NetflixColors.TextPrimary
                             )
                         }
                     }
@@ -466,7 +466,7 @@ fun AnimeDetailScreen(
                                     fontFamily = SFProFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 17.sp,
-                                    color = Color.White,
+                                    color = NetflixColors.TextPrimary,
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                                 LazyRow(
@@ -503,7 +503,7 @@ fun AnimeDetailScreen(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Kembali",
-                tint = Color.White,
+                tint = NetflixColors.TextPrimary,
                 modifier = Modifier.size(19.dp)
             )
         }
@@ -543,7 +543,7 @@ private fun NetflixEpisodeRowItem(
             modifier = Modifier
                 .width(118.dp)
                 .height(68.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(NetflixColors.SurfaceElevated)
         ) {
             AsyncImage(
@@ -565,7 +565,7 @@ private fun NetflixEpisodeRowItem(
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "Putar",
-                    tint = Color.White,
+                    tint = NetflixColors.TextPrimary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -577,7 +577,7 @@ private fun NetflixEpisodeRowItem(
                 fontFamily = SFProFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
-                color = Color.White,
+                color = NetflixColors.TextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -640,7 +640,7 @@ fun AnimeNativePlayerScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Kembali",
-                    tint = Color.White,
+                    tint = NetflixColors.TextPrimary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -650,7 +650,7 @@ fun AnimeNativePlayerScreen(
                     fontFamily = SFProFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    color = Color.White,
+                    color = NetflixColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -739,7 +739,7 @@ fun AnimeNativePlayerScreen(
                                         text = dmk.resolvedText,
                                         fontFamily = SFProFontFamily,
                                         fontSize = 11.sp,
-                                        color = Color.White,
+                                        color = NetflixColors.TextPrimary,
                                         maxLines = 1
                                     )
                                 }
@@ -772,7 +772,7 @@ fun AnimeNativePlayerScreen(
                                 fontFamily = SFProFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
-                                color = Color.White
+                                color = NetflixColors.TextPrimary
                             )
                         }
                     }
@@ -789,8 +789,8 @@ fun AnimeNativePlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .background(Color(0xDD1A1A1A), RoundedCornerShape(12.dp))
-                    .border(0.5.dp, Color(0x33FF6B60), RoundedCornerShape(12.dp))
+                    .background(Color(0xDD1A1A1A), RoundedCornerShape(16.dp))
+                    .border(0.5.dp, Color(0x33FF6B60), RoundedCornerShape(16.dp))
                     .padding(12.dp)
             ) {
                 Row(
@@ -806,14 +806,14 @@ fun AnimeNativePlayerScreen(
                     )
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(Color(0x33FFFFFF))
                             .iosSpringClickable(pressedScale = 0.94f) { expanded = !expanded }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = if (expanded) "Tutup" else "Lihat",
-                            color = Color.White,
+                            color = NetflixColors.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -833,7 +833,7 @@ fun AnimeNativePlayerScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(Color(0x33FFFFFF))
                             .iosSpringClickable(pressedScale = 0.94f) {
                                 clipboard.setPrimaryClip(ClipData.newPlainText("stream_errors", allText))
@@ -842,7 +842,7 @@ fun AnimeNativePlayerScreen(
                     ) {
                         Text(
                             text = "Salin Semua Error",
-                            color = Color.White,
+                            color = NetflixColors.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -880,14 +880,14 @@ fun AnimeNativePlayerScreen(
                                         viewModel.loadEpisodePlayer(prevEp.trimEnd('/').substringAfterLast('/'), animeSlug, animeTitle)
                                     }
                             ) {
-                                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White)
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = NetflixColors.TextPrimary)
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Sebelumnya",
                                     fontFamily = SFProFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
-                                    color = Color.White
+                                    color = NetflixColors.TextPrimary
                                 )
                             }
                         }
@@ -928,7 +928,7 @@ fun AnimeNativePlayerScreen(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
-                            color = Color.White
+                            color = NetflixColors.TextPrimary
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             itemsIndexed(state.resolvedServers, key = { idx, s -> "srv_${idx}_${s.url}" }) { _, srv ->
@@ -953,7 +953,7 @@ fun AnimeNativePlayerScreen(
                                         fontFamily = SFProFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp,
-                                        color = Color.White
+                                        color = NetflixColors.TextPrimary
                                     )
                                 }
                             }
@@ -985,7 +985,7 @@ fun AnimeNativePlayerScreen(
                         Icon(
                             imageVector = if (liked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
                             contentDescription = "Suka",
-                            tint = Color.White,
+                            tint = NetflixColors.TextPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -993,7 +993,7 @@ fun AnimeNativePlayerScreen(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            color = Color.White
+                            color = NetflixColors.TextPrimary
                         )
                     }
 
@@ -1010,7 +1010,7 @@ fun AnimeNativePlayerScreen(
                         Icon(
                             imageVector = if (disliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
                             contentDescription = "Tidak Suka",
-                            tint = Color.White,
+                            tint = NetflixColors.TextPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -1018,7 +1018,7 @@ fun AnimeNativePlayerScreen(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            color = Color.White
+                            color = NetflixColors.TextPrimary
                         )
                     }
 
@@ -1035,7 +1035,7 @@ fun AnimeNativePlayerScreen(
                         Icon(
                             imageVector = Icons.Rounded.Subtitles,
                             contentDescription = "Danmaku",
-                            tint = Color.White,
+                            tint = NetflixColors.TextPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -1043,7 +1043,7 @@ fun AnimeNativePlayerScreen(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = Color.White
+                            color = NetflixColors.TextPrimary
                         )
                     }
                 }
@@ -1066,7 +1066,7 @@ fun AnimeNativePlayerScreen(
                         fontFamily = SFProFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
-                        color = Color.White
+                        color = NetflixColors.TextPrimary
                     )
                 }
             }
@@ -1109,7 +1109,7 @@ fun AnimeNativePlayerScreen(
                                 fontFamily = SFProFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
-                                color = Color.White
+                                color = NetflixColors.TextPrimary
                             )
                             cmt.createdAt?.takeIf { it.isNotBlank() }?.let { dt ->
                                 Text(
@@ -1512,7 +1512,7 @@ fun JayraCustomExoPlayer(
                         Spacer(modifier = Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(Color(0x33FFFFFF))
                                 .iosSpringClickable(pressedScale = 0.94f) { showDetail = !showDetail }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -1534,14 +1534,14 @@ fun JayraCustomExoPlayer(
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(Color(0x99000000))
                                 .padding(10.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(Color(0x33FFFFFF))
                                 .iosSpringClickable(pressedScale = 0.94f) {
                                     clipboard.setPrimaryClip(ClipData.newPlainText("stream_error", playerErrorDetail))
@@ -1560,7 +1560,7 @@ fun JayraCustomExoPlayer(
                     Spacer(modifier = Modifier.height(10.dp))
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(Color(0xFFE50914))
                             .iosSpringClickable(pressedScale = 0.94f) {
                                 if (exoPlayer != null) {

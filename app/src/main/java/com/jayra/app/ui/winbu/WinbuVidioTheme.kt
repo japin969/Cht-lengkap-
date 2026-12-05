@@ -295,7 +295,7 @@ fun WinbuSectionHeader(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .winbuSpringClickable(pressedScale = 0.92f, onClick = onActionClick)
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
@@ -361,13 +361,13 @@ fun WinbuVidioPosterCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
                         .background(
                             if (badge.equals("FILM", true) || badge.equals("MOVIE", true))
                                 WinbuColors.VidioRed
                             else Color(0xCC0A0E17)
                         )
-                        .border(0.5.dp, WinbuColors.GlassBorderBright, RoundedCornerShape(6.dp))
+                        .border(0.5.dp, WinbuColors.GlassBorderBright, CircleShape)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -386,7 +386,7 @@ fun WinbuVidioPosterCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
                         .background(Color(0xC20A0E17))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
@@ -411,7 +411,7 @@ fun WinbuVidioPosterCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 8.dp, bottom = 6.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(
                             Brush.linearGradient(
                                 listOf(WinbuColors.VidioRed, WinbuColors.VidioRedDark)
@@ -600,7 +600,7 @@ fun WinbuLandscapeEpisodeCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
                         .background(WinbuColors.VidioRed)
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {

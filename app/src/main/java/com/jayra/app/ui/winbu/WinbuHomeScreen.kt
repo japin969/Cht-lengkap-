@@ -383,7 +383,7 @@ private fun WinbuHomeTab(
                     fontSize = 13.sp,
                     color = WinbuColors.VidioRed,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .winbuSpringClickable { onOpenCatalog(activeLabel, state.selectedCategoryKey) }
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 )
@@ -684,7 +684,7 @@ private fun WinbuHeroBannerCard(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(12.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(WinbuColors.VidioRed)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
@@ -716,7 +716,7 @@ private fun WinbuHeroBannerCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(WinbuColors.VidioRed)
                         .winbuSpringClickable(onClick = onPlay)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -740,7 +740,7 @@ private fun WinbuHeroBannerCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(30.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .winbuGlassSurface(cornerRadius = 10.dp, fillColor = Color(0x991A2234))
                         .winbuSpringClickable(onClick = onToggleSave)
                 ) {

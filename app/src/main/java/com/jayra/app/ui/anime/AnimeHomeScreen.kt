@@ -56,6 +56,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -328,8 +330,9 @@ private fun NetflixTopHeader(
     selectedCategory: String = "Semua",
     onSelectCategory: (String) -> Unit = {}
 ) {
+    val topBase = if (NetflixColors.isDarkTheme) Color(0xE6000000) else Color(0xE6F5F5F7)
     val headerBg by animateColorAsState(
-        targetValue = if (isScrolled) Color(0xF2080808) else Color(0x88000000),
+        targetValue = if (isScrolled) NetflixColors.FrostedBar else topBase.copy(alpha = 0.55f),
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "netflix_header_bg"
     )
@@ -339,7 +342,7 @@ private fun NetflixTopHeader(
             .background(
                 Brush.verticalGradient(
                     if (isScrolled) listOf(headerBg, headerBg)
-                    else listOf(Color(0xE6000000), headerBg, Color.Transparent)
+                    else listOf(topBase, headerBg, Color.Transparent)
                 )
             )
             .statusBarsPadding()
@@ -364,7 +367,7 @@ private fun NetflixTopHeader(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Keluar Anime",
-                            tint = Color.White,
+                            tint = NetflixColors.TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -377,26 +380,46 @@ private fun NetflixTopHeader(
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         letterSpacing = 0.3.sp,
-                        color = Color.White
+                        color = NetflixColors.TextPrimary
                     )
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x2EFFFFFF))
-                    .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
-                    .iosSpringClickable(pressedScale = 0.88f, onClick = onOpenSearch),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Cari Anime",
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp)
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(NetflixColors.SurfaceElevated.copy(alpha = 0.72f))
+                        .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                        .iosSpringClickable(pressedScale = 0.88f) {
+                            NetflixColors.isDarkTheme = !NetflixColors.isDarkTheme
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (NetflixColors.isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = "Ganti Tema",
+                        tint = NetflixColors.TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(NetflixColors.SurfaceElevated.copy(alpha = 0.72f))
+                        .border(0.5.dp, NetflixColors.HairlineBorder, CircleShape)
+                        .iosSpringClickable(pressedScale = 0.88f, onClick = onOpenSearch),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Cari Anime",
+                        tint = NetflixColors.TextPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
         }
 
@@ -474,7 +497,7 @@ private fun NetflixHomeTab(
                         text = "Coba Lagi",
                         fontFamily = SFProFontFamily,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = NetflixColors.TextPrimary
                     )
                 }
             }
@@ -489,8 +512,8 @@ private fun NetflixHomeTab(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color(0xFF260609),
-                            0.38f to Color(0xFF0C0506),
+                            0.0f to if (NetflixColors.isDarkTheme) Color(0xFF260609) else Color(0xFFFFECEE),
+                            0.38f to if (NetflixColors.isDarkTheme) Color(0xFF0C0506) else Color(0xFFF9F1F2),
                             0.65f to NetflixColors.Black
                         )
                     )
@@ -520,9 +543,9 @@ private fun NetflixHomeTab(
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(NetflixColors.SurfaceElevated)
-                                    .border(0.5.dp, NetflixColors.Red.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                    .border(0.5.dp, NetflixColors.Red.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -568,7 +591,7 @@ private fun NetflixHomeTab(
                                         fontFamily = SFProFontFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 12.sp,
-                                        color = Color.White
+                                        color = NetflixColors.TextPrimary
                                     )
                                 }
                             }
@@ -817,7 +840,7 @@ private fun NetflixBillboardHero(
                 fontWeight = FontWeight.Bold,
                 fontSize = 24.sp,
                 lineHeight = 28.sp,
-                color = Color.White,
+                color = NetflixColors.TextPrimary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -849,7 +872,7 @@ private fun NetflixBillboardHero(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(Color.White)
                         .iosSpringClickable(pressedScale = 0.94f, onClick = onPlay)
                 ) {
@@ -875,15 +898,15 @@ private fun NetflixBillboardHero(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(Color(0x33FFFFFF))
-                        .border(0.6.dp, NetflixColors.HairlineBorder, RoundedCornerShape(14.dp))
+                        .border(0.6.dp, NetflixColors.HairlineBorder, RoundedCornerShape(16.dp))
                         .iosSpringClickable(pressedScale = 0.94f, onClick = onToggleMyList)
                 ) {
                     Icon(
                         imageVector = if (inMyList) Icons.Rounded.Check else Icons.Rounded.Add,
                         contentDescription = "Daftar Saya",
-                        tint = Color.White,
+                        tint = NetflixColors.TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
@@ -892,23 +915,23 @@ private fun NetflixBillboardHero(
                         fontFamily = SFProFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
-                        color = Color.White
+                        color = NetflixColors.TextPrimary
                     )
                 }
 
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(Color(0x33FFFFFF))
-                        .border(0.6.dp, NetflixColors.HairlineBorder, RoundedCornerShape(14.dp))
+                        .border(0.6.dp, NetflixColors.HairlineBorder, RoundedCornerShape(16.dp))
                         .iosSpringClickable(pressedScale = 0.9f, onClick = onInfo),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Info,
                         contentDescription = "Detail",
-                        tint = Color.White,
+                        tint = NetflixColors.TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -930,7 +953,7 @@ private fun NetflixContinueWatchingRow(
             fontFamily = SFProFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 17.sp,
-            color = Color.White,
+            color = NetflixColors.TextPrimary,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
         Spacer(modifier = Modifier.height(10.dp))
@@ -946,7 +969,7 @@ private fun NetflixContinueWatchingRow(
                         .crossfade(120)
                         .build()
                 }
-                val tileShape = RoundedCornerShape(14.dp)
+                val tileShape = RoundedCornerShape(16.dp)
                 Column(
                     modifier = Modifier
                         .width(156.dp)
@@ -994,7 +1017,7 @@ private fun NetflixContinueWatchingRow(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            color = Color.White,
+                            color = NetflixColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1035,7 +1058,7 @@ private fun NetflixCarouselRow(
                 fontFamily = SFProFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
-                color = Color.White
+                color = NetflixColors.TextPrimary
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1175,7 +1198,7 @@ private fun NetflixNewAndHotTab(
                                     fontFamily = SFProFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 17.sp,
-                                    color = Color.White,
+                                    color = NetflixColors.TextPrimary,
                                     modifier = Modifier.weight(1f)
                                 )
                                 val saved = viewModel.isInMyList(item.resolvedSlug)
@@ -1190,7 +1213,7 @@ private fun NetflixNewAndHotTab(
                                     Icon(
                                         imageVector = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
                                         contentDescription = "Ingatkan Saya",
-                                        tint = Color.White,
+                                        tint = NetflixColors.TextPrimary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1231,7 +1254,7 @@ private fun NetflixNewAndHotTab(
                                 fontFamily = SFProFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
-                                color = Color.White
+                                color = NetflixColors.TextPrimary
                             )
                         }
                     }
@@ -1297,7 +1320,7 @@ private fun NetflixExploreTab(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            color = Color.White
+                            color = NetflixColors.TextPrimary
                         )
                         Text(
                             text = "Reset",
@@ -1416,7 +1439,7 @@ private fun NetflixExploreTab(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
-                            color = Color.White
+                            color = NetflixColors.TextPrimary
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1458,7 +1481,7 @@ private fun NetflixExploreTab(
                                     fontFamily = SFProFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
-                                    color = Color.White
+                                    color = NetflixColors.TextPrimary
                                 )
                             }
                         }
@@ -1527,7 +1550,7 @@ private fun TaxonomySelectorRow(
                         fontFamily = SFProFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
-                        color = Color.White
+                        color = NetflixColors.TextPrimary
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Box(
@@ -1541,7 +1564,7 @@ private fun TaxonomySelectorRow(
                         Icon(
                             imageVector = Icons.Rounded.NorthEast,
                             contentDescription = "Buka Katalog",
-                            tint = Color.White,
+                            tint = NetflixColors.TextPrimary,
                             modifier = Modifier.size(11.dp)
                         )
                     }
@@ -1603,7 +1626,7 @@ private fun NetflixMyListTab(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
-                            color = Color.White
+                            color = NetflixColors.TextPrimary
                         )
                     }
                     items(state.myList.chunked(3)) { rowItems ->
@@ -1661,7 +1684,7 @@ private fun NetflixSearchOverlay(
                     .iosSpringClickable(pressedScale = 0.88f, onClick = onClose),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Tutup", tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Tutup", tint = NetflixColors.TextPrimary, modifier = Modifier.size(18.dp))
             }
             BasicTextField(
                 value = state.searchQuery,
@@ -1670,7 +1693,7 @@ private fun NetflixSearchOverlay(
                 textStyle = TextStyle(
                     fontFamily = SFProFontFamily,
                     fontSize = 15.sp,
-                    color = Color.White
+                    color = NetflixColors.TextPrimary
                 ),
                 cursorBrush = SolidColor(NetflixColors.Red),
                 decorationBox = { inner ->
@@ -1720,7 +1743,7 @@ private fun NetflixSearchOverlay(
                             text = sug.displayTitle,
                             fontFamily = SFProFontFamily,
                             fontSize = 12.sp,
-                            color = Color.White,
+                            color = NetflixColors.TextPrimary,
                             maxLines = 1
                         )
                     }
@@ -1799,7 +1822,7 @@ private fun NetflixCatalogScreen(
                     .iosSpringClickable(pressedScale = 0.88f, onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = NetflixColors.TextPrimary, modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1807,7 +1830,7 @@ private fun NetflixCatalogScreen(
                     fontFamily = SFProFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = Color.White
+                    color = NetflixColors.TextPrimary
                 )
                 state.genreDetail?.description?.takeIf { it.isNotBlank() }?.let { desc ->
                     Text(
@@ -1845,9 +1868,9 @@ private fun NetflixCatalogScreen(
                     .padding(16.dp)
                     .fillMaxWidth()
                     .height(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(NetflixColors.SurfaceElevated)
-                    .border(0.5.dp, NetflixColors.HairlineBorder, RoundedCornerShape(14.dp))
+                    .border(0.5.dp, NetflixColors.HairlineBorder, RoundedCornerShape(16.dp))
                     .iosSpringClickable(pressedScale = 0.96f, onClick = onLoadMore),
                 contentAlignment = Alignment.Center
             ) {
@@ -1855,7 +1878,7 @@ private fun NetflixCatalogScreen(
                     text = if (state.isCatalogLoading) "Memuat..." else "Muat Halaman Berikutnya",
                     fontFamily = SFProFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    color = NetflixColors.TextPrimary
                 )
             }
         }
@@ -1932,7 +1955,7 @@ private fun NetflixTooltipModal(
                         modifier = Modifier
                             .width(90.dp)
                             .height(128.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -1945,7 +1968,7 @@ private fun NetflixTooltipModal(
                                 fontFamily = SFProFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
-                                color = Color.White,
+                                color = NetflixColors.TextPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             Box(
@@ -1993,18 +2016,18 @@ private fun NetflixTooltipModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(NetflixColors.Red)
                         .iosSpringClickable(pressedScale = 0.96f) { onOpenDetail(tooltip.slug.orEmpty()) }
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White)
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = NetflixColors.TextPrimary)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Buka Halaman & Episode",
                         fontFamily = SFProFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = Color.White
+                        color = NetflixColors.TextPrimary
                     )
                 }
             }

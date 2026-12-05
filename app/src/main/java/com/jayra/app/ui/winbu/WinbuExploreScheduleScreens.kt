@@ -297,7 +297,7 @@ fun WinbuMyListTab(
                     modifier = Modifier
                         .weight(1f)
                         .height(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(bg)
                         .winbuSpringClickable(pressedScale = 0.96f) { activeSegment = idx }
                 ) {

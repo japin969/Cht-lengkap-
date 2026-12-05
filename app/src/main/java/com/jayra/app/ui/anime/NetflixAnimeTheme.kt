@@ -28,6 +28,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -61,39 +64,45 @@ import com.jayra.app.ui.theme.SFProFontFamily
 import com.jayra.app.ui.theme.Typography
 
 object NetflixColors {
-    val Black = Color(0xFF000000)
-    val Background = Color(0xFF08080A)
-    val Surface = Color(0xFF141416)
-    val SurfaceElevated = Color(0xFF1E1E22)
-    val SurfaceHighlight = Color(0xFF2C2C32)
-    val FrostedBar = Color(0xEB101013)
+    var isDarkTheme by mutableStateOf(true)
+    val Black: Color get() = if (isDarkTheme) Color(0xFF000000) else Color(0xFFF5F5F7)
+    val Background: Color get() = if (isDarkTheme) Color(0xFF08080A) else Color(0xFFF2F2F7)
+    val Surface: Color get() = if (isDarkTheme) Color(0xFF141416) else Color(0xFFFFFFFF)
+    val SurfaceElevated: Color get() = if (isDarkTheme) Color(0xFF1E1E22) else Color(0xFFE5E5EA)
+    val SurfaceHighlight: Color get() = if (isDarkTheme) Color(0xFF2C2C32) else Color(0xFFD1D1D6)
+    val FrostedBar: Color get() = if (isDarkTheme) Color(0xEB101013) else Color(0xF2FFFFFF)
     val Red = Color(0xFFE50914)
     val RedDark = Color(0xFFB20710)
     val MatchGreen = Color(0xFF34C759)
-    val TextPrimary = Color(0xFFFFFFFF)
-    val TextSecondary = Color(0xFFAEAEB2)
-    val TextMuted = Color(0xFF6E6E73)
-    val HairlineBorder = Color(0x26FFFFFF)
+    val TextPrimary: Color get() = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF111113)
+    val TextSecondary: Color get() = if (isDarkTheme) Color(0xFFAEAEB2) else Color(0xFF5C5C62)
+    val TextMuted: Color get() = if (isDarkTheme) Color(0xFF6E6E73) else Color(0xFF8E8E93)
+    val HairlineBorder: Color get() = if (isDarkTheme) Color(0x26FFFFFF) else Color(0x1C000000)
 }
-
-private val NetflixColorScheme = darkColorScheme(
-    primary = NetflixColors.Red,
-    onPrimary = Color.White,
-    secondary = NetflixColors.SurfaceElevated,
-    onSecondary = Color.White,
-    background = NetflixColors.Black,
-    onBackground = NetflixColors.TextPrimary,
-    surface = NetflixColors.Surface,
-    onSurface = NetflixColors.TextPrimary,
-    surfaceVariant = NetflixColors.SurfaceElevated,
-    onSurfaceVariant = NetflixColors.TextSecondary,
-    outline = NetflixColors.HairlineBorder
-)
 
 @Composable
 fun NetflixAnimeTheme(content: @Composable () -> Unit) {
+    val scheme = if (NetflixColors.isDarkTheme) {
+        darkColorScheme(
+            primary = NetflixColors.Red, onPrimary = Color.White,
+            secondary = NetflixColors.SurfaceElevated, onSecondary = Color.White,
+            background = NetflixColors.Black, onBackground = NetflixColors.TextPrimary,
+            surface = NetflixColors.Surface, onSurface = NetflixColors.TextPrimary,
+            surfaceVariant = NetflixColors.SurfaceElevated, onSurfaceVariant = NetflixColors.TextSecondary,
+            outline = NetflixColors.HairlineBorder
+        )
+    } else {
+        lightColorScheme(
+            primary = NetflixColors.Red, onPrimary = Color.White,
+            secondary = NetflixColors.SurfaceElevated, onSecondary = NetflixColors.TextPrimary,
+            background = NetflixColors.Black, onBackground = NetflixColors.TextPrimary,
+            surface = NetflixColors.Surface, onSurface = NetflixColors.TextPrimary,
+            surfaceVariant = NetflixColors.SurfaceElevated, onSurfaceVariant = NetflixColors.TextSecondary,
+            outline = NetflixColors.HairlineBorder
+        )
+    }
     MaterialTheme(
-        colorScheme = NetflixColorScheme,
+        colorScheme = scheme,
         typography = Typography,
         content = content
     )
@@ -137,7 +146,7 @@ fun Modifier.iosSpringClickable(
 @Composable
 fun AuralyseShimmerBox(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(14.dp)
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp)
 ) {
     val transition = rememberInfiniteTransition(label = "auralyse_shimmer")
     val translateAnim by transition.animateFloat(
@@ -197,13 +206,13 @@ fun NetflixMonogramBadge(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(28.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(NetflixColors.Red, NetflixColors.RedDark)
                 )
             )
-            .border(0.5.dp, Color(0x44FFFFFF), RoundedCornerShape(14.dp)),
+            .border(0.5.dp, Color(0x44FFFFFF), RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center
     ) {
         Text(

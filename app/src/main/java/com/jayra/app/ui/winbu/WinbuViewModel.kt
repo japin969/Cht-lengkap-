@@ -220,7 +220,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                             prefs.edit().putString(KEY_HOME_CACHE, homeAdapter.toJson(data)).apply()
                         }
                     }
-                    // Secondary rails loaded on demand when user selects category pill
+                    if (forceRefresh || _homeState.value.populerRail.isEmpty()) loadSecondaryHomeRails()
                 } else {
                     _homeState.update {
                         it.copy(isLoading = false, error = "Server sedang dalam gangguan")
@@ -239,16 +239,22 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadSecondaryHomeRails() {
         viewModelScope.launch(Dispatchers.IO) {
-            val donghuaDef = async { runCatching { api.getAnimeDonghua(1).resolveItems() }.getOrDefault(emptyList()) }
-            val updateDef = async { runCatching { api.getUpdate(1).resolveItems() }.getOrDefault(emptyList()) }
-            val ongoingDef = async { runCatching { api.getOngoing(1).resolveItems() }.getOrDefault(emptyList()) }
-            val populerDef = async { runCatching { api.getPopuler(1).resolveItems() }.getOrDefault(emptyList()) }
+            delay(450L)
+            val populer = runCatching { api.getPopuler(1).resolveItems() }.getOrDefault(emptyList())
+            val ongoing = runCatching { api.getOngoing(1).resolveItems() }.getOrDefault(emptyList())
             _homeState.update {
                 it.copy(
-                    donghuaRail = donghuaDef.await(),
-                    updateRail = updateDef.await(),
-                    ongoingRail = ongoingDef.await(),
-                    populerRail = populerDef.await()
+                    populerRail = populer.ifEmpty { it.populerRail },
+                    ongoingRail = ongoing.ifEmpty { it.ongoingRail }
+                )
+            }
+            delay(500L)
+            val update = runCatching { api.getUpdate(1).resolveItems() }.getOrDefault(emptyList())
+            val donghua = runCatching { api.getAnimeDonghua(1).resolveItems() }.getOrDefault(emptyList())
+            _homeState.update {
+                it.copy(
+                    updateRail = update.ifEmpty { it.updateRail },
+                    donghuaRail = donghua.ifEmpty { it.donghuaRail }
                 )
             }
         }
@@ -805,22 +811,23 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         downloads: List<WinbuDownloadGroup>,
         out: MutableList<WinbuServerOption>
     ) {
+        val supportedHosts = listOf(
+            "pixeldrain.com", "drive.google.com", "krakenfiles.com",
+            "mp4upload.com", "yourupload.com", "streamtape", "dood", "mixdrop", "fileditch"
+        )
         downloads.forEachIndexed { gIdx, group ->
             val res = group.resolution?.takeIf { it.isNotBlank() } ?: "HD"
             group.links.orEmpty().forEachIndexed { lIdx, link ->
                 val url = link.url?.trim().orEmpty()
-                if (url.contains("pixeldrain.com/u/", ignoreCase = true)) {
+                val lower = url.lowercase()
+                if (lower.contains("pixeldrain.com/u/")) {
                     val fileId = url.substringAfterLast("/").substringBefore("?")
                     if (fileId.isNotBlank()) {
-                        out.add(
-                            WinbuServerOption(
-                                id = "pd_${gIdx}_$lIdx",
-                                label = "Pixeldrain $res",
-                                resolution = res,
-                                directUrl = "https://pixeldrain.com/api/file/$fileId"
-                            )
-                        )
+                        out.add(WinbuServerOption(id = "pd_${gIdx}_$lIdx", label = "Pixeldrain $res", resolution = res, directUrl = "https://pixeldrain.com/api/file/$fileId"))
                     }
+                } else if (supportedHosts.any { lower.contains(it) }) {
+                    val srvName = link.server?.trim()?.takeIf { it.isNotBlank() } ?: "Mirror"
+                    out.add(WinbuServerOption(id = "dl_${gIdx}_$lIdx", label = "$srvName $res", resolution = res, directUrl = url))
                 }
             }
         }
@@ -838,7 +845,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         }
         val direct = res.embedUrl?.trim()?.takeIf { it.isNotBlank() }
         val html = res.html.orEmpty()
-        val raw = direct ?: Regex("""<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1) ?: Regex("""src=["']([^"']+)["']""").find(html)?.groupValues?.getOrNull(1)
+        val raw = direct ?: Regex("""<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1) ?: Regex("""<source[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1) ?: Regex("""https?://[^\s"'<>\\]+\.(?:mp4|m3u8|mpd)(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE).find(html)?.value ?: Regex("""src=["']([^"']+)["']""").find(html)?.groupValues?.getOrNull(1)
         val extracted = raw?.trim()?.let { if (it.startsWith("//")) "https:$it" else it }
         if (!extracted.isNullOrBlank()) {
             embedUrlCache[cacheKey] = extracted
@@ -848,20 +855,30 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun resolveOptionToStreams(option: WinbuServerOption): List<AnimeStreamServer> {
         if (!option.directUrl.isNullOrBlank()) {
-            val headers = if (option.directUrl.contains("pixeldrain.com", ignoreCase = true)) {
-                mapOf("Referer" to "https://pixeldrain.com/")
-            } else {
-                emptyMap()
-            }
-            return listOf(
-                AnimeStreamServer(
-                    name = option.label,
-                    quality = option.resolution,
-                    url = option.directUrl,
-                    isDirectStream = true,
-                    headers = headers
+            if (com.jayra.app.data.JayraStreamExtractor.isDirectVideoUrl(option.directUrl)) {
+                val headers = if (option.directUrl.contains("pixeldrain.com", ignoreCase = true)) {
+                    mapOf("Referer" to "https://pixeldrain.com/")
+                } else {
+                    emptyMap()
+                }
+                return listOf(
+                    AnimeStreamServer(
+                        name = option.label,
+                        quality = option.resolution,
+                        url = option.directUrl,
+                        isDirectStream = true,
+                        headers = headers
+                    )
                 )
-            )
+            }
+            return runCatching {
+                com.jayra.app.data.JayraStreamExtractor.extract(
+                    rawUrl = option.directUrl,
+                    serverName = option.label,
+                    quality = option.resolution,
+                    referer = "https://winbu.org/"
+                )
+            }.getOrDefault(emptyList())
         }
         val embed = runCatching { fetchRawEmbedUrl(option) }.getOrNull() ?: return emptyList()
         return runCatching {

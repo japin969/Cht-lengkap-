@@ -102,7 +102,7 @@ fun WinbuDetailScreen(
                             .padding(horizontal = 16.dp)
                             .fillMaxWidth(0.75f)
                             .height(26.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(14.dp))
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     WinbuVidioShimmerBox(
@@ -409,12 +409,12 @@ private fun WinbuMetaPill(text: String, isGold: Boolean = false) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(if (isGold) WinbuColors.VidioGold.copy(alpha = 0.18f) else WinbuColors.SurfaceElevated)
             .border(
                 width = 0.6.dp,
                 color = if (isGold) WinbuColors.VidioGold.copy(alpha = 0.5f) else WinbuColors.GlassBorderDim,
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(14.dp)
             )
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
@@ -523,7 +523,7 @@ fun WinbuPlayerScreen(
 
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(WinbuColors.SurfaceElevated)
                                     .winbuSpringClickable { viewModel.autoFallbackNextServer() }
                                     .padding(horizontal = 14.dp, vertical = 9.dp)
@@ -595,8 +595,8 @@ fun WinbuPlayerScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xDD1A1A1A), RoundedCornerShape(12.dp))
-                            .border(0.5.dp, Color(0x33FF6B60), RoundedCornerShape(12.dp))
+                            .background(Color(0xDD1A1A1A), RoundedCornerShape(16.dp))
+                            .border(0.5.dp, Color(0x33FF6B60), RoundedCornerShape(16.dp))
                             .padding(12.dp)
                     ) {
                         Row(
@@ -612,7 +612,7 @@ fun WinbuPlayerScreen(
                             )
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(Color(0x33FFFFFF))
                                     .winbuSpringClickable { expanded = !expanded }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -639,7 +639,7 @@ fun WinbuPlayerScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(Color(0x33FFFFFF))
                                     .winbuSpringClickable {
                                         clipboard.setPrimaryClip(ClipData.newPlainText("stream_errors", allText))
