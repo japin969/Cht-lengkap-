@@ -80,6 +80,10 @@ object NetworkClient {
         val h = hostname.lowercase()
         return h.endsWith("animekompi.sbs") ||
             h.endsWith("pixeldrain.com") ||
+            h.contains("filedon") ||
+            h.contains("strp2p") ||
+            h.contains("short.icu") ||
+            h.endsWith("r2.cloudflarestorage.com") ||
             h.endsWith("mp4upload.com") ||
             h.endsWith("anichin-player.web.id") ||
             h.contains("vidhide") ||

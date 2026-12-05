@@ -224,7 +224,8 @@ fun WinbuPosterImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    crossfadeDurationMs: Int = 260
+    crossfadeDurationMs: Int = 220,
+    isHero: Boolean = false
 ) {
     val context = LocalContext.current
     val loader = remember(context) { NetworkClient.imageLoader(context) }
@@ -237,6 +238,7 @@ fun WinbuPosterImage(
     val request = remember(url, context, crossfadeDurationMs) {
         ImageRequest.Builder(context)
             .data(url)
+            .size(if (isHero) 960 else 420, if (isHero) 1100 else 620)
             .crossfade(crossfadeDurationMs)
             .build()
     }

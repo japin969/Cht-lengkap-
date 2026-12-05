@@ -225,6 +225,8 @@ object JayraStreamExtractor {
             isBloggerUrl(url) -> extractBlogger(url, client)
             lower.contains("drive.google.com/") -> extractGoogleDrive(url, serverLabel, defaultQuality)
             lower.contains("pixeldrain.com/") -> extractPixeldrain(url, serverLabel, defaultQuality)
+            lower.contains("filedon.co/") -> extractFiledon(client, url, serverLabel, defaultQuality, referer)
+            lower.contains("strp2p.com/") -> extractStrp2p(client, url, serverLabel, defaultQuality)
             lower.contains("ok.ru/videoembed/") || lower.contains("ok.ru/video/") ||
                 lower.contains("odnoklassniki.ru/video") -> extractOkRuPage(client, url, serverLabel)
             lower.contains("rumble.com/embed/") -> extractRumbleStreams(client, url, serverLabel)
@@ -251,6 +253,69 @@ object JayraStreamExtractor {
                 referer = "https://drive.google.com/"
             )
         )
+    }
+
+    private fun extractFiledon(
+        client: OkHttpClient,
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?,
+        referer: String
+    ): List<AnimeStreamServer> {
+        val page = downloadWebpage(client, url, referer) ?: return emptyList()
+        val m = Regex("""data-page=["']([^"']+)["']""").find(page.body) ?: return emptyList()
+        val rawJson = org.jsoup.parser.Parser.unescapeEntities(m.groupValues[1], false)
+        val props = runCatching { JSONObject(rawJson).optJSONObject("props") }.getOrNull() ?: return emptyList()
+        val directUrl = props.optString("url").trim().takeIf { it.startsWith("http") }
+        val media = props.optJSONObject("media")
+        val hlsUrl = media?.optString("hls_url")?.trim()?.takeIf { it.startsWith("http") }
+        val previewUrl = media?.optString("preview_url")?.trim()?.takeIf { it.startsWith("http") }
+        val out = mutableListOf<AnimeStreamServer>()
+        if (directUrl != null) {
+            out.add(makeServer(serverLabel.ifBlank { "Filedon" }, defaultQuality ?: inferQualityLabel(directUrl), directUrl, "https://filedon.co/"))
+        }
+        if (hlsUrl != null) {
+            out.add(makeServer(serverLabel.ifBlank { "Filedon HLS" }, defaultQuality ?: "HD", hlsUrl, "https://filedon.co/"))
+        }
+        if (out.isEmpty() && previewUrl != null) {
+            out.add(makeServer(serverLabel.ifBlank { "Filedon" }, defaultQuality ?: "HD", previewUrl, "https://filedon.co/"))
+        }
+        return out
+    }
+
+    private fun extractStrp2p(
+        client: OkHttpClient,
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?
+    ): List<AnimeStreamServer> {
+        val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return emptyList()
+        val file1 = parsed.fragment?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val scheme = parsed.scheme ?: "https"
+        val host = parsed.host ?: return emptyList()
+        val origin = "$scheme://$host/"
+        val apiUrl = "${origin}api/public/resolve?file1=${Uri.encode(file1)}"
+        val req = Request.Builder()
+            .url(apiUrl)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .header("Referer", origin)
+            .header("Accept", "application/json")
+            .build()
+        val body = runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) null else resp.body?.string()
+            }
+        }.getOrNull() ?: return emptyList()
+        val resolved = runCatching {
+            val j = JSONObject(body)
+            j.optString("url").ifBlank { j.optString("file") }.ifBlank { j.optString("stream") }
+        }.getOrNull()?.trim().orEmpty()
+        if (!resolved.startsWith("http")) return emptyList()
+        return if (isDirectVideoUrl(resolved)) {
+            listOf(makeServer(serverLabel.ifBlank { "P2P" }, defaultQuality ?: inferQualityLabel(resolved), resolved, origin))
+        } else {
+            extract(resolved, serverLabel, defaultQuality, referer = origin)
+        }
     }
 
     private fun extractPixeldrain(

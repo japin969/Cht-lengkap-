@@ -1218,6 +1218,10 @@ fun JayraCustomExoPlayer(
     var playbackSpeed by remember(videoUrl) { mutableStateOf(1.0f) }
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var playerBounds by remember { mutableStateOf<AndroidRect?>(null) }
+    var showControls by remember(videoUrl) { mutableStateOf(true) }
+    var isPlayingNow by remember(videoUrl) { mutableStateOf(false) }
+    var posMs by remember(videoUrl) { mutableStateOf(0L) }
+    var durMs by remember(videoUrl) { mutableStateOf(0L) }
     val currentOnAutoFallback by rememberUpdatedState(onAutoFallbackNext)
     val currentOnStreamError by rememberUpdatedState(onStreamError)
     val currentSourceLabel by rememberUpdatedState(sourceLabel)
@@ -1297,6 +1301,7 @@ fun JayraCustomExoPlayer(
                         }
 
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            isPlayingNow = isPlaying
                             JayraPipManager.updateAutoPipParams(context, isPlaying, playerBounds)
                         }
 
@@ -1370,6 +1375,21 @@ fun JayraCustomExoPlayer(
         }
     }
 
+    LaunchedEffect(exoPlayer, showControls, isPlayingNow) {
+        while (exoPlayer != null) {
+            posMs = runCatching { exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+            durMs = runCatching { exoPlayer.duration.coerceAtLeast(0L) }.getOrDefault(0L)
+            delay(500L)
+        }
+    }
+
+    LaunchedEffect(showControls, isPlayingNow, speedMenuExpanded) {
+        if (showControls && isPlayingNow && !speedMenuExpanded) {
+            delay(3_500L)
+            showControls = false
+        }
+    }
+
     LaunchedEffect(isInPip) {
         if (isInPip) {
             speedMenuExpanded = false
@@ -1386,6 +1406,12 @@ fun JayraCustomExoPlayer(
     Box(
         modifier = modifier
             .background(Color.Black)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) {
+                if (!isInPip) showControls = !showControls
+            }
             .onGloballyPositioned { coords ->
                 if (!coords.isAttached) return@onGloballyPositioned
                 runCatching {
@@ -1409,7 +1435,7 @@ fun JayraCustomExoPlayer(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         player = exoPlayer
-                        useController = !isInPip
+                        useController = false
                         keepScreenOn = true
                         setKeepContentOnPlayerReset(true)
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
@@ -1420,13 +1446,148 @@ fun JayraCustomExoPlayer(
                     if (view.player !== exoPlayer) {
                         view.player = exoPlayer
                     }
-                    view.useController = !isInPip
+                    view.useController = false
                 },
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        if (!isInPip && exoPlayer != null && playerErrorMsg == null) {
+
+        AnimatedVisibility(
+            visible = !isInPip && showControls && exoPlayer != null && playerErrorMsg == null && !isBuffering,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0x66000000),
+                            0.35f to Color(0x22000000),
+                            0.7f to Color(0x22000000),
+                            1.0f to Color(0xAA000000)
+                        )
+                    )
+            ) {
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x88000000))
+                            .border(0.6.dp, Color(0x44FFFFFF), CircleShape)
+                            .iosSpringClickable(pressedScale = 0.88f) {
+                                exoPlayer?.let { p -> p.seekTo((p.currentPosition - 10_000L).coerceAtLeast(0L)) }
+                            }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Replay10,
+                            contentDescription = "Mundur 10 detik",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xB8000000))
+                            .border(0.8.dp, Color(0x66FFFFFF), CircleShape)
+                            .iosSpringClickable(pressedScale = 0.88f) {
+                                exoPlayer?.let { p ->
+                                    if (p.isPlaying) p.pause() else p.play()
+                                }
+                            }
+                    ) {
+                        Icon(
+                            imageVector = if (isPlayingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlayingNow) "Jeda" else "Putar",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x88000000))
+                            .border(0.6.dp, Color(0x44FFFFFF), CircleShape)
+                            .iosSpringClickable(pressedScale = 0.88f) {
+                                exoPlayer?.let { p ->
+                                    val maxPos = p.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                                    p.seekTo((p.currentPosition + 10_000L).coerceAtMost(maxPos))
+                                }
+                            }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Forward10,
+                            contentDescription = "Maju 10 detik",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                if (durMs > 0L) {
+                    fun fmtTime(ms: Long): String {
+                        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+                        val m = totalSec / 60L
+                        val sec = totalSec % 60L
+                        return String.format("%02d:%02d", m, sec)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = fmtTime(posMs),
+                            fontFamily = SFProFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White
+                        )
+                        Slider(
+                            value = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f),
+                            onValueChange = { frac ->
+                                val target = (frac * durMs).toLong()
+                                posMs = target
+                                exoPlayer?.seekTo(target)
+                            },
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color(0xFFE50914),
+                                inactiveTrackColor = Color(0x44FFFFFF)
+                            ),
+                            modifier = Modifier.weight(1f).height(24.dp)
+                        )
+                        Text(
+                            text = fmtTime(durMs),
+                            fontFamily = SFProFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!isInPip && exoPlayer != null && playerErrorMsg == null && showControls) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

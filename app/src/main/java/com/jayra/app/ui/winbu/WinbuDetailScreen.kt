@@ -147,6 +147,7 @@ fun WinbuDetailScreen(
                             WinbuPosterImage(
                                 url = detail.bestImage,
                                 contentDescription = detail.displayTitle,
+                                isHero = true,
                                 modifier = Modifier.fillMaxSize()
                             )
                             Box(

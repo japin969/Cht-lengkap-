@@ -550,7 +550,14 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 applyPrefetchedEpisode(episodeId, titleHint, cached)
                 return@launch
             }
-            val epRes = withContext(Dispatchers.IO) { runCatching { api.getEpisodeDetail(episodeId).data ?: WinbuDirectScraper.fetchEpisodeFallback(episodeId) }.recoverCatching { WinbuDirectScraper.fetchEpisodeFallback(episodeId) } }
+            val epRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val apiEp = api.getEpisodeDetail(episodeId).data
+                    if (apiEp == null || (apiEp.streams.isNullOrEmpty() && apiEp.downloads.isNullOrEmpty())) {
+                        WinbuDirectScraper.fetchEpisodeFallback(episodeId) ?: apiEp
+                    } else apiEp
+                }.recoverCatching { WinbuDirectScraper.fetchEpisodeFallback(episodeId) }
+            }
             epRes.onSuccess { epData ->
                 if (epData == null) {
                     _playerState.update { it.copy(isLoading = false, error = "Server sedang dalam gangguan") }
@@ -566,9 +573,16 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadDirectFilmPlayer(episodeId: String, titleHint: String) {
-        val detail = _detailState.value.detail
+        var detail = _detailState.value.detail
             ?: withContext(Dispatchers.IO) { runCatching { api.getFilmDetail(episodeId).data }.getOrNull() }
-        val options = buildFilmServerOptions(detail)
+        var options = buildFilmServerOptions(detail)
+        if (options.isEmpty()) {
+            val scraped = withContext(Dispatchers.IO) { runCatching { WinbuDirectScraper.fetchDetailFallback(episodeId, "film") }.getOrNull() }
+            if (scraped != null) {
+                detail = scraped
+                options = buildFilmServerOptions(scraped)
+            }
+        }
         _playerState.update {
             it.copy(
                 title = detail?.displayTitle ?: titleHint,
@@ -908,6 +922,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         val srvScore = when {
             srv.contains("gdrive") || srv.contains("google") || srv.contains("drive") || srv.contains("blog") -> 0
             srv.contains("pixeldrain") -> 5
+            srv.contains("filedon") -> 6
+            srv.contains("p2p") || srv.contains("strp2p") -> 12
             srv.contains("ok") || srv.contains("rumble") -> 10
             srv.contains("vidhide") || srv.contains("filelions") || srv.contains("streamwish") -> 15
             srv.contains("mp4upload") || srv.contains("dailymotion") -> 25

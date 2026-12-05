@@ -683,6 +683,7 @@ private fun WinbuHeroBannerCard(
         WinbuPosterImage(
             url = item.bestImage,
             contentDescription = item.displayTitle,
+            isHero = true,
             modifier = Modifier.fillMaxSize()
         )
         Box(
