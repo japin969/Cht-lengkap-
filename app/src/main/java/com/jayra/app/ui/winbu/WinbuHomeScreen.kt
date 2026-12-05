@@ -658,7 +658,7 @@ private fun WinbuHeroBannerCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(1.78f)
+            .height(420.dp)
             .clip(RoundedCornerShape(20.dp))
             .border(0.8.dp, WinbuColors.GlassBorderBright, RoundedCornerShape(22.dp))
             .winbuSpringClickable(pressedScale = 0.97f, onClick = onPlay)
@@ -715,25 +715,27 @@ private fun WinbuHeroBannerCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(WinbuColors.VidioRed)
+                        .background(Color.White)
                         .winbuSpringClickable(onClick = onPlay)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        tint = Color.Black,
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Tonton",
+                        text = "Putar",
                         fontFamily = SFProFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = Color.White
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = Color.Black
                     )
                 }
                 Box(

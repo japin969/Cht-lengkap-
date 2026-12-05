@@ -78,14 +78,14 @@ import com.jayra.app.ui.theme.SFProFontFamily
 import com.jayra.app.ui.theme.Typography
 
 object WinbuColors {
-    val Background = Color(0xFF0A0E17)
-    val BackgroundDeep = Color(0xFF060910)
-    val Surface = Color(0xFF121826)
-    val SurfaceElevated = Color(0xFF1A2234)
-    val SurfaceGlass = Color(0xDE131A29)
+    val Background = Color(0xFF000000)
+    val BackgroundDeep = Color(0xFF000000)
+    val Surface = Color(0xFF141416)
+    val SurfaceElevated = Color(0xFF1E1E22)
+    val SurfaceGlass = Color(0xEB101013)
     val SurfaceChip = Color(0xFF212B42)
-    val VidioRed = Color(0xFFFD1C45)
-    val VidioRedDark = Color(0xFFC80E32)
+    val VidioRed = Color(0xFFE50914)
+    val VidioRedDark = Color(0xFFB20710)
     val VidioGold = Color(0xFFFFB800)
     val VidioCyan = Color(0xFF00B4FF)
     val VidioGreen = Color(0xFF30D158)
@@ -471,7 +471,7 @@ fun WinbuFloatingGlassNavBar(
                 .height(64.dp)
                 .winbuGlassSurface(
                     cornerRadius = 32.dp,
-                    fillColor = Color(0xF00F1523),
+                    fillColor = Color(0xEB101013),
                     borderTopColor = Color(0x52FFFFFF),
                     borderBottomColor = Color(0x14FFFFFF)
                 )
