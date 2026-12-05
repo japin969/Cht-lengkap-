@@ -24,7 +24,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
@@ -225,10 +224,11 @@ private fun NetflixMainScaffold(
                 source: NestedScrollSource
             ): Offset {
                 val edgeDelta = available.y
-                val scrollKick = when {
-                    abs(edgeDelta) > 2f -> (edgeDelta / 110f).coerceIn(-1f, 1f)
-                    abs(consumed.y) > 8f -> (consumed.y / 280f).coerceIn(-0.42f, 0.42f)
-                    else -> 0f
+                // Only animate at a true overscroll edge; avoid restarting a spring during every fling frame.
+                val scrollKick = if (abs(edgeDelta) > 2f) {
+                    (edgeDelta / 110f).coerceIn(-1f, 1f)
+                } else {
+                    0f
                 }
                 if (scrollKick != 0f) {
                     navBounceJob?.cancel()
@@ -271,12 +271,8 @@ private fun NetflixMainScaffold(
             AnimatedContent(
                 targetState = state.selectedTab,
                 transitionSpec = {
-                    (fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing)) +
-                        scaleIn(
-                            initialScale = 0.975f,
-                            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-                        )) togetherWith
-                        fadeOut(animationSpec = tween(150, easing = FastOutSlowInEasing))
+                    fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
                 },
                 label = "netflix_tab_crossfade"
             ) { currentTab ->
@@ -745,6 +741,14 @@ private fun NetflixBillboardHero(
     onInfo: () -> Unit
 ) {
     val context = LocalContext.current
+    val imageLoader = remember(context) { NetworkClient.imageLoader(context) }
+    val heroRequest = remember(context, anime.bestBanner) {
+        ImageRequest.Builder(context)
+            .data(anime.bestBanner)
+            .size(960, 1280)
+            .crossfade(false)
+            .build()
+    }
     var isHeroLoaded by remember(anime.bestBanner) { mutableStateOf(false) }
     val heroAlpha by animateFloatAsState(
         targetValue = if (isHeroLoaded) 1f else 0f,
@@ -761,11 +765,8 @@ private fun NetflixBillboardHero(
             .border(0.6.dp, NetflixColors.HairlineBorder, RoundedCornerShape(24.dp))
     ) {
         AsyncImage(
-            imageLoader = NetworkClient.imageLoader(context),
-            model = ImageRequest.Builder(context)
-                .data(anime.bestBanner)
-                .crossfade(260)
-                .build(),
+            imageLoader = imageLoader,
+            model = heroRequest,
             contentDescription = anime.title,
             contentScale = ContentScale.Crop,
             onSuccess = { isHeroLoaded = true },
@@ -922,6 +923,7 @@ private fun NetflixContinueWatchingRow(
     onResume: (ContinueWatchingItem) -> Unit
 ) {
     val context = LocalContext.current
+    val imageLoader = remember(context) { NetworkClient.imageLoader(context) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "Lanjutkan Menonton",
@@ -937,6 +939,13 @@ private fun NetflixContinueWatchingRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(items, key = { "cw_${it.animeSlug}" }) { cw ->
+                val posterRequest = remember(context, cw.posterUrl) {
+                    ImageRequest.Builder(context)
+                        .data(cw.posterUrl)
+                        .size(480, 300)
+                        .crossfade(120)
+                        .build()
+                }
                 val tileShape = RoundedCornerShape(14.dp)
                 Column(
                     modifier = Modifier
@@ -948,8 +957,8 @@ private fun NetflixContinueWatchingRow(
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().height(94.dp)) {
                         AsyncImage(
-            imageLoader = NetworkClient.imageLoader(context),
-            model = ImageRequest.Builder(context).data(cw.posterUrl).crossfade(true).build(),
+                            imageLoader = imageLoader,
+                            model = posterRequest,
                             contentDescription = cw.animeTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -1078,6 +1087,7 @@ private fun NetflixNewAndHotTab(
 ) {
     var mode by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val imageLoader = remember(context) { NetworkClient.imageLoader(context) }
 
     Column(modifier = Modifier.fillMaxSize().background(NetflixColors.Black)) {
         NetflixTopHeader(titleText = "Baru & Populer", onOpenSearch = onOpenSearch)
@@ -1131,6 +1141,13 @@ private fun NetflixNewAndHotTab(
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 itemsIndexed(list, key = { idx, it -> "upc_${idx}_${it.resolvedSlug}" }) { _, item ->
+                    val bannerRequest = remember(context, item.bestBanner) {
+                        ImageRequest.Builder(context)
+                            .data(item.bestBanner)
+                            .size(900, 520)
+                            .crossfade(140)
+                            .build()
+                    }
                     val cardShape = RoundedCornerShape(18.dp)
                     Column(
                         modifier = Modifier
@@ -1141,8 +1158,8 @@ private fun NetflixNewAndHotTab(
                             .iosSpringClickable(pressedScale = 0.97f) { viewModel.openDetail(item.resolvedSlug) }
                     ) {
                         AsyncImage(
-            imageLoader = NetworkClient.imageLoader(context),
-            model = ImageRequest.Builder(context).data(item.bestBanner).crossfade(true).build(),
+                            imageLoader = imageLoader,
+                            model = bannerRequest,
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxWidth().height(195.dp)
@@ -1855,6 +1872,7 @@ private fun NetflixTooltipModal(
     onOpenDetail: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val imageLoader = remember(context) { NetworkClient.imageLoader(context) }
     val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     Box(
@@ -1898,12 +1916,17 @@ private fun NetflixTooltipModal(
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val tooltipPoster = tooltip.poster ?: tooltip.image
+                    val tooltipRequest = remember(context, tooltipPoster) {
+                        ImageRequest.Builder(context)
+                            .data(tooltipPoster)
+                            .size(300, 420)
+                            .crossfade(120)
+                            .build()
+                    }
                     AsyncImage(
-            imageLoader = NetworkClient.imageLoader(context),
-            model = ImageRequest.Builder(context)
-                            .data(tooltip.poster ?: tooltip.image)
-                            .crossfade(true)
-                            .build(),
+                        imageLoader = imageLoader,
+                        model = tooltipRequest,
                         contentDescription = tooltip.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

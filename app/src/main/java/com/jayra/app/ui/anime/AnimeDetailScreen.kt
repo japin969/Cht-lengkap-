@@ -135,6 +135,14 @@ fun AnimeDetailScreen(
                 }
             }
             detail != null -> {
+                val detailImageLoader = remember(context) { NetworkClient.imageLoader(context) }
+                val heroRequest = remember(context, detail.bestBackdrop) {
+                    ImageRequest.Builder(context)
+                        .data(detail.bestBackdrop)
+                        .size(900, 1200)
+                        .crossfade(160)
+                        .build()
+                }
                 val episodes = detail.episodes.orEmpty()
                 val firstEpisode = episodes.lastOrNull() ?: episodes.firstOrNull()
                 val inMyList = viewModel.isInMyList(animeSlug)
@@ -152,11 +160,8 @@ fun AnimeDetailScreen(
                                 .height(420.dp)
                         ) {
                             AsyncImage(
-            imageLoader = NetworkClient.imageLoader(context),
-            model = ImageRequest.Builder(context)
-                                    .data(detail.bestBackdrop)
-                                    .crossfade(true)
-                                    .build(),
+                                imageLoader = detailImageLoader,
+                                model = heroRequest,
                                 contentDescription = detail.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -513,6 +518,14 @@ private fun NetflixEpisodeRowItem(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val imageLoader = remember(context) { NetworkClient.imageLoader(context) }
+    val thumbnailRequest = remember(context, backdropUrl) {
+        ImageRequest.Builder(context)
+            .data(backdropUrl)
+            .size(360, 220)
+            .crossfade(100)
+            .build()
+    }
     val rowShape = RoundedCornerShape(16.dp)
 
     Row(
@@ -534,8 +547,8 @@ private fun NetflixEpisodeRowItem(
                 .background(NetflixColors.SurfaceElevated)
         ) {
             AsyncImage(
-            imageLoader = NetworkClient.imageLoader(context),
-            model = ImageRequest.Builder(context).data(backdropUrl).crossfade(true).build(),
+                imageLoader = imageLoader,
+                model = thumbnailRequest,
                 contentDescription = episode.displayTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

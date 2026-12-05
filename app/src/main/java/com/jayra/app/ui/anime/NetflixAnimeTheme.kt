@@ -225,12 +225,20 @@ fun NetflixPosterTile(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val cardShape = RoundedCornerShape(14.dp)
+    val imageLoader = remember(context) { NetworkClient.imageLoader(context) }
+    val posterRequest = remember(context, anime.bestImage) {
+        ImageRequest.Builder(context)
+            .data(anime.bestImage)
+            .size(320, 460)
+            .crossfade(140)
+            .build()
+    }
+    val cardShape = RoundedCornerShape(16.dp)
 
     Column(
         modifier = modifier
             .width(if (rankNumber != null) 144.dp else 116.dp)
-            .iosSpringClickable(pressedScale = 0.94f, onClick = onClick)
+            .iosSpringClickable(pressedScale = 0.965f, onClick = onClick)
     ) {
         Box(
             modifier = Modifier
@@ -241,12 +249,8 @@ fun NetflixPosterTile(
                 .border(0.5.dp, NetflixColors.HairlineBorder, cardShape)
         ) {
             AsyncImage(
-            imageLoader = NetworkClient.imageLoader(context),
-            model = ImageRequest.Builder(context)
-                    .data(anime.bestImage)
-                    .size(320, 460)
-                    .crossfade(180)
-                    .build(),
+                imageLoader = imageLoader,
+                model = posterRequest,
                 contentDescription = anime.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
