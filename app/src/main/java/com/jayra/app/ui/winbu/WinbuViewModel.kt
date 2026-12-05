@@ -827,8 +827,8 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         out: MutableList<WinbuServerOption>
     ) {
         val supportedHosts = listOf(
-            "pixeldrain.com", "drive.google.com", "krakenfiles.com",
-            "mp4upload.com", "yourupload.com", "streamtape", "dood", "mixdrop", "fileditch"
+            "pixeldrain.com", "filedon.co", "gofile.io", "mega.nz", "drive.google.com", "blogger.com",
+            "krakenfiles.com", "vidhide", "filelions", "streamwish", "mp4upload.com", "yourupload.com", "streamtape", "dood", "mixdrop", "fileditch"
         )
         downloads.forEachIndexed { gIdx, group ->
             val res = group.resolution?.takeIf { it.isNotBlank() } ?: "HD"
@@ -907,14 +907,26 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             }
             return emptyList()
         }
-        return runCatching {
+        val res = runCatching {
             com.jayra.app.data.JayraStreamExtractor.extract(
                 rawUrl = embed,
                 serverName = option.label,
                 quality = option.resolution,
                 referer = "https://winbu.org/"
             )
-        }.getOrDefault(emptyList())
+        }
+        val list = res.getOrDefault(emptyList())
+        if (list.isEmpty()) {
+            val errMsg = res.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "Stream kosong / mirror 404 atau tidak didukung"
+            reportStreamError(
+                com.jayra.app.data.StreamErrorRecord(
+                    sourceName = option.label,
+                    errorCode = if (res.isFailure) "EXTRACT_ERR" else "NO_MEDIA",
+                    exceptionText = "$errMsg | URL: $embed"
+                )
+            )
+        }
+        return list
     }
 
     private fun priorityRank(server: String?, resolution: String?): Int {
@@ -923,7 +935,9 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             srv.contains("gdrive") || srv.contains("google") || srv.contains("drive") || srv.contains("blog") -> 0
             srv.contains("pixeldrain") -> 5
             srv.contains("filedon") -> 6
+            srv.contains("gofile") -> 8
             srv.contains("p2p") || srv.contains("strp2p") -> 12
+            srv.contains("mega") -> 14
             srv.contains("ok") || srv.contains("rumble") -> 10
             srv.contains("vidhide") || srv.contains("filelions") || srv.contains("streamwish") -> 15
             srv.contains("mp4upload") || srv.contains("dailymotion") -> 25

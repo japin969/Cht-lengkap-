@@ -58,7 +58,16 @@ import com.jayra.app.ui.theme.SFProFontFamily
 
 private val exploreModes = listOf(
     "catalog" to "Katalog",
+    "update" to "Update",
+    "latest" to "Terbaru",
+    "ongoing" to "Ongoing",
+    "completed" to "Tamat",
     "populer" to "Populer",
+    "animedonghua" to "Anime",
+    "film" to "Film",
+    "series" to "Series",
+    "tvshow" to "TV Show",
+    "others" to "Lainnya",
     "all-anime" to "A - Z",
     "all-anime-reverse" to "Z - A",
     "list" to "Daftar"

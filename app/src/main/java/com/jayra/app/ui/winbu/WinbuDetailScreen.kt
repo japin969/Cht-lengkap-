@@ -503,34 +503,63 @@ fun WinbuPlayerScreen(
                     )
                 }
 
-                state.fallbackEmbedUrl != null -> {
+                else -> {
+                    val errLog = buildString {
+                        if (!state.error.isNullOrBlank()) appendLine(state.error)
+                        state.streamErrors.forEach { r ->
+                            appendLine("[${r.sourceName}] (${r.errorCode}): ${r.exceptionText}")
+                        }
+                        if (state.fallbackEmbedUrl != null) appendLine("Fallback: ${state.fallbackEmbedUrl}")
+                    }.trim().ifBlank { "Stream belum tersedia untuk judul ini." }
+                    val ctx = LocalContext.current
+                    var copied by remember(errLog) { mutableStateOf(false) }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(20.dp)
+                            .padding(16.dp)
                     ) {
                         Text(
-                            text = "Server sedang dalam gangguan atau tidak mendukung stream langsung.",
+                            text = errLog,
                             fontFamily = SFProFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            color = WinbuColors.TextPrimary,
-                            textAlign = TextAlign.Center
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = WinbuColors.TextSecondary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(WinbuColors.VidioRed)
+                                    .winbuSpringClickable { viewModel.autoFallbackNextServer() }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Coba Server Lain",
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = Color.White
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(WinbuColors.SurfaceElevated)
-                                    .winbuSpringClickable { viewModel.autoFallbackNextServer() }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                                    .winbuSpringClickable {
+                                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("WinbuError", errLog))
+                                        copied = true
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = "Server Lain",
+                                    text = if (copied) "Tersalin" else "Salin Error",
                                     fontFamily = SFProFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp,
@@ -538,23 +567,6 @@ fun WinbuPlayerScreen(
                                 )
                             }
                         }
-                    }
-                }
-
-                else -> {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            text = state.error ?: "Pilih server di bawah untuk memutar video.",
-                            fontFamily = SFProFontFamily,
-                            fontSize = 13.sp,
-                            color = WinbuColors.TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }

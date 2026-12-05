@@ -227,6 +227,8 @@ object JayraStreamExtractor {
             lower.contains("pixeldrain.com/") -> extractPixeldrain(url, serverLabel, defaultQuality)
             lower.contains("filedon.co/") -> extractFiledon(client, url, serverLabel, defaultQuality, referer)
             lower.contains("strp2p.com/") -> extractStrp2p(client, url, serverLabel, defaultQuality)
+            lower.contains("mega.nz/embed/") || lower.contains("mega.nz/file/") -> extractMega(url, serverLabel, defaultQuality)
+            lower.contains("gofile.io/d/") -> extractGofile(client, url, serverLabel, defaultQuality)
             lower.contains("ok.ru/videoembed/") || lower.contains("ok.ru/video/") ||
                 lower.contains("odnoklassniki.ru/video") -> extractOkRuPage(client, url, serverLabel)
             lower.contains("rumble.com/embed/") -> extractRumbleStreams(client, url, serverLabel)
@@ -316,6 +318,76 @@ object JayraStreamExtractor {
         } else {
             extract(resolved, serverLabel, defaultQuality, referer = origin)
         }
+    }
+
+    private fun extractMega(
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?
+    ): List<AnimeStreamServer> {
+        val localUrl = MegaStreamProxy.resolveToPlayableUrl(url) ?: return emptyList()
+        return listOf(
+            makeServer(
+                name = serverLabel.ifBlank { "MEGA" },
+                quality = defaultQuality ?: "HD",
+                url = localUrl,
+                referer = "https://mega.nz/"
+            )
+        )
+    }
+
+    private fun extractGofile(
+        client: OkHttpClient,
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?
+    ): List<AnimeStreamServer> {
+        val contentId = Regex("""gofile\.io/d/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+            .find(url)?.groupValues?.getOrNull(1) ?: return emptyList()
+        val accReq = Request.Builder()
+            .url("https://api.gofile.io/accounts")
+            .post(okhttp3.RequestBody.create(null, ByteArray(0)))
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .build()
+        val token = runCatching {
+            client.newCall(accReq).execute().use { r ->
+                val txt = r.body?.string().orEmpty()
+                JSONObject(txt).optJSONObject("data")?.optString("token").orEmpty()
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return emptyList()
+
+        val cReq = Request.Builder()
+            .url("https://api.gofile.io/contents/$contentId?wt=4fd6sg89d7s6")
+            .header("Authorization", "Bearer $token")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .build()
+        val cBody = runCatching {
+            client.newCall(cReq).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
+        }.getOrNull() ?: return emptyList()
+
+        val children = runCatching {
+            JSONObject(cBody).optJSONObject("data")?.optJSONObject("children")
+        }.getOrNull() ?: return emptyList()
+
+        val out = mutableListOf<AnimeStreamServer>()
+        val keys = children.keys()
+        while (keys.hasNext()) {
+            val child = children.optJSONObject(keys.next()) ?: continue
+            val link = child.optString("link").trim()
+            val name = child.optString("name").trim()
+            if (link.startsWith("http")) {
+                out.add(
+                    AnimeStreamServer(
+                        name = serverLabel.ifBlank { "Gofile" },
+                        quality = defaultQuality ?: inferQualityLabel(name.ifBlank { link }),
+                        url = link,
+                        isDirectStream = true,
+                        headers = buildStreamHeaders("https://gofile.io/") + ("Cookie" to "accountToken=$token")
+                    )
+                )
+            }
+        }
+        return out
     }
 
     private fun extractPixeldrain(

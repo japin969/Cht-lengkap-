@@ -1223,6 +1223,7 @@ fun JayraCustomExoPlayer(
     var playerErrorDetail by remember(videoUrl) { mutableStateOf<String?>(null) }
     var playbackSpeed by remember(videoUrl) { mutableStateOf(1.0f) }
     var speedMenuExpanded by remember { mutableStateOf(false) }
+    var isZoomFill by remember { mutableStateOf(false) }
     var playerBounds by remember { mutableStateOf<AndroidRect?>(null) }
     var showControls by remember(videoUrl) { mutableStateOf(true) }
     var isPlayingNow by remember(videoUrl) { mutableStateOf(false) }
@@ -1453,6 +1454,7 @@ fun JayraCustomExoPlayer(
                         view.player = exoPlayer
                     }
                     view.useController = false
+                    view.resizeMode = if (isZoomFill) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -1477,6 +1479,24 @@ fun JayraCustomExoPlayer(
                         )
                     )
             ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x99000000))
+                        .border(0.6.dp, Color(0x44FFFFFF), RoundedCornerShape(12.dp))
+                        .iosSpringClickable { isZoomFill = !isZoomFill }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = if (isZoomFill) "Fill" else "Fit",
+                        fontFamily = SFProFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        color = Color.White
+                    )
+                }
                 Row(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(26.dp),
