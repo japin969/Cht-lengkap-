@@ -662,7 +662,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun launchSocialMetadataFetch(episodeSlug: String) {
         viewModelScope.launch {
-            delay(1_500L)
+            delay(400L)
             if (!_uiState.value.danmakuEnabled) return@launch
             val danmaku = withContext(Dispatchers.IO) {
                 runCatching { api.getEpisodeDanmaku(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList())
@@ -672,10 +672,11 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            val comments = withContext(Dispatchers.IO) {
+            val apiComments = withContext(Dispatchers.IO) {
                 runCatching { api.getEpisodeComments(episodeSlug).body()?.data.orEmpty() }.getOrDefault(emptyList())
             }
-            _uiState.update { it.copy(commentsList = comments) }
+            val fsComments = fetchFirestoreComments(episodeSlug)
+            _uiState.update { it.copy(commentsList = fsComments + apiComments) }
         }
         viewModelScope.launch {
             val reactions = withContext(Dispatchers.IO) {
@@ -879,6 +880,86 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleDanmaku() {
         _uiState.update { it.copy(danmakuEnabled = !it.danmakuEnabled) }
+    }
+
+
+    private suspend fun fetchFirestoreComments(episodeSlug: String): List<AnimeCommentItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val ctx = getApplication<Application>()
+            val dbId = ctx.getString(com.jayra.app.R.string.firestore_database_id)
+            val snap = com.google.android.gms.tasks.Tasks.await(
+                com.google.firebase.firestore.FirebaseFirestore.getInstance(dbId)
+                    .collection("episode_comments")
+                    .document(episodeSlug)
+                    .collection("items")
+                    .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                    .limit(40)
+                    .get()
+            )
+            snap.documents.mapNotNull { doc ->
+                val body = doc.getString("body")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                AnimeCommentItem(
+                    id = doc.id.hashCode(),
+                    body = body,
+                    name = doc.getString("name")?.takeIf { it.isNotBlank() } ?: "Penonton",
+                    createdAt = doc.getString("createdAt"),
+                    isMember = true
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun postEpisodeComment(episodeSlug: String, rawText: String) {
+        val text = rawText.trim().take(1000)
+        if (episodeSlug.isBlank() || text.isBlank()) return
+        viewModelScope.launch {
+            val (uid, username) = withContext(Dispatchers.IO) {
+                runCatching {
+                    val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                    val uId = user?.uid.orEmpty()
+                    var name = user?.displayName?.trim().orEmpty()
+                    if (name.isBlank() && uId.isNotBlank()) {
+                        val dbId = getApplication<Application>().getString(com.jayra.app.R.string.firestore_database_id)
+                        val doc = com.google.android.gms.tasks.Tasks.await(
+                            com.google.firebase.firestore.FirebaseFirestore.getInstance(dbId)
+                                .collection("users").document(uId).get()
+                        )
+                        name = (doc.getString("displayName") ?: doc.getString("username") ?: doc.getString("name")).orEmpty().trim()
+                    }
+                    uId to name.ifBlank { "Penonton" }
+                }.getOrDefault("" to "Penonton")
+            }
+            val nowLabel = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale("id", "ID")).format(java.util.Date())
+            val optimistic = AnimeCommentItem(
+                id = System.currentTimeMillis().toInt(),
+                body = text,
+                name = username,
+                createdAt = nowLabel,
+                isMember = true
+            )
+            _uiState.update { it.copy(commentsList = listOf(optimistic) + it.commentsList) }
+            if (uid.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dbId = getApplication<Application>().getString(com.jayra.app.R.string.firestore_database_id)
+                        val payload = hashMapOf(
+                            "userId" to uid,
+                            "name" to username,
+                            "body" to text,
+                            "createdAt" to nowLabel,
+                            "timestamp" to System.currentTimeMillis()
+                        )
+                        com.google.android.gms.tasks.Tasks.await(
+                            com.google.firebase.firestore.FirebaseFirestore.getInstance(dbId)
+                                .collection("episode_comments")
+                                .document(episodeSlug)
+                                .collection("items")
+                                .add(payload)
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun reactToEpisode(type: String) {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Add
@@ -920,7 +921,7 @@ fun AnimeNativePlayerScreen(
             }
 
             // Direct Stream Server & Resolution Selector
-            if (state.resolvedServers.isNotEmpty()) {
+            if (false && state.resolvedServers.isNotEmpty()) {
                 item(key = "server_selector") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -1068,6 +1069,64 @@ fun AnimeNativePlayerScreen(
                         fontSize = 16.sp,
                         color = NetflixColors.TextPrimary
                     )
+                }
+            }
+
+            item(key = "comment_input") {
+                var commentDraft by remember(episodeSlug) { mutableStateOf("") }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(NetflixColors.Surface)
+                        .border(0.6.dp, NetflixColors.HairlineBorder, RoundedCornerShape(22.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = commentDraft,
+                        onValueChange = { commentDraft = it },
+                        singleLine = false,
+                        maxLines = 3,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontFamily = SFProFontFamily,
+                            fontSize = 13.sp,
+                            color = NetflixColors.TextPrimary
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(NetflixColors.Red),
+                        modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                        decorationBox = { inner ->
+                            if (commentDraft.isEmpty()) {
+                                Text(
+                                    text = "Tulis komentar...",
+                                    fontFamily = SFProFontFamily,
+                                    fontSize = 13.sp,
+                                    color = NetflixColors.TextMuted
+                                )
+                            }
+                            inner()
+                        }
+                    )
+                    val canSend = commentDraft.isNotBlank()
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) NetflixColors.Red else NetflixColors.SurfaceElevated)
+                            .iosSpringClickable(enabled = canSend, pressedScale = 0.88f) {
+                                viewModel.postEpisodeComment(episodeSlug, commentDraft)
+                                commentDraft = ""
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Kirim",
+                            tint = if (canSend) Color.White else NetflixColors.TextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 

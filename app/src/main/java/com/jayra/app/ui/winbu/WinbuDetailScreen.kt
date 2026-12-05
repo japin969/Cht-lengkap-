@@ -691,7 +691,7 @@ fun WinbuPlayerScreen(
                 }
             }
 
-            if (state.serverOptions.isNotEmpty()) {
+            if (false && state.serverOptions.isNotEmpty()) {
                 item(key = "servers") {
                     Text(
                         text = "Pilih Server & Kualitas",
@@ -713,7 +713,7 @@ fun WinbuPlayerScreen(
                 }
             }
 
-            if (state.resolvedStreams.size > 1) {
+            if (false && state.resolvedStreams.size > 1) {
                 item(key = "substreams") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(state.resolvedStreams, key = { idx, srv -> "sub_${idx}_${srv.url}" }) { idx, srv ->

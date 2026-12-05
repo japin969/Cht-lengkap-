@@ -428,8 +428,10 @@ private fun NetflixTopHeader(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(categoryChips) { chip ->
                     val active = chip == selectedCategory
+                    val activePill = if (NetflixColors.isDarkTheme) Color.White else Color(0xFF111113)
+                    val inactivePill = if (NetflixColors.isDarkTheme) Color(0x24FFFFFF) else NetflixColors.SurfaceElevated
                     val chipBg by animateColorAsState(
-                        targetValue = if (active) Color.White else Color(0x24FFFFFF),
+                        targetValue = if (active) activePill else inactivePill,
                         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
                         label = "chip_bg"
                     )
@@ -437,7 +439,7 @@ private fun NetflixTopHeader(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(chipBg)
-                            .border(0.6.dp, if (active) Color.White else NetflixColors.HairlineBorder, CircleShape)
+                            .border(0.6.dp, if (active) activePill else NetflixColors.HairlineBorder, CircleShape)
                             .iosSpringClickable(pressedScale = 0.92f) { onSelectCategory(chip) }
                             .padding(horizontal = 15.dp, vertical = 7.dp)
                     ) {
@@ -446,7 +448,7 @@ private fun NetflixTopHeader(
                             fontFamily = SFProFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            color = if (active) Color.Black else Color.White
+                            color = if (active) (if (NetflixColors.isDarkTheme) Color.Black else Color.White) else NetflixColors.TextPrimary
                         )
                     }
                 }
@@ -1125,8 +1127,9 @@ private fun NetflixNewAndHotTab(
             )
             segments.forEachIndexed { idx, (label, icon) ->
                 val active = mode == idx
+                val activeSeg = if (NetflixColors.isDarkTheme) Color.White else Color(0xFF111113)
                 val pillColor by animateColorAsState(
-                    targetValue = if (active) Color.White else NetflixColors.SurfaceElevated,
+                    targetValue = if (active) activeSeg else NetflixColors.SurfaceElevated,
                     animationSpec = spring(stiffness = Spring.StiffnessMedium),
                     label = "segment_bg"
                 )
@@ -1136,14 +1139,14 @@ private fun NetflixNewAndHotTab(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(pillColor)
-                        .border(0.5.dp, if (active) Color.White else NetflixColors.HairlineBorder, CircleShape)
+                        .border(0.5.dp, if (active) activeSeg else NetflixColors.HairlineBorder, CircleShape)
                         .iosSpringClickable(pressedScale = 0.93f) { mode = idx }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (active) Color.Black else Color.White,
+                        tint = if (active) (if (NetflixColors.isDarkTheme) Color.Black else Color.White) else NetflixColors.TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -1151,7 +1154,7 @@ private fun NetflixNewAndHotTab(
                         fontFamily = SFProFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = if (active) Color.Black else Color.White
+                        color = if (active) (if (NetflixColors.isDarkTheme) Color.Black else Color.White) else NetflixColors.TextPrimary
                     )
                 }
             }

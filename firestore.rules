@@ -498,6 +498,16 @@ service cloud.firestore {
              (!('createdAt' in data) || isValidServerTimestamp(data.createdAt));
     }
 
+    match /episode_comments/{episodeSlug}/items/{commentId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 1000;
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
     match /stories/{storyId} {
       allow get: if isSignedIn() && isValidId(storyId);
       allow list: if isSignedIn();

@@ -159,11 +159,11 @@ fun AuralyseShimmerBox(
         label = "shimmer_offset"
     )
     val shimmerBrush = Brush.linearGradient(
-        colors = listOf(
-            Color(0xFF151519),
-            Color(0xFF24242B),
-            Color(0xFF151519)
-        ),
+        colors = if (NetflixColors.isDarkTheme) {
+            listOf(Color(0xFF151519), Color(0xFF24242B), Color(0xFF151519))
+        } else {
+            listOf(Color(0xFFE5E5EA), Color(0xFFF2F2F7), Color(0xFFE5E5EA))
+        },
         start = Offset(translateAnim - 300f, 0f),
         end = Offset(translateAnim, 300f)
     )
@@ -429,7 +429,7 @@ fun NetflixBottomNavBar(
             label = "anime_nav_width"
         )
         val barHeight = 64.dp - (8.dp * collapseFraction)
-        val cornerRadius = 26.dp + (2.dp * collapseFraction)
+        val cornerRadius = 30.dp + (2.dp * collapseFraction)
         val shape = RoundedCornerShape(cornerRadius)
 
         Box(
@@ -443,11 +443,12 @@ fun NetflixBottomNavBar(
                     scaleY = 1f + (absStretch * 0.04f)
                 }
                 .clip(shape)
-                .background(Color(0xEB111726), shape)
+                .background(NetflixColors.FrostedBar, shape)
                 .border(
                     width = 0.65.dp,
                     brush = Brush.verticalGradient(
-                        listOf(Color(0x40FFFFFF), Color(0x14FFFFFF))
+                        if (NetflixColors.isDarkTheme) listOf(Color(0x40FFFFFF), Color(0x14FFFFFF))
+                        else listOf(Color(0x28000000), Color(0x0D000000))
                     ),
                     shape = shape
                 )
@@ -480,7 +481,7 @@ fun NetflixBottomNavBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(22.dp))
                                 .background(NetflixColors.Red.copy(alpha = bgAlpha))
                                 .iosSpringClickable(pressedScale = 0.90f) { onSelectTab(tab) }
                         ) {
