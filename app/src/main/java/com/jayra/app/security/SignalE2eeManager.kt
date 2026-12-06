@@ -46,7 +46,7 @@ internal data class DecryptedSignalEnvelope(
  * Local private state is serialized by libsignal then encrypted at rest with the Android Keystore.
  * Firestore contains only public key material, one-time pre-key claims and serialized ciphertext.
  */
-internal class SignalE2eeManager(
+class SignalE2eeManager(
     context: Context,
     private val firestore: FirebaseFirestore
 ) {
@@ -332,7 +332,7 @@ internal class SignalE2eeManager(
         store.writePrivateBlob(pendingKey(messageId), json.toString().toByteArray(Charsets.UTF_8))
     }
 
-    fun encryptPrivateMessage(
+    internal fun encryptPrivateMessage(
         messageId: String,
         senderUid: String,
         recipientUid: String,
@@ -385,7 +385,7 @@ internal class SignalE2eeManager(
         store.deletePrivateBlob(pendingKey(messageId))
     }
 
-    fun decryptPrivateMessage(
+    internal fun decryptPrivateMessage(
         messageId: String,
         localUid: String,
         senderUid: String,
