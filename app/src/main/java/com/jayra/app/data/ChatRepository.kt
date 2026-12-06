@@ -269,7 +269,9 @@ class ChatRepository(
         val hasMore = documents.size.toLong() == MESSAGE_PAGE_SIZE
         if (!hasMore) exhaustedMessageHistory.add(chatId)
         val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
-        val isPrivateOneToOne = localChat != null && !localChat.isGroup && !localChat.isChannel
+        val isPrivateOneToOne = localChat != null &&
+            !localChat.isGroup && !localChat.isChannel &&
+            localChat.otherUserId.isNotBlank() && localChat.otherUserId != currentUserId
         val olderMessages = documents.mapNotNull { doc ->
             val senderId = doc.getString("senderId").orEmpty()
             val isOwnSignalMessage = isPrivateOneToOne &&
@@ -717,7 +719,9 @@ class ChatRepository(
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
                 scope.launch {
                     val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
-                    val isPrivateOneToOne = localChat != null && !localChat.isGroup && !localChat.isChannel
+                    val isPrivateOneToOne = localChat != null &&
+            !localChat.isGroup && !localChat.isChannel &&
+            localChat.otherUserId.isNotBlank() && localChat.otherUserId != currentUserId
                     val msgs = docs.mapNotNull { doc ->
                         val senderId = doc.getString("senderId").orEmpty()
                         val isOwnSignalMessage = isPrivateOneToOne &&
