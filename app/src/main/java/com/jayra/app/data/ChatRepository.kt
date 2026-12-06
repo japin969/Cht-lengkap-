@@ -49,7 +49,11 @@ class ChatRepository(
         signalE2eeManager?.encryptLocalCache(currentUserId, value) ?: value
 
     private fun revealText(value: String): String =
-        signalE2eeManager?.decryptLocalCache(currentUserId, value) ?: value
+        runCatching {
+            signalE2eeManager?.decryptLocalCache(currentUserId, value) ?: value
+        }.getOrElse {
+            "🔒 Data lokal terkunci untuk akun ini"
+        }
 
     private suspend fun chatIsPrivateOneToOne(chatId: String): Boolean {
         val chat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() } ?: return false
