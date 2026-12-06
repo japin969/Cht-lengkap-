@@ -5,7 +5,6 @@ import android.util.Base64
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import org.json.JSONObject
 import org.signal.libsignal.protocol.IdentityKey
@@ -218,7 +217,6 @@ class SignalE2eeManager(
         val candidates = Tasks.await(
             collection
                 .whereEqualTo("claimedBy", "")
-                .orderBy("createdAt", Query.Direction.ASCENDING)
                 .limit(1)
                 .get()
         ).documents
@@ -459,7 +457,7 @@ class SignalE2eeManager(
             .createFor(
                 1,
                 localUid.toByteArray(Charsets.UTF_8),
-                store.getIdentityKeyPair().publicKey,
+                IdentityKey(store.getIdentityKeyPair().publicKey),
                 remoteUid.toByteArray(Charsets.UTF_8),
                 remoteIdentity
             )
