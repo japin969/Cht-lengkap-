@@ -438,6 +438,13 @@ class SignalE2eeManager(
             .put("ciphertextDigest", ciphertextDigest)
             .put("envelope", envelope)
         store.writePrivateBlob(decryptedKey(messageId), cache.toString().toByteArray(Charsets.UTF_8))
+
+        // A successful PreKeySignalMessage decrypt consumes the local one-time EC pre-key.
+        // Replenish the public pool before this device becomes unavailable for future handshakes.
+        val remainingPreKeys = store.storedPreKeyIds().count { store.containsPreKey(it) }
+        if (remainingPreKeys < ONE_TIME_PREKEY_TARGET) {
+            ensureOneTimePreKeys(localUid)
+        }
         decodeEnvelope(envelope)
     }
 
@@ -457,7 +464,7 @@ class SignalE2eeManager(
             .createFor(
                 1,
                 localUid.toByteArray(Charsets.UTF_8),
-                IdentityKey(store.getIdentityKeyPair().publicKey),
+                store.getIdentityKeyPair().publicKey,
                 remoteUid.toByteArray(Charsets.UTF_8),
                 remoteIdentity
             )
