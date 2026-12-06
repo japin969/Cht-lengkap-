@@ -39,7 +39,9 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         val chatId = data["chatId"]?.takeIf { it.isNotBlank() } ?: return
         val senderName = data["senderName"]?.takeIf { it.isNotBlank() }
             ?: getString(R.string.app_name)
-        val messageText = data["messageText"] ?: ""
+        // Push payloads are visible to platform services and may appear on lock screens.
+        // Never place private message plaintext in a system notification.
+        val messageText = "Pesan baru. Buka Jayra untuk membaca."
 
         ensureChatNotificationChannel(this)
 
