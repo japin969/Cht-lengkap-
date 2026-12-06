@@ -8,6 +8,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -117,6 +130,7 @@ class MainActivity : ComponentActivity() {
                             pendingOpenGlobalSearch = false
                         }
                     )
+                    RealtimeFpsBadge()
                     lastCrashSummary?.let { crashText ->
                         val clipboard = LocalClipboardManager.current
                         AlertDialog(
@@ -332,6 +346,64 @@ private fun MainActivityRootDarkPreview() {
                 items = sampleTabs,
                 currentRoute = "settings",
                 onItemClick = {}
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun RealtimeFpsBadge() {
+    var fps by remember { mutableStateOf(60) }
+    DisposableEffect(Unit) {
+        val choreographer = android.view.Choreographer.getInstance()
+        var frames = 0
+        var lastNs = 0L
+        var active = true
+        val cb = object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!active) return
+                if (lastNs == 0L) lastNs = frameTimeNanos
+                frames++
+                val diff = frameTimeNanos - lastNs
+                if (diff >= 500_000_000L) {
+                    fps = ((frames * 1_000_000_000L) / diff).toInt().coerceIn(1, 120)
+                    frames = 0
+                    lastNs = frameTimeNanos
+                }
+                choreographer.postFrameCallback(this)
+            }
+        }
+        choreographer.postFrameCallback(cb)
+        onDispose {
+            active = false
+            choreographer.removeFrameCallback(cb)
+        }
+    }
+    val badgeColor = when {
+        fps >= 50 -> Color(0xFF30D158)
+        fps >= 30 -> Color(0xFFFFD60A)
+        else -> Color(0xFFFF453A)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = 6.dp, end = 10.dp),
+        contentAlignment = Alignment.TopEnd
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xB8000000))
+                .border(0.6.dp, badgeColor.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = "$fps FPS",
+                color = badgeColor,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
             )
         }
     }

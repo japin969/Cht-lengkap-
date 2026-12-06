@@ -587,6 +587,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 title = detail?.displayTitle ?: titleHint,
                 serverOptions = options,
+                streamErrors = emptyList(),
                 isLoading = false,
                 error = if (options.isEmpty()) "Server video film tidak tersedia." else null
             )
@@ -698,6 +699,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             resolvedStreams = resolved,
                             activeStreamIndex = 0,
+                            streamErrors = emptyList(),
                             isResolvingServer = false,
                             fallbackEmbedUrl = null,
                             error = null
@@ -828,7 +830,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val supportedHosts = listOf(
             "pixeldrain.com", "filedon.co", "gofile.io", "mega.nz", "drive.google.com", "blogger.com",
-            "krakenfiles.com", "vidhide", "filelions", "streamwish", "mp4upload.com", "yourupload.com", "streamtape", "dood", "mixdrop", "fileditch"
+            "krakenfiles.com", "vidhide", "filelions", "streamwish", "mp4upload.com", "yourupload.com", "streamtape", "dood", "mixdrop", "fileditch", "acefile.co"
         )
         downloads.forEachIndexed { gIdx, group ->
             val res = group.resolution?.takeIf { it.isNotBlank() } ?: "HD"
@@ -940,6 +942,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             srv.contains("mega") -> 7
             srv.contains("ok") || srv.contains("rumble") -> 10
             srv.contains("vidhide") || srv.contains("filelions") || srv.contains("streamwish") -> 15
+            srv.contains("acefile") -> 18
             srv.contains("mp4upload") || srv.contains("dailymotion") -> 25
             srv.contains("kraken") -> 35
             else -> 50

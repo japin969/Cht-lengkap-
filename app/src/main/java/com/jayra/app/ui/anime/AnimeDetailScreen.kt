@@ -789,7 +789,7 @@ fun AnimeNativePlayerScreen(
         }
 
         // Panel agregat: SEMUA error per sumber (selalu tampil jika ada kegagalan tercatat).
-        if (!isInPip && state.streamErrors.isNotEmpty()) {
+        if (!isInPip && !state.isPlayerLoading && state.streamErrors.isNotEmpty() && (state.playerError != null || state.activeStreamUrl.isNullOrBlank())) {
             var expanded by remember(episodeSlug) { mutableStateOf(true) }
             val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val allText = state.streamErrors.joinToString("\n") { "[${it.sourceName}] ${it.exceptionText}" }
