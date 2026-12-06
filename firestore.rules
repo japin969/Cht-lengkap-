@@ -268,7 +268,16 @@ service cloud.firestore {
                isValidBoundedStringList(data.participants, 50) &&
                request.auth.uid in data.participants &&
                (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
-               (!('cryptoVersion' in data) || (data.cryptoVersion == 1 && data.cipherType in [2, 3] && data.participants.size() == 2)) &&
+               (!('cryptoVersion' in data) ||
+                 (
+                   data.cryptoVersion == 1 &&
+                   data.cipherType in [2, 3] &&
+                   data.participants.size() == 2 &&
+                   data.keys().hasOnly([
+                     'senderId', 'senderName', 'cipherText', 'cipherType', 'cryptoVersion',
+                     'timestamp', 'timestampFormatted', 'topicId', 'participants'
+                   ])
+                 )) &&
                (!('cipherType' in data) || (data.cipherType is int && data.cipherType in [2, 3])) &&
                (!('iv' in data) || (data.iv is string && data.iv.size() <= 256)) &&
                (!('timestampFormatted' in data) || (data.timestampFormatted is string && data.timestampFormatted.size() <= 64)) &&
