@@ -39,6 +39,9 @@ object AppModule {
 
     private val securityScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    private var authListenerRegistered = false
+
     fun init(context: Context) {
         if (databaseId == null) {
             synchronized(this) {
@@ -56,11 +59,19 @@ object AppModule {
         }
 
         val signalManager = provideSignalE2eeManager(context.applicationContext)
-        runCatching {
-            FirebaseAuth.getInstance().addAuthStateListener { firebaseAuth ->
-                val uid = firebaseAuth.currentUser?.uid ?: return@addAuthStateListener
-                securityScope.launch {
-                    runCatching { signalManager.publishOwnDevice(uid) }
+        if (!authListenerRegistered) {
+            synchronized(this) {
+                if (!authListenerRegistered) {
+                    runCatching {
+                        FirebaseAuth.getInstance().addAuthStateListener { firebaseAuth ->
+                            val uid = firebaseAuth.currentUser?.uid ?: return@addAuthStateListener
+                            securityScope.launch {
+                                runCatching { signalManager.publishOwnDevice(uid) }
+                            }
+                        }
+                    }.onSuccess {
+                        authListenerRegistered = true
+                    }
                 }
             }
         }
