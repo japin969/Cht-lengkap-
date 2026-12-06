@@ -81,6 +81,7 @@ object NetworkClient {
         return h.endsWith("animekompi.sbs") ||
             h.endsWith("pixeldrain.com") ||
             h.contains("filedon") ||
+            h.contains("wibufile") ||
             h.contains("strp2p") ||
             h.contains("short.icu") ||
             h.endsWith("r2.cloudflarestorage.com") ||

@@ -89,6 +89,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val maxMode = display?.supportedModes?.maxByOrNull { it.refreshRate }
+                if (maxMode != null) {
+                    window.attributes = window.attributes.apply { preferredDisplayModeId = maxMode.modeId }
+                }
+            }
+        }
 
         AppModule.init(applicationContext)
         if (BuildConfig.DEBUG) {

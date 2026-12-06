@@ -264,7 +264,8 @@ object JayraStreamExtractor {
         defaultQuality: String?,
         referer: String
     ): List<AnimeStreamServer> {
-        val page = downloadWebpage(client, url, referer) ?: return emptyList()
+        val targetUrl = url.replace("/view/", "/embed/", ignoreCase = true)
+        val page = downloadWebpage(client, targetUrl, referer) ?: return emptyList()
         val m = Regex("""data-page=["']([^"']+)["']""").find(page.body) ?: return emptyList()
         val rawJson = org.jsoup.parser.Parser.unescapeEntities(m.groupValues[1], false)
         val props = runCatching { JSONObject(rawJson).optJSONObject("props") }.getOrNull() ?: return emptyList()

@@ -504,7 +504,7 @@ private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
 
     AnimatedVisibility(
         visibleState = visibleState,
-        enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+        enter = fadeIn(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)) //
             scaleIn(
                 initialScale = 0.82f,
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)

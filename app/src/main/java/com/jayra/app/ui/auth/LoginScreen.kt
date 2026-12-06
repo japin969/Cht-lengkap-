@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,7 +54,8 @@ fun LoginScreen(
         password.length >= 6
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    val dark = isSystemInDarkTheme()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dark = true
     var showForgotPassword by rememberSaveable { mutableStateOf(false) }
     var successHandled by rememberSaveable { mutableStateOf(false) }
 
@@ -129,7 +131,8 @@ fun LoginScreen(
                         ),
                         keyboardActions = KeyboardActions(
                             onDone = {
-                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                focusManager.clearFocus(force = true)
                                 if (canLogin) {
                                     viewModel.onLoginClick(context, email, password)
                                 }
@@ -163,7 +166,8 @@ fun LoginScreen(
                     enabled = canLogin,
                     isLoading = uiState is AuthUiState.Loading,
                     onClick = {
-                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                                focusManager.clearFocus(force = true)
                         viewModel.onLoginClick(context, email, password)
                     }
                 )

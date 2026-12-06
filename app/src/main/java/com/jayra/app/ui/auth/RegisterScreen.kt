@@ -67,7 +67,7 @@ fun RegisterScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val view = LocalView.current
-    val dark = isSystemInDarkTheme()
+    val dark = true
 
     var successHandled by rememberSaveable { mutableStateOf(false) }
 

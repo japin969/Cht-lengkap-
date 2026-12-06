@@ -265,6 +265,7 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
 
     fun loadEpisode(episodeSlug: String, titleHint: String) {
         resolveJob?.cancel()
+        failedRawUrls.clear()
         resolveJob = viewModelScope.launch(safeHandler) {
             _playerState.update {
                 DonghuaPlayerUiState(
@@ -347,6 +348,8 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private val failedRawUrls = mutableSetOf<String>()
+
     fun autoFallbackNextServer(): Boolean {
         val st = _playerState.value
         val next = st.activeStreamIndex + 1
@@ -354,7 +357,38 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
             _playerState.update { it.copy(activeStreamIndex = next) }
             return true
         }
-        return false
+        st.activeStream?.url?.let { failedRawUrls.add(it) }
+        val remaining = st.rawServers.filter { s ->
+            val u = s.url?.trim().orEmpty()
+            u.isNotBlank() && u !in failedRawUrls
+        }
+        if (remaining.isEmpty()) return false
+        resolveJob?.cancel()
+        resolveJob = viewModelScope.launch(safeHandler) {
+            _playerState.update { it.copy(isResolvingServer = true, error = null) }
+            for (srv in remaining) {
+                val rawUrl = srv.url?.trim().orEmpty()
+                failedRawUrls.add(rawUrl)
+                val label = srv.name?.trim()?.ifBlank { "Server" } ?: "Server"
+                val streams = withContext(Dispatchers.IO) {
+                    runCatching {
+                        withTimeoutOrNull(14_000L) {
+                            JayraStreamExtractor.extract(rawUrl, label, "HD", "https://anichin.moe/")
+                        }.orEmpty()
+                    }.getOrDefault(emptyList())
+                }.filter { it.url !in failedRawUrls }
+                if (streams.isNotEmpty()) {
+                    _playerState.update {
+                        it.copy(resolvedStreams = streams, activeStreamIndex = 0, streamErrors = emptyList(), isResolvingServer = false, error = null)
+                    }
+                    return@launch
+                }
+            }
+            _playerState.update {
+                it.copy(resolvedStreams = emptyList(), isResolvingServer = false, error = "Semua server gagal diputar.")
+            }
+        }
+        return true
     }
 
     fun toggleMyList(item: DonghuaItem) {

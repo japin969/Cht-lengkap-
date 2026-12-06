@@ -81,36 +81,21 @@ private val SmoothSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 400f)
  */
 @Composable
 fun IOSAuthBackdrop(modifier: Modifier = Modifier) {
-    val dark = isSystemInDarkTheme()
+    val dark = true
     val tier = remember(GlassEffectPrefs.enabledState.value) {
         GlassEffectPrefs.resolveTier()
     }
     val glassEnabled = tier != GlassTier.OFF
 
-    val topBg = if (dark) Color(0xFF0A0F1F) else Color(0xFFEEF4FF)
-    val midBg = if (dark) Color(0xFF060A15) else Color(0xFFE3ECFD)
-    val botBg = if (dark) Color(0xFF02040A) else Color(0xFFD6E2F9)
+    val topBg = if (dark) Color(0xFF09090B) else Color(0xFFEEF4FF)
+    val midBg = if (dark) Color(0xFF0E0F13) else Color(0xFFE3ECFD)
+    val botBg = if (dark) Color(0xFF09090B) else Color(0xFFD6E2F9)
 
-    val orbCool = if (dark) Color(0xFF0A84FF).copy(alpha = 0.28f) else Color(0xFF56C2FF).copy(alpha = 0.34f)
+    val orbCool = if (dark) Color(0xFFDC2626).copy(alpha = 0.16f) else Color(0xFF56C2FF).copy(alpha = 0.34f)
     val orbIndigo = if (dark) Color(0xFF5E5CE6).copy(alpha = 0.26f) else Color(0xFF6B66FF).copy(alpha = 0.24f)
     val orbWarm = if (dark) Color(0xFFFF9F0A).copy(alpha = 0.14f) else Color(0xFFFFB478).copy(alpha = 0.24f)
 
     val phaseState = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(glassEnabled) {
-        if (!glassEnabled) return@LaunchedEffect
-        var lastFrameMs = 0L
-        val twoPi = (2.0 * PI).toFloat()
-        while (isActive) {
-            withFrameMillis { frameMs ->
-                if (lastFrameMs == 0L) lastFrameMs = frameMs
-                val deltaMs = frameMs - lastFrameMs
-                if (deltaMs >= 33L) {
-                    lastFrameMs = frameMs
-                    phaseState.floatValue = (phaseState.floatValue + deltaMs * 0.00034f) % twoPi
-                }
-            }
-        }
-    }
 
     key(dark) {
         Box(
@@ -252,7 +237,7 @@ fun IOSGlassCard(
     contentPadding: PaddingValues = PaddingValues(18.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = true
     val tier = remember(GlassEffectPrefs.enabledState.value) {
         GlassEffectPrefs.resolveTier()
     }
@@ -354,7 +339,7 @@ fun IOSGlassCard(
 
 @Composable
 fun IOSWordmark(modifier: Modifier = Modifier) {
-    val dark = isSystemInDarkTheme()
+    val dark = true
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
 
@@ -458,7 +443,7 @@ fun IOSPrimaryButton(
     enabled: Boolean = true,
     isLoading: Boolean = false
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = true
     val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -605,7 +590,7 @@ fun IOSTextButton(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.Medium
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = true
     val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -647,7 +632,7 @@ fun IOSFieldGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = true
     val tier = remember(GlassEffectPrefs.enabledState.value) {
         GlassEffectPrefs.resolveTier()
     }
@@ -716,7 +701,7 @@ fun IOSGroupedTextField(
     var passwordVisible by remember { mutableStateOf(false) }
     var isFocused by remember { mutableStateOf(false) }
     val view = LocalView.current
-    val dark = isSystemInDarkTheme()
+    val dark = true
     val accent = if (dark) IOSBlueDark else IOSBlue
 
     val labelColor by animateColorAsState(
@@ -823,7 +808,7 @@ fun IOSGroupedTextField(
 
 @Composable
 fun IOSDivider(modifier: Modifier = Modifier) {
-    val dark = isSystemInDarkTheme()
+    val dark = true
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -838,7 +823,7 @@ fun IOSDivider(modifier: Modifier = Modifier) {
 
 @Composable
 fun IOSErrorMessage(message: String, modifier: Modifier = Modifier) {
-    val dark = isSystemInDarkTheme()
+    val dark = true
     val errColor = if (dark) IOSRedDark else IOSRed
     Row(
         modifier = modifier
