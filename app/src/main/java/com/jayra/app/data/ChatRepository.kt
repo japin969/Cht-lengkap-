@@ -51,6 +51,17 @@ class ChatRepository(
     private fun revealText(value: String): String =
         signalE2eeManager?.decryptLocalCache(value) ?: value
 
+    private suspend fun chatIsPrivateOneToOne(chatId: String): Boolean {
+        val chat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() } ?: return false
+        return !chat.isGroup && !chat.isChannel
+    }
+
+    private suspend fun rejectUnsupportedPrivateMessageType(chatId: String, type: String) {
+        if (chatIsPrivateOneToOne(chatId)) {
+            throw IllegalStateException("$type untuk chat pribadi belum memakai enkripsi Signal. Fitur ini dinonaktifkan agar tidak mengirim data tanpa E2EE.")
+        }
+    }
+
     val currentUserId: String
         get() = auth?.currentUser?.uid ?: "user_telegram_me"
 
@@ -252,7 +263,9 @@ class ChatRepository(
         oldestMessageCursor[chatId] = documents.first()
         val hasMore = documents.size.toLong() == MESSAGE_PAGE_SIZE
         if (!hasMore) exhaustedMessageHistory.add(chatId)
-        val olderMessages = documents.mapNotNull { parseMessageDocument(chatId, it) }
+        val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
+        val isPrivateOneToOne = localChat != null && !localChat.isGroup && !localChat.isChannel
+        val olderMessages = documents.mapNotNull { parseMessageDocument(chatId, it, isPrivateOneToOne) }
         val olderEntities = olderMessages.map { toMessageEntity(it) }
         messageDao.insertMessages(olderEntities)
         return OlderMessagePage(olderMessages, hasMore)
@@ -273,16 +286,34 @@ class ChatRepository(
         val trimmed = text.trim()
         require(trimmed.isNotEmpty()) { "Pesan tidak boleh kosong atau hanya spasi." }
 
+        val uid = auth?.currentUser?.uid ?: currentUserId
+        val chatSnapshot = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
+        val isPrivateOneToOne = chatSnapshot != null && !chatSnapshot.isGroup && !chatSnapshot.isChannel
+        val receiverId = otherUserIdFor(chatId)
+
+        if (isPrivateOneToOne) {
+            require(auth?.currentUser?.uid == uid) {
+                "Chat pribadi harus menggunakan akun yang sudah terautentikasi."
+            }
+            require(firestore != null) {
+                "Koneksi E2EE tidak tersedia. Pesan pribadi tidak dikirim secara offline/plaintext."
+            }
+            require(receiverId.isNotBlank() && receiverId != uid) {
+                "Identitas penerima chat pribadi tidak valid. Pesan tidak dikirim."
+            }
+            require(signalE2eeManager != null) {
+                "E2EE Signal belum siap pada perangkat ini. Pesan tidak dikirim."
+            }
+        }
+
         if (sendingInFlight.contains(chatId)) {
             throw IllegalStateException("Sedang mengirim pesan, harap tunggu.")
         }
         sendingInFlight.add(chatId)
 
-        val uid = currentUserId
         val now = System.currentTimeMillis()
         val msgId = messageId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val timeString = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(now))
-        val receiverId = otherUserIdFor(chatId)
 
         val sendingMsg = Message(
             id = msgId,
@@ -310,13 +341,6 @@ class ChatRepository(
         return try {
             // 2. Kirim ke Firestore.
             if (firestore != null && auth?.currentUser != null) {
-                val chatSnapshot = withContext(Dispatchers.IO) {
-                    chatDao.getChat(chatId).firstOrNull()
-                }
-                val isPrivateOneToOne = chatSnapshot != null &&
-                    !chatSnapshot.isGroup && !chatSnapshot.isChannel &&
-                    receiverId.isNotBlank() && receiverId != uid
-
                 val data = if (isPrivateOneToOne) {
                     val manager = signalE2eeManager
                         ?: throw IllegalStateException("E2EE Signal belum siap pada perangkat ini. Pesan tidak dikirim.")
@@ -438,6 +462,7 @@ class ChatRepository(
         topicId: String = "general"
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
+        rejectUnsupportedPrivateMessageType(chatId, "Checklist")
         val trimmedTitle = title.trim().take(200)
         val sanitizedItems = items
             .mapNotNull { item ->
@@ -514,6 +539,7 @@ class ChatRepository(
         topicId: String = "general"
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
+        rejectUnsupportedPrivateMessageType(chatId, "Voice note")
         val safeDuration = durationMillis.coerceIn(300L, 3_600_000L)
         val safeWaveform = if (waveform.isEmpty()) {
             List(28) { 0.45f }
@@ -606,6 +632,7 @@ class ChatRepository(
     ) {
         val db = firestore ?: error("Firestore tidak tersedia.")
         val uid = auth?.currentUser?.uid ?: error("Wajib masuk akun terlebih dahulu.")
+        rejectUnsupportedPrivateMessageType(chatId, "Checklist")
         val itemMaps = message.checklistItems.map { item ->
             mapOf("id" to item.id.take(128), "text" to item.text.take(300), "isDone" to item.isDone)
         }
@@ -632,6 +659,7 @@ class ChatRepository(
     ) {
         val db = firestore ?: error("Firestore tidak tersedia.")
         val uid = auth?.currentUser?.uid ?: error("Wajib masuk akun terlebih dahulu.")
+        rejectUnsupportedPrivateMessageType(chatId, "Voice note")
         val safeDuration = (message.voiceDurationMillis ?: 1_000L).coerceIn(100L, 3_600_000L)
         val safeWaveform = (if (message.voiceWaveform.isEmpty()) listOf(0.5f) else message.voiceWaveform)
             .take(80)
@@ -670,8 +698,10 @@ class ChatRepository(
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
                 scope.launch {
+                    val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
+                    val isPrivateOneToOne = localChat != null && !localChat.isGroup && !localChat.isChannel
                     val msgs = docs.mapNotNull { doc ->
-                        runCatching { parseMessageDocument(chatId, doc) }.getOrNull()
+                        runCatching { parseMessageDocument(chatId, doc, isPrivateOneToOne) }.getOrNull()
                     }
                     val entities = msgs.map { toMessageEntity(it) }
                     try {
@@ -703,12 +733,21 @@ class ChatRepository(
 
     private fun parseMessageDocument(
         chatId: String,
-        doc: QueryDocumentSnapshot
+        doc: QueryDocumentSnapshot,
+        isPrivateOneToOne: Boolean
     ): Message? {
         val data = doc.data
         val senderId = data["senderId"] as? String ?: return null
         val uid = currentUserId
         val cryptoVersion = (data["cryptoVersion"] as? Number)?.toInt()
+        if (isPrivateOneToOne && cryptoVersion != 1) {
+            // Historical AES/plaintext messages must not be treated as E2EE private messages.
+            return null
+        }
+        if (!isPrivateOneToOne && cryptoVersion == 1) {
+            // This first iteration has no group protocol distribution.
+            return null
+        }
         if (cryptoVersion == 1 && senderId == uid) {
             // Own Signal ciphertext must not be decrypted again by the sender's receiving ratchet.
             return null
