@@ -85,6 +85,76 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
 
+      // 1c. Signal Protocol public device directory and single-use pre-key claims.
+      // Private key material is never written to Firestore.
+      match /signalDevices/{deviceId} {
+        function validSignalDevice(data) {
+          return data.keys().hasAll([
+                   'deviceId', 'protocolVersion', 'registrationId', 'identityKey',
+                   'signedPreKeyId', 'signedPreKeyPublic', 'signedPreKeySignature',
+                   'kyberPreKeyId', 'kyberPreKeyPublic', 'kyberPreKeySignature', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'deviceId', 'protocolVersion', 'registrationId', 'identityKey',
+                   'signedPreKeyId', 'signedPreKeyPublic', 'signedPreKeySignature',
+                   'kyberPreKeyId', 'kyberPreKeyPublic', 'kyberPreKeySignature', 'updatedAt'
+                 ]) &&
+                 data.deviceId == 1 &&
+                 data.protocolVersion == 1 &&
+                 data.registrationId is int && data.registrationId >= 1 && data.registrationId <= 16380 &&
+                 data.identityKey is string && data.identityKey.size() >= 40 && data.identityKey.size() <= 128 &&
+                 data.signedPreKeyId is int && data.signedPreKeyId > 0 &&
+                 data.signedPreKeyPublic is string && data.signedPreKeyPublic.size() >= 40 && data.signedPreKeyPublic.size() <= 128 &&
+                 data.signedPreKeySignature is string && data.signedPreKeySignature.size() >= 40 && data.signedPreKeySignature.size() <= 256 &&
+                 data.kyberPreKeyId is int && data.kyberPreKeyId > 0 &&
+                 data.kyberPreKeyPublic is string && data.kyberPreKeyPublic.size() >= 1000 && data.kyberPreKeyPublic.size() <= 4096 &&
+                 data.kyberPreKeySignature is string && data.kyberPreKeySignature.size() >= 40 && data.kyberPreKeySignature.size() <= 256 &&
+                 isValidServerTimestamp(data.updatedAt);
+        }
+
+        allow get: if isSignedIn() && isValidId(userId) && deviceId == '1';
+        allow list: if false;
+
+        allow create, update: if isSignedIn() &&
+                                request.auth.uid == userId &&
+                                isValidId(userId) &&
+                                deviceId == '1' &&
+                                validSignalDevice(incoming());
+
+        allow delete: if isSignedIn() && request.auth.uid == userId && deviceId == '1';
+
+        match /oneTimePreKeys/{preKeyId} {
+          allow get: if isSignedIn() && isValidId(userId) && deviceId == '1';
+          allow list: if isSignedIn() && isValidId(userId) && deviceId == '1';
+
+          allow create: if isSignedIn() &&
+                           request.auth.uid == userId &&
+                           deviceId == '1' &&
+                           isValidId(preKeyId) &&
+                           incoming().keys().hasAll(['id', 'publicKey', 'claimedBy', 'createdAt']) &&
+                           incoming().keys().hasOnly(['id', 'publicKey', 'claimedBy', 'createdAt']) &&
+                           incoming().id is int &&
+                           incoming().id > 0 &&
+                           incoming().publicKey is string &&
+                           incoming().publicKey.size() >= 40 &&
+                           incoming().publicKey.size() <= 128 &&
+                           incoming().claimedBy == '' &&
+                           isValidServerTimestamp(incoming().createdAt);
+
+          allow update: if isSignedIn() &&
+                           deviceId == '1' &&
+                           existing().claimedBy == '' &&
+                           incoming().claimedBy == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['claimedBy', 'claimedAt']) &&
+                           incoming().id == existing().id &&
+                           incoming().publicKey == existing().publicKey &&
+                           incoming().createdAt == existing().createdAt &&
+                           isValidServerTimestamp(incoming().claimedAt);
+
+          allow delete: if isSignedIn() && request.auth.uid == userId && deviceId == '1';
+        }
+      }
+
       // 1b. Private Contact Notes & Birthdays (/users/{userId}/notes/{contactId})
       function isValidContactNote(data, expectedContactId) {
         return data.contactId is string && data.contactId == expectedContactId && data.contactId.size() >= 1 && data.contactId.size() <= 128 &&
@@ -188,11 +258,13 @@ service cloud.firestore {
 
       function isValidChatMessage(data) {
         return data.senderId is string && data.senderId == request.auth.uid && data.senderId.size() <= 128 &&
-               data.cipherText is string && data.cipherText.size() >= 1 && data.cipherText.size() <= 8192 &&
+               data.cipherText is string && data.cipherText.size() >= 1 && data.cipherText.size() <= 16384 &&
                isValidServerTimestamp(data.timestamp) &&
                isValidBoundedStringList(data.participants, 50) &&
                request.auth.uid in data.participants &&
                (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
+               (!('cryptoVersion' in data) || (data.cryptoVersion == 1 && data.cipherType in [2, 3] && data.participants.size() == 2)) &&
+               (!('cipherType' in data) || (data.cipherType is int && data.cipherType in [2, 3])) &&
                (!('iv' in data) || (data.iv is string && data.iv.size() <= 256)) &&
                (!('timestampFormatted' in data) || (data.timestampFormatted is string && data.timestampFormatted.size() <= 64)) &&
                (!('topicId' in data) || (data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 64)) &&
@@ -220,7 +292,7 @@ service cloud.firestore {
                          isValidId(messageId) &&
                          incoming().keys().hasAll(['senderId', 'cipherText', 'timestamp', 'participants']) &&
                          incoming().keys().hasOnly([
-                           'senderId', 'senderName', 'cipherText', 'iv', 'timestamp',
+                           'senderId', 'senderName', 'cipherText', 'cipherType', 'cryptoVersion', 'iv', 'timestamp',
                            'timestampFormatted', 'topicId', 'replyToId', 'replyToText',
                            'replyToSender', 'forwardedFrom', 'checklistTitle',
                            'checklistItems', 'allowOthersToToggle',
@@ -228,7 +300,14 @@ service cloud.firestore {
                          ]) &&
                          isValidChatMessage(incoming()) &&
                          exists(/databases/$(database)/documents/chats/$(chatId)) &&
-                         request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+                         request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+                         (!('cryptoVersion' in incoming()) ||
+                           (
+                             get(/databases/$(database)/documents/chats/$(chatId)).data.participants.size() == 2 &&
+                             incoming().participants.size() == 2 &&
+                             incoming().participants.hasAll(get(/databases/$(database)/documents/chats/$(chatId)).data.participants) &&
+                             get(/databases/$(database)/documents/chats/$(chatId)).data.participants.hasAll(incoming().participants)
+                           ));
 
         allow update: if isSignedIn() &&
                          isValidId(chatId) &&
