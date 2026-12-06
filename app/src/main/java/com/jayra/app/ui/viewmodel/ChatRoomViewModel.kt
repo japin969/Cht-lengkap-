@@ -148,11 +148,14 @@ class ChatRoomViewModel @JvmOverloads constructor(
                             val senderId = doc.getString("senderId") ?: ""
                             if (senderId.isNotBlank() && senderId != chatRepository.currentUserId) {
                                 if (LocalNotificationManager.isAppInBackground(appContext)) {
+                                    val cryptoVersion = (doc.getLong("cryptoVersion") ?: 0L).toInt()
                                     val cipherText = doc.getString("cipherText")
                                         ?: doc.getString("text")
                                         ?: ""
                                     val iv = doc.getString("iv") ?: ""
-                                    val plainText = if (iv.isNotBlank()) {
+                                    val plainText = if (cryptoVersion == 1) {
+                                        "Pesan pribadi terenkripsi. Buka Jayra untuk membaca."
+                                    } else if (iv.isNotBlank()) {
                                         EncryptionHelper.decrypt(cipherText, iv)
                                     } else {
                                         cipherText
