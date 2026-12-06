@@ -256,7 +256,12 @@ service cloud.firestore {
                wave[0] >= 0 && wave[0] <= 1;
       }
 
-      function isValidChatMessage(data) {
+      function isPrivateOneToOneChat(chatData) {
+      return (!('isGroup' in chatData) || chatData.isGroup != true) &&
+             (!('isChannel' in chatData) || chatData.isChannel != true);
+    }
+
+    function isValidChatMessage(data) {
         return data.senderId is string && data.senderId == request.auth.uid && data.senderId.size() <= 128 &&
                data.cipherText is string && data.cipherText.size() >= 1 && data.cipherText.size() <= 16384 &&
                isValidServerTimestamp(data.timestamp) &&
@@ -301,6 +306,16 @@ service cloud.firestore {
                          isValidChatMessage(incoming()) &&
                          exists(/databases/$(database)/documents/chats/$(chatId)) &&
                          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+                         (
+                           !isPrivateOneToOneChat(get(/databases/$(database)/documents/chats/$(chatId)).data) ||
+                           (
+                             incoming().cryptoVersion == 1 &&
+                             incoming().cipherType in [2, 3] &&
+                             incoming().participants.size() == 2 &&
+                             incoming().participants.hasAll(get(/databases/$(database)/documents/chats/$(chatId)).data.participants) &&
+                             get(/databases/$(database)/documents/chats/$(chatId)).data.participants.hasAll(incoming().participants)
+                           )
+                         ) &&
                          (!('cryptoVersion' in incoming()) ||
                            (
                              get(/databases/$(database)/documents/chats/$(chatId)).data.participants.size() == 2 &&
