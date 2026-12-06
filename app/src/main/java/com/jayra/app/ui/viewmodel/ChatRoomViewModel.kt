@@ -148,18 +148,9 @@ class ChatRoomViewModel @JvmOverloads constructor(
                             val senderId = doc.getString("senderId") ?: ""
                             if (senderId.isNotBlank() && senderId != chatRepository.currentUserId) {
                                 if (LocalNotificationManager.isAppInBackground(appContext)) {
-                                    val cryptoVersion = (doc.getLong("cryptoVersion") ?: 0L).toInt()
-                                    val cipherText = doc.getString("cipherText")
-                                        ?: doc.getString("text")
-                                        ?: ""
-                                    val iv = doc.getString("iv") ?: ""
-                                    val plainText = if (cryptoVersion == 1) {
-                                        "Pesan pribadi terenkripsi. Buka Jayra untuk membaca."
-                                    } else if (iv.isNotBlank()) {
-                                        EncryptionHelper.decrypt(cipherText, iv)
-                                    } else {
-                                        cipherText
-                                    }
+                                    // Background notifications never include message plaintext.
+                                    // This also keeps legacy messages out of lock-screen previews.
+                                    val plainText = "Pesan baru. Buka Jayra untuk membaca."
                                     val fallbackSender = contactRepository.getContactById(chatId).name
                                     val senderName = doc.getString("senderName")
                                         ?.takeIf { it.isNotBlank() }
