@@ -38,6 +38,8 @@ internal class AndroidSignalProtocolStore(context: Context) : SignalProtocolStor
         private const val MASTER_KEY_ALIAS = "JayraSignalProtocolStorageV1"
         private const val PREFS_NAME = "jayra_signal_protocol_v1"
         private const val GCM_TAG_BITS = 128
+        private const val LOCAL_CACHE_PREFIX = "jayra-local:v1:"
+        private val LOCAL_CACHE_AAD = "jayra-room-cache-v1".toByteArray(Charsets.UTF_8)
     }
 
     private val preferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -94,6 +96,25 @@ internal class AndroidSignalProtocolStore(context: Context) : SignalProtocolStor
     fun readPrivateBlob(name: String): ByteArray? = encryptedRead("blob:$name")
     fun writePrivateBlob(name: String, value: ByteArray) = encryptedWrite("blob:$name", value)
     fun deletePrivateBlob(name: String) = encryptedDelete("blob:$name")
+
+    fun encryptCacheText(value: String): String {
+        if (value.startsWith(LOCAL_CACHE_PREFIX)) return value
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, masterKey())
+        cipher.updateAAD(LOCAL_CACHE_AAD)
+        val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        return LOCAL_CACHE_PREFIX + encode(cipher.iv) + ":" + encode(ciphertext)
+    }
+
+    fun decryptCacheText(value: String): String {
+        if (!value.startsWith(LOCAL_CACHE_PREFIX)) return value
+        val payload = value.removePrefix(LOCAL_CACHE_PREFIX).split(':', limit = 2)
+        check(payload.size == 2) { "Format cache pesan terenkripsi tidak valid." }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(GCM_TAG_BITS, decode(payload[0])))
+        cipher.updateAAD(LOCAL_CACHE_AAD)
+        return String(cipher.doFinal(decode(payload[1])), Charsets.UTF_8)
+    }
 
     fun getMetaInt(name: String, defaultValue: Int = 0): Int = preferences.getInt("meta:$name", defaultValue)
     fun setMetaInt(name: String, value: Int) {
@@ -219,17 +240,18 @@ internal class AndroidSignalProtocolStore(context: Context) : SignalProtocolStor
     override fun loadSession(address: SignalProtocolAddress): SessionRecord =
         encryptedRead(sessionName(address))?.let(::SessionRecord) ?: SessionRecord()
 
-    override fun loadExistingSessions(addresses: List<SignalProtocolAddress>): List<SessionRecord> =
+    override fun loadExistingSessions(addresses: List<SignalProtocolAddress>): MutableList<SessionRecord> =
         addresses.map { address ->
             encryptedRead(sessionName(address))?.let(::SessionRecord)
                 ?: throw NoSessionException(address, "Signal session belum tersedia untuk ${address.name}.")
-        }
+        }.toMutableList()
 
-    override fun getSubDeviceSessions(name: String): List<Int> {
+    override fun getSubDeviceSessions(name: String): MutableList<Int> {
         val prefix = sessionNamePrefix(name)
         return preferences.all.keys.filter { it.startsWith(prefix) }
             .mapNotNull { it.removePrefix(prefix).toIntOrNull() }
             .filter { deviceId -> containsSession(SignalProtocolAddress(name, deviceId)) }
+            .toMutableList()
     }
 
     override fun storeSession(address: SignalProtocolAddress, record: SessionRecord) =
