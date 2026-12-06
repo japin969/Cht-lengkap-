@@ -265,7 +265,16 @@ class ChatRepository(
         if (!hasMore) exhaustedMessageHistory.add(chatId)
         val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
         val isPrivateOneToOne = localChat != null && !localChat.isGroup && !localChat.isChannel
-        val olderMessages = documents.mapNotNull { parseMessageDocument(chatId, it, isPrivateOneToOne) }
+        val olderMessages = documents.mapNotNull { doc ->
+            val senderId = doc.getString("senderId").orEmpty()
+            val isOwnSignalMessage = isPrivateOneToOne &&
+                (doc.getLong("cryptoVersion") ?: 0L) == 1L && senderId == currentUserId
+            if (isOwnSignalMessage) {
+                withContext(Dispatchers.IO) { messageDao.getMessageById(chatId, doc.id)?.let(::toMessage) }
+            } else {
+                runCatching { parseMessageDocument(chatId, doc, isPrivateOneToOne) }.getOrNull()
+            }
+        }
         val olderEntities = olderMessages.map { toMessageEntity(it) }
         messageDao.insertMessages(olderEntities)
         return OlderMessagePage(olderMessages, hasMore)
@@ -704,7 +713,16 @@ class ChatRepository(
                     val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
                     val isPrivateOneToOne = localChat != null && !localChat.isGroup && !localChat.isChannel
                     val msgs = docs.mapNotNull { doc ->
-                        runCatching { parseMessageDocument(chatId, doc, isPrivateOneToOne) }.getOrNull()
+                        val senderId = doc.getString("senderId").orEmpty()
+                        val isOwnSignalMessage = isPrivateOneToOne &&
+                            (doc.getLong("cryptoVersion") ?: 0L) == 1L && senderId == currentUserId
+                        if (isOwnSignalMessage) {
+                            withContext(Dispatchers.IO) {
+                                messageDao.getMessageById(chatId, doc.id)?.let(::toMessage)
+                            }
+                        } else {
+                            runCatching { parseMessageDocument(chatId, doc, isPrivateOneToOne) }.getOrNull()
+                        }
                     }
                     val entities = msgs.map { toMessageEntity(it) }
                     try {
@@ -717,7 +735,7 @@ class ChatRepository(
                                 if (latest != null) {
                                     chatDao.onNewMessage(
                                         chatId = chatId,
-                                        lastMessage = latest.text,
+                                        lastMessage = cacheText(latest.text),
                                         lastMessageTime = latest.timestampMillis
                                     )
                                 }
