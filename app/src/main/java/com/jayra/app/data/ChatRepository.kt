@@ -12,6 +12,7 @@ import com.jayra.app.model.MessageStatus
 import com.jayra.app.model.MessageType
 import com.jayra.app.model.Reaction
 import com.jayra.app.security.EncryptionHelper
+import com.jayra.app.security.SignalE2eeManager
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -38,10 +39,17 @@ class ChatRepository(
     private val chatDao: ChatDao,
     private val messageDao: MessageDao,
     private val firestore: FirebaseFirestore? = com.jayra.app.di.AppModule.firestore,
-    private val auth: FirebaseAuth? = try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
+    private val auth: FirebaseAuth? = try { FirebaseAuth.getInstance() } catch (_: Exception) { null },
+    private val signalE2eeManager: SignalE2eeManager? = null
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun cacheText(value: String): String =
+        signalE2eeManager?.encryptLocalCache(value) ?: value
+
+    private fun revealText(value: String): String =
+        signalE2eeManager?.decryptLocalCache(value) ?: value
 
     val currentUserId: String
         get() = auth?.currentUser?.uid ?: "user_telegram_me"
@@ -61,7 +69,7 @@ class ChatRepository(
             otherUserId = chat.otherUserId,
             otherUserName = chat.otherUserName,
             avatarUrl = chat.avatarUrl,
-            lastMessage = chat.lastMessage,
+            lastMessage = cacheText(chat.lastMessage),
             lastMessageTime = chat.lastMessageTime,
             unreadCount = chat.unreadCount,
             isPinned = chat.isPinned,
@@ -73,7 +81,7 @@ class ChatRepository(
             isArchived = chat.isArchived,
             isFavorite = chat.isFavorite,
             hasDraft = chat.hasDraft,
-            draftText = chat.draftText,
+            draftText = chat.draftText?.let(::cacheText),
             isOnline = chat.isOnline,
             lastMessageStatus = chat.lastMessageStatus.name,
             lastMessageIsOutgoing = chat.lastMessageIsOutgoing,
@@ -88,7 +96,7 @@ class ChatRepository(
             avatarUrl = entity.avatarUrl,
             otherUserId = entity.otherUserId,
             otherUserName = entity.otherUserName,
-            lastMessage = entity.lastMessage,
+            lastMessage = revealText(entity.lastMessage),
             timestamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(entity.lastMessageTime)),
             lastMessageTime = entity.lastMessageTime,
             unreadCount = entity.unreadCount,
@@ -102,7 +110,7 @@ class ChatRepository(
             isArchived = entity.isArchived,
             isFavorite = entity.isFavorite,
             hasDraft = entity.hasDraft,
-            draftText = entity.draftText,
+            draftText = entity.draftText?.let(::revealText),
             isOnline = entity.isOnline,
             lastMessageStatus = MessageStatus.valueOf(entity.lastMessageStatus),
             lastMessageIsOutgoing = entity.lastMessageIsOutgoing,
@@ -116,12 +124,12 @@ class ChatRepository(
             senderId = msg.senderId,
             senderName = msg.senderName,
             receiverId = msg.receiverId,
-            text = msg.text,
+            text = cacheText(msg.text),
             type = msg.type.name,
             timestamp = msg.timestampMillis,
             status = msg.status.name,
             replyToId = msg.replyToId,
-            replyToText = msg.replyToText,
+            replyToText = msg.replyToText?.let(::cacheText),
             replyToSender = msg.replyToSender,
             forwardedFrom = msg.forwardedFrom,
             topicId = msg.topicId,
@@ -135,8 +143,8 @@ class ChatRepository(
             mediaType = msg.mediaType,
             stickerUrl = msg.stickerUrl,
             gifUrl = msg.gifUrl,
-            linkPreviewTitle = msg.linkPreviewTitle,
-            linkPreviewDescription = msg.linkPreviewDescription,
+            linkPreviewTitle = msg.linkPreviewTitle?.let(::cacheText),
+            linkPreviewDescription = msg.linkPreviewDescription?.let(::cacheText),
             linkPreviewImageUrl = msg.linkPreviewImageUrl,
             systemText = msg.systemText,
             disappearingSeconds = msg.disappearingSeconds
@@ -149,7 +157,7 @@ class ChatRepository(
             senderId = entity.senderId,
             senderName = entity.senderName,
             receiverId = entity.receiverId,
-            text = entity.text,
+            text = revealText(entity.text),
             type = MessageType.valueOf(entity.type),
             timestamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(entity.timestamp)),
             timestampMillis = entity.timestamp,
@@ -157,7 +165,7 @@ class ChatRepository(
             status = MessageStatus.valueOf(entity.status),
             isMine = entity.senderId == currentUserId,
             replyToId = entity.replyToId,
-            replyToText = entity.replyToText,
+            replyToText = entity.replyToText?.let(::revealText),
             replyToSender = entity.replyToSender,
             reactions = emptyList(),
             forwardedFrom = entity.forwardedFrom,
@@ -172,8 +180,8 @@ class ChatRepository(
             mediaType = entity.mediaType,
             stickerUrl = entity.stickerUrl,
             gifUrl = entity.gifUrl,
-            linkPreviewTitle = entity.linkPreviewTitle,
-            linkPreviewDescription = entity.linkPreviewDescription,
+            linkPreviewTitle = entity.linkPreviewTitle?.let(::revealText),
+            linkPreviewDescription = entity.linkPreviewDescription?.let(::revealText),
             linkPreviewImageUrl = entity.linkPreviewImageUrl,
             systemText = entity.systemText,
             disappearingSeconds = entity.disappearingSeconds
@@ -258,7 +266,8 @@ class ChatRepository(
         chatId: String,
         text: String,
         replyTo: Message? = null,
-        topicId: String = "general"
+        topicId: String = "general",
+        messageId: String? = null
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
         val trimmed = text.trim()
@@ -271,7 +280,7 @@ class ChatRepository(
 
         val uid = currentUserId
         val now = System.currentTimeMillis()
-        val msgId = UUID.randomUUID().toString()
+        val msgId = messageId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val timeString = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(now))
         val receiverId = otherUserIdFor(chatId)
 
@@ -301,18 +310,59 @@ class ChatRepository(
         return try {
             // 2. Kirim ke Firestore.
             if (firestore != null && auth?.currentUser != null) {
-                val (cipherText, iv) = EncryptionHelper.encrypt(trimmed)
-                val data = buildMessagePayload(
-                    senderId = uid, senderName = "Me", cipherText = cipherText, iv = iv,
-                    timeString = timeString, topicId = topicId,
-                    replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
-                )
+                val chatSnapshot = withContext(Dispatchers.IO) {
+                    chatDao.getChat(chatId).firstOrNull()
+                }
+                val isPrivateOneToOne = chatSnapshot != null &&
+                    !chatSnapshot.isGroup && !chatSnapshot.isChannel &&
+                    receiverId.isNotBlank() && receiverId != uid
+
+                val data = if (isPrivateOneToOne) {
+                    val manager = signalE2eeManager
+                        ?: throw IllegalStateException("E2EE Signal belum siap pada perangkat ini. Pesan tidak dikirim.")
+                    val encrypted = withContext(Dispatchers.IO) {
+                        manager.publishOwnDevice(uid)
+                        manager.encryptPrivateMessage(
+                            messageId = msgId,
+                            senderUid = uid,
+                            recipientUid = receiverId,
+                            text = trimmed,
+                            replyToId = replyTo?.id,
+                            replyToText = replyTo?.text,
+                            replyToSender = replyTo?.senderName
+                        )
+                    }
+                    mapOf(
+                        "senderId" to uid,
+                        "senderName" to "Me",
+                        "cipherText" to encrypted.cipherText,
+                        "cipherType" to encrypted.cipherType,
+                        "cryptoVersion" to encrypted.cryptoVersion,
+                        "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                        "timestampFormatted" to timeString.take(64),
+                        "topicId" to topicId.take(64),
+                        "participants" to listOf(uid, receiverId)
+                    )
+                } else {
+                    val (cipherText, iv) = EncryptionHelper.encrypt(trimmed)
+                    buildMessagePayload(
+                        senderId = uid, senderName = "Me", cipherText = cipherText, iv = iv,
+                        timeString = timeString, topicId = topicId,
+                        replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
+                    )
+                }
+
                 firestore.collection("chats")
                     .document(chatId)
                     .collection("messages")
                     .document(msgId)
                     .set(data)
                     .let { Tasks.await(it) }
+
+                if (chatSnapshot != null && !chatSnapshot.isGroup && !chatSnapshot.isChannel &&
+                    receiverId.isNotBlank() && receiverId != uid) {
+                    signalE2eeManager?.markMessageDelivered(msgId)
+                }
             }
             // 3. Sukses → status SENT → DELIVERED (terkirim ke server).
             val sentMsg = sendingMsg.copy(status = MessageStatus.SENT)
@@ -336,14 +386,28 @@ class ChatRepository(
             ?: throw IllegalStateException("Pesan tidak ditemukan: $messageId")
         val msg = toMessage(entity)
         require(msg.status == MessageStatus.FAILED) { "Hanya pesan yang gagal dapat dikirim ulang." }
-        return sendMessage(chatId = chatId, text = msg.text, replyTo = null, topicId = msg.topicId)
+        val reply = msg.replyToId?.let { replyId ->
+            Message(
+                id = replyId,
+                chatId = chatId,
+                senderName = msg.replyToSender.orEmpty(),
+                text = msg.replyToText.orEmpty()
+            )
+        }
+        return sendMessage(
+            chatId = chatId,
+            text = msg.text,
+            replyTo = reply,
+            topicId = msg.topicId,
+            messageId = messageId
+        )
     }
 
     private suspend fun updateChatOnSend(chatId: String, lastMessage: String, now: Long) {
         val existing = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
         val ent = existing ?: ChatEntity(chatId = chatId, lastMessageTime = now)
         chatDao.insertChat(ent.copy(
-            lastMessage = lastMessage,
+            lastMessage = cacheText(lastMessage),
             lastMessageTime = now,
             unreadCount = ent.unreadCount,
             isRead = true,
@@ -605,9 +669,11 @@ class ChatRepository(
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
-                val msgs = docs.mapNotNull { parseMessageDocument(chatId, it) }
-                val entities = msgs.map { toMessageEntity(it) }
                 scope.launch {
+                    val msgs = docs.mapNotNull { doc ->
+                        runCatching { parseMessageDocument(chatId, doc) }.getOrNull()
+                    }
+                    val entities = msgs.map { toMessageEntity(it) }
                     try {
                         withContext(Dispatchers.IO) {
                             messageDao.insertMessages(entities)
@@ -640,15 +706,34 @@ class ChatRepository(
         doc: QueryDocumentSnapshot
     ): Message? {
         val data = doc.data
+        val senderId = data["senderId"] as? String ?: return null
+        val uid = currentUserId
+        val cryptoVersion = (data["cryptoVersion"] as? Number)?.toInt()
+        if (cryptoVersion == 1 && senderId == uid) {
+            // Own Signal ciphertext must not be decrypted again by the sender's receiving ratchet.
+            return null
+        }
         val cipherText = data["cipherText"] as? String ?: (data["text"] as? String ?: "")
         val iv = data["iv"] as? String ?: ""
-        val decrypted = if (iv.isNotEmpty()) EncryptionHelper.decrypt(cipherText, iv) else cipherText
+        val signalEnvelope = if (cryptoVersion == 1) {
+            val manager = signalE2eeManager
+                ?: throw IllegalStateException("Perangkat ini belum memiliki state sesi Signal untuk membuka pesan.")
+            manager.decryptPrivateMessage(
+                messageId = doc.id,
+                localUid = uid,
+                senderUid = senderId,
+                cipherText = cipherText,
+                cipherType = (data["cipherType"] as? Number)?.toInt()
+                    ?: throw IllegalArgumentException("Tipe ciphertext Signal tidak ditemukan.")
+            )
+        } else null
+        val decrypted = signalEnvelope?.text
+            ?: if (iv.isNotEmpty()) EncryptionHelper.decrypt(cipherText, iv) else cipherText
         val ts = (data["timestamp"] as? com.google.firebase.Timestamp)?.toDate()?.time ?: System.currentTimeMillis()
-        val uid = currentUserId
         return Message(
             id = doc.id,
             chatId = chatId,
-            senderId = data["senderId"] as? String ?: "",
+            senderId = senderId,
             senderName = data["senderName"] as? String ?: "",
             receiverId = data["receiverId"] as? String ?: "",
             text = decrypted,
@@ -657,9 +742,9 @@ class ChatRepository(
             timestampMillis = ts,
             status = MessageStatus.SENT,
             isMine = data["senderId"] as? String == uid,
-            replyToId = data["replyToId"] as? String,
-            replyToText = data["replyToText"] as? String,
-            replyToSender = data["replyToSender"] as? String,
+            replyToId = signalEnvelope?.replyToId ?: (data["replyToId"] as? String),
+            replyToText = signalEnvelope?.replyToText ?: (data["replyToText"] as? String),
+            replyToSender = signalEnvelope?.replyToSender ?: (data["replyToSender"] as? String),
             topicId = (data["topicId"] as? String)?.takeIf { it.isNotBlank() } ?: "general",
             checklistTitle = (data["checklistTitle"] as? String)?.takeIf { it.isNotBlank() },
             checklistItems = parseChecklistItemsFromRaw(data["checklistItems"]),
