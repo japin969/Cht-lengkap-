@@ -57,7 +57,8 @@ class ChatRepository(
 
     private suspend fun chatIsPrivateOneToOne(chatId: String): Boolean {
         val chat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() } ?: return false
-        return !chat.isGroup && !chat.isChannel
+        return !chat.isGroup && !chat.isChannel &&
+            chat.otherUserId.isNotBlank() && chat.otherUserId != currentUserId
     }
 
     private suspend fun rejectUnsupportedPrivateMessageType(chatId: String, type: String) {
@@ -304,8 +305,9 @@ class ChatRepository(
         require(chatSnapshot != null) {
             "Metadata chat belum tersedia. Buka ulang percakapan sebelum mengirim pesan."
         }
-        val isPrivateOneToOne = !chatSnapshot.isGroup && !chatSnapshot.isChannel
-        val receiverId = otherUserIdFor(chatId)
+        val receiverId = chatSnapshot.otherUserId
+        val isPrivateOneToOne = !chatSnapshot.isGroup && !chatSnapshot.isChannel &&
+            receiverId.isNotBlank() && receiverId != uid
 
         if (isPrivateOneToOne) {
             require(auth?.currentUser?.uid == uid) {
