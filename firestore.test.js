@@ -246,12 +246,29 @@ test("Message Forwarding: participant can forward message with forwardedFrom met
     })
   );
 
+  // The forwarded body is now serialized inside the Signal ciphertext envelope.
+  // It must not be accompanied by plaintext origin/reply metadata.
   await assertSucceeds(
     targetChatRef.collection("messages").doc("fwd_msg_1").set({
       senderId: ALICE_UID,
       senderName: "Alice",
-      cipherText: "enc_pesan_terusan",
-      iv: "iv_base64_456",
+      cipherText: "signal_prekey_ciphertext_for_forwarded_body",
+      cipherType: 3,
+      cryptoVersion: 1,
+      timestamp: new Date(),
+      timestampFormatted: "10:05 AM",
+      topicId: "general",
+      participants: [ALICE_UID, BOB_UID],
+    })
+  );
+
+  await assertFails(
+    targetChatRef.collection("messages").doc("fwd_msg_plaintext_metadata").set({
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      cipherText: "signal_prekey_ciphertext",
+      cipherType: 3,
+      cryptoVersion: 1,
       timestamp: new Date(),
       timestampFormatted: "10:05 AM",
       forwardedFrom: "Pavel Durov",
@@ -523,7 +540,9 @@ test("Voice Trimming: participant can send trimmed voice note metadata while inv
       id: chatId,
       name: "Diskusi Audio Jayra",
       participants: [ALICE_UID, BOB_UID],
-      isGroup: false,
+      // Voice notes remain available in groups; direct 1:1 voice notes are disabled
+      // until the media bytes and metadata have a complete E2EE transport.
+      isGroup: true,
       hasTopics: false,
       lastMessage: "🎤 Voice Note",
       timestamp: "11:15 AM",
@@ -569,3 +588,127 @@ test("Voice Trimming: participant can send trimmed voice note metadata while inv
 });
 
 
+test("Signal 1:1: public device keys are owner-published and readable by authenticated peers", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const deviceRef = aliceDb.collection("users").doc(ALICE_UID)
+    .collection("signalDevices").doc("1");
+
+  const publicDevice = {
+    deviceId: 1,
+    protocolVersion: 1,
+    registrationId: 42,
+    identityKey: "i".repeat(44),
+    signedPreKeyId: 101,
+    signedPreKeyPublic: "e".repeat(44),
+    signedPreKeySignature: "s".repeat(88),
+    kyberPreKeyId: 202,
+    kyberPreKeyPublic: "k".repeat(2100),
+    kyberPreKeySignature: "q".repeat(88),
+    updatedAt: new Date(),
+  };
+
+  await assertSucceeds(deviceRef.set(publicDevice));
+  await assertSucceeds(
+    bobDb.collection("users").doc(ALICE_UID)
+      .collection("signalDevices").doc("1").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID)
+      .collection("signalDevices").doc("1").set(publicDevice)
+  );
+});
+
+test("Signal 1:1: one-time pre-key can be claimed once by an authenticated sender", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const preKeyRef = aliceDb.collection("users").doc(ALICE_UID)
+    .collection("signalDevices").doc("1")
+    .collection("oneTimePreKeys").doc("303");
+
+  await assertSucceeds(preKeyRef.set({
+    id: 303,
+    publicKey: "p".repeat(44),
+    claimedBy: "",
+    createdAt: new Date(),
+  }));
+
+  await assertSucceeds(
+    bobDb.collection("users").doc(ALICE_UID)
+      .collection("signalDevices").doc("1")
+      .collection("oneTimePreKeys").doc("303").get()
+  );
+
+  await assertSucceeds(
+    bobDb.collection("users").doc(ALICE_UID)
+      .collection("signalDevices").doc("1")
+      .collection("oneTimePreKeys").doc("303").update({
+        claimedBy: BOB_UID,
+        claimedAt: new Date(),
+      })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID)
+      .collection("signalDevices").doc("1")
+      .collection("oneTimePreKeys").doc("303").update({
+        claimedBy: ALICE_UID,
+        claimedAt: new Date(),
+      })
+  );
+});
+
+test("Signal 1:1: direct messages require Signal ciphertext and reject legacy/plaintext metadata", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const chatId = "chat_signal_alice_bob";
+  const chatRef = aliceDb.collection("chats").doc(chatId);
+
+  await assertSucceeds(chatRef.set({
+    id: chatId,
+    name: "Bob",
+    participants: [ALICE_UID, BOB_UID],
+    isGroup: false,
+    isChannel: false,
+  }));
+
+  await assertSucceeds(
+    chatRef.collection("messages").doc("signal_message_1").set({
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      cipherText: "signal_prekey_ciphertext",
+      cipherType: 3,
+      cryptoVersion: 1,
+      timestamp: new Date(),
+      timestampFormatted: "10:20 AM",
+      topicId: "general",
+      participants: [ALICE_UID, BOB_UID],
+    })
+  );
+
+  await assertFails(
+    chatRef.collection("messages").doc("legacy_aes_message").set({
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      cipherText: "old_aes_ciphertext",
+      iv: "old_iv",
+      timestamp: new Date(),
+      timestampFormatted: "10:21 AM",
+      participants: [ALICE_UID, BOB_UID],
+    })
+  );
+
+  await assertFails(
+    chatRef.collection("messages").doc("signal_with_plaintext_reply").set({
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      cipherText: "signal_prekey_ciphertext",
+      cipherType: 3,
+      cryptoVersion: 1,
+      timestamp: new Date(),
+      timestampFormatted: "10:22 AM",
+      topicId: "general",
+      replyToText: "this would leak plaintext",
+      participants: [ALICE_UID, BOB_UID],
+    })
+  );
+});
