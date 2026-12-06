@@ -55,10 +55,19 @@ class ChatRepository(
             "🔒 Data lokal terkunci untuk akun ini"
         }
 
+    private fun isDirectPrivateChat(chat: ChatEntity, uid: String): Boolean {
+        if (chat.isGroup || chat.isChannel) return false
+        val participantIds = Converters().listStringFromDb(chat.participants).distinct()
+        if (participantIds.size == 1 || participantIds.size > 2) return false
+        if (participantIds.size == 2) return uid in participantIds
+        // Older direct-chat rows may not yet have the participant cache. Treat an unknown
+        // non-self room as private and fail closed if its recipient identity is unavailable.
+        return chat.chatId != uid
+    }
+
     private suspend fun chatIsPrivateOneToOne(chatId: String): Boolean {
         val chat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() } ?: return false
-        return !chat.isGroup && !chat.isChannel &&
-            chat.otherUserId.isNotBlank() && chat.otherUserId != currentUserId
+        return isDirectPrivateChat(chat, currentUserId)
     }
 
     private suspend fun rejectUnsupportedPrivateMessageType(chatId: String, type: String) {
@@ -269,9 +278,7 @@ class ChatRepository(
         val hasMore = documents.size.toLong() == MESSAGE_PAGE_SIZE
         if (!hasMore) exhaustedMessageHistory.add(chatId)
         val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
-        val isPrivateOneToOne = localChat != null &&
-            !localChat.isGroup && !localChat.isChannel &&
-            localChat.otherUserId.isNotBlank() && localChat.otherUserId != currentUserId
+        val isPrivateOneToOne = localChat != null && isDirectPrivateChat(localChat, currentUserId)
         val olderMessages = documents.mapNotNull { doc ->
             val senderId = doc.getString("senderId").orEmpty()
             val isOwnSignalMessage = isPrivateOneToOne &&
@@ -308,8 +315,7 @@ class ChatRepository(
             "Metadata chat belum tersedia. Buka ulang percakapan sebelum mengirim pesan."
         }
         val receiverId = chatSnapshot.otherUserId
-        val isPrivateOneToOne = !chatSnapshot.isGroup && !chatSnapshot.isChannel &&
-            receiverId.isNotBlank() && receiverId != uid
+        val isPrivateOneToOne = isDirectPrivateChat(chatSnapshot, uid)
 
         if (isPrivateOneToOne) {
             require(auth?.currentUser?.uid == uid) {
@@ -719,9 +725,7 @@ class ChatRepository(
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
                 scope.launch {
                     val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
-                    val isPrivateOneToOne = localChat != null &&
-            !localChat.isGroup && !localChat.isChannel &&
-            localChat.otherUserId.isNotBlank() && localChat.otherUserId != currentUserId
+                    val isPrivateOneToOne = localChat != null && isDirectPrivateChat(localChat, currentUserId)
                     val msgs = docs.mapNotNull { doc ->
                         val senderId = doc.getString("senderId").orEmpty()
                         val isOwnSignalMessage = isPrivateOneToOne &&
