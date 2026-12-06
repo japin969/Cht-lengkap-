@@ -56,6 +56,11 @@ android {
     compose = true
     buildConfig = true
   }
+  packaging {
+    resources {
+      excludes += setOf("libsignal_jni*.dylib", "signal_jni*.dll")
+    }
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
@@ -84,6 +89,8 @@ tasks.withType<Test> {
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  implementation(libs.signal.libsignal.android)
+  implementation(libs.signal.libsignal.client)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
   implementation(platform(libs.androidx.compose.bom))
