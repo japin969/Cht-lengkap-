@@ -46,10 +46,10 @@ class ChatRepository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun cacheText(value: String): String =
-        signalE2eeManager?.encryptLocalCache(value) ?: value
+        signalE2eeManager?.encryptLocalCache(currentUserId, value) ?: value
 
     private fun revealText(value: String): String =
-        signalE2eeManager?.decryptLocalCache(value) ?: value
+        signalE2eeManager?.decryptLocalCache(currentUserId, value) ?: value
 
     private suspend fun chatIsPrivateOneToOne(chatId: String): Boolean {
         val chat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() } ?: return false
@@ -397,7 +397,7 @@ class ChatRepository(
 
                 if (chatSnapshot != null && !chatSnapshot.isGroup && !chatSnapshot.isChannel &&
                     receiverId.isNotBlank() && receiverId != uid) {
-                    signalE2eeManager?.markMessageDelivered(msgId)
+                    signalE2eeManager?.markMessageDelivered(uid, msgId)
                 }
             }
             // 3. Sukses → status SENT → DELIVERED (terkirim ke server).
