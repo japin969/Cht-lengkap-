@@ -207,8 +207,9 @@ fun ChatRoomContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isDark = isSystemInDarkTheme()
-    val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
-    val chatBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
+    val topBarBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF7F7FA)
+    val headerForeground = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
+    val chatBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
     val chatGlassTier = remember(GlassEffectPrefs.enabledState.value) {
         GlassEffectPrefs.resolveTier()
     }
@@ -330,7 +331,7 @@ fun ChatRoomContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(62.dp)
                         .padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -344,7 +345,7 @@ fun ChatRoomContent(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = headerForeground,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -360,7 +361,7 @@ fun ChatRoomContent(
                     // Avatar 36dp
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(JayraBlue)
                     ) {
@@ -391,15 +392,15 @@ fun ChatRoomContent(
                         Text(
                             text = contactName,
                             fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            color = headerForeground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = contactStatus,
-                            fontSize = 13.sp,
-                            color = JayraStatusOnline,
+                            fontSize = 12.sp,
+                            color = if (contact?.status?.contains("online", ignoreCase = true) == true) Color(0xFF34C759) else if (isDark) Color(0xFF98989F) else Color(0xFF8E8E93),
                             maxLines = 1
                         )
                     }
@@ -410,7 +411,7 @@ fun ChatRoomContent(
                     Icon(
                         imageVector = Icons.Rounded.Videocam,
                         contentDescription = "Video call",
-                        tint = Color.White,
+                        tint = headerForeground,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -418,7 +419,7 @@ fun ChatRoomContent(
                     Icon(
                         imageVector = Icons.Rounded.Call,
                         contentDescription = "Voice call",
-                        tint = Color.White,
+                        tint = headerForeground,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -465,7 +466,7 @@ fun ChatRoomContent(
                     ScrollableTabRow(
                         selectedTabIndex = selectedIndex,
                         containerColor = topBarBg,
-                        contentColor = Color(0xFFFFFFFF),
+                        contentColor = headerForeground,
                         edgePadding = 12.dp,
                         indicator = { tabPositions ->
                             if (selectedIndex < tabPositions.size) {
@@ -489,8 +490,8 @@ fun ChatRoomContent(
                                 modifier = Modifier
                                     .height(48.dp)
                                     .testTag("topic_tab_${topic.id}"),
-                                selectedContentColor = Color(0xFFFFFFFF),
-                                unselectedContentColor = Color(0xFFFFFFFF).copy(alpha = 0.72f),
+                                selectedContentColor = headerForeground,
+                                unselectedContentColor = headerForeground.copy(alpha = 0.72f),
                                 text = {
                                     Text(
                                         text = "# ${topic.title}",

@@ -102,7 +102,7 @@ import com.jayra.app.ui.theme.LiquidGlassSpecV2
 @Composable
 fun DateSeparator(dateText: String) {
     val isDark = isSystemInDarkTheme()
-    val bg = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.22f)
+    val bg = if (isDark) Color(0xFF2C2C2E).copy(alpha = 0.88f) else Color(0xFFE5E5EA).copy(alpha = 0.92f)
 
     Box(
         modifier = Modifier
@@ -120,7 +120,7 @@ fun DateSeparator(dateText: String) {
                 text = dateText,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color.White
+                color = if (isDark) Color(0xFFF2F2F7) else Color(0xFF3A3A3C)
             )
         }
     }
@@ -172,17 +172,17 @@ fun MessageBubble(
 
     // #13/#14/#34: corner 18dp tail
     val bubbleShape = if (isOutgoing) {
-        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp)
+        RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)
     } else {
-        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 18.dp)
+        RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 22.dp)
     }
     val bubbleBg = if (isOutgoing) {
-        if (isDark) Color(0xFF005C4B) else Color(0xFFDCF8C6)
+        if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
     } else {
-        if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+        if (isDark) Color(0xFF262629) else Color(0xFFE9E9EB)
     }
-    val textColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
-    val secondary = Color(0xFF8E8E93)
+    val textColor = if (isOutgoing) Color.White else if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
+    val secondary = if (isOutgoing) Color.White.copy(alpha = 0.76f) else Color(0xFF8E8E93)
 
     // #19 palette sender deterministic
     val palette = listOf(
@@ -209,7 +209,7 @@ fun MessageBubble(
         ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 300.dp)
+                .widthIn(max = 312.dp)
                 .graphicsLayer {
                     scaleX = bubbleScale
                     scaleY = bubbleScale
@@ -509,7 +509,7 @@ fun ChatInputBar(
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
-    val bg = if (isDark) JayraInputDark else JayraInputLight
+    val bg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF7F7F9)
     val glassTier = remember(GlassEffectPrefs.enabledState.value) {
         GlassEffectPrefs.resolveTier()
     }
@@ -520,7 +520,7 @@ fun ChatInputBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .glassSurfaceV2(glassSpec.surface, solidColor = bg, cornerRadius = 20.dp)
+            .glassSurfaceV2(glassSpec.surface, solidColor = bg, cornerRadius = 28.dp)
     ) {
         // Reply bar banner
         if (replyTo != null) {
