@@ -9,7 +9,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import org.json.JSONObject
 import org.signal.libsignal.protocol.IdentityKey
-import org.signal.libsignal.protocol.PreKeySignalMessage
+import org.signal.libsignal.protocol.message.PreKeySignalMessage
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
@@ -142,26 +142,36 @@ internal class SignalE2eeManager(
             .document(DEVICE_ID.toString())
             .collection("oneTimePreKeys")
 
-        val currentIds = store.storedPreKeyIds().filter { store.containsPreKey(it) }
+        val currentIds = store.storedPreKeyIds().filter { store.containsPreKey(it) }.toMutableList()
         val missing = (ONE_TIME_PREKEY_TARGET - currentIds.size).coerceAtLeast(0)
-        if (missing == 0) return
-
-        val batch = firestore.batch()
         repeat(missing) {
             var id = randomPositiveId()
             while (store.containsPreKey(id)) id = randomPositiveId()
-            val keyPair = ECKeyPair.generate()
-            val record = PreKeyRecord(id, keyPair)
+            val record = PreKeyRecord(id, ECKeyPair.generate())
             store.storePreKey(id, record)
-            val publicData = mapOf(
-                "id" to id,
-                "publicKey" to base64(keyPair.publicKey.serialize()),
-                "claimedBy" to "",
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-            batch.set(collection.document(id.toString()), publicData)
+            currentIds += id
         }
-        Tasks.await(batch.commit())
+
+        // Re-publish only records whose public document is absent. Never overwrite a claimed
+        // pre-key: a restart or partial batch failure must not make it claimable a second time.
+        val batch = firestore.batch()
+        var writes = 0
+        currentIds.distinct().forEach { id ->
+            val ref = collection.document(id.toString())
+            val remote = Tasks.await(ref.get())
+            if (!remote.exists()) {
+                val record = store.loadPreKey(id)
+                val publicData = mapOf(
+                    "id" to id,
+                    "publicKey" to base64(record.keyPair.publicKey.serialize()),
+                    "claimedBy" to "",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(ref, publicData)
+                writes++
+            }
+        }
+        if (writes > 0) Tasks.await(batch.commit())
     }
 
     /**
@@ -430,6 +440,22 @@ internal class SignalE2eeManager(
             replyToText = json.optString("replyToText").takeIf { it.isNotBlank() },
             replyToSender = json.optString("replyToSender").takeIf { it.isNotBlank() }
         )
+
+    fun safetyNumber(localUid: String, remoteUid: String): String = synchronized(protocolLock) {
+        require(localUid.isNotBlank() && remoteUid.isNotBlank() && localUid != remoteUid)
+        val remoteIdentity = store.getIdentity(address(remoteUid))
+            ?: throw IllegalStateException("Identitas lawan chat belum tersimpan. Buka chat setelah pertukaran kunci.")
+        org.signal.libsignal.protocol.fingerprint.NumericFingerprintGenerator(5200)
+            .createFor(
+                1,
+                localUid.toByteArray(Charsets.UTF_8),
+                store.getIdentityKeyPair().publicKey,
+                remoteUid.toByteArray(Charsets.UTF_8),
+                remoteIdentity
+            )
+            .displayableFingerprint
+            .displayText
+    }
 
     fun encryptLocalCache(value: String): String = store.encryptCacheText(value)
     fun decryptLocalCache(value: String): String = store.decryptCacheText(value)
