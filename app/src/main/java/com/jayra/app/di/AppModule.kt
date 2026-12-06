@@ -15,6 +15,12 @@ import com.jayra.app.data.StoryRepository
 import com.jayra.app.data.UserRepository
 import com.jayra.app.security.EncryptionHelper
 import com.jayra.app.security.SecurityRepository
+import com.jayra.app.security.SignalE2eeManager
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.google.firebase.firestore.FirebaseFirestore
 
 /**
@@ -28,6 +34,11 @@ object AppModule {
     @Volatile
     private var appDatabase: AppDatabase? = null
 
+    @Volatile
+    private var signalE2eeManagerInstance: SignalE2eeManager? = null
+
+    private val securityScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     fun init(context: Context) {
         if (databaseId == null) {
             synchronized(this) {
@@ -40,6 +51,16 @@ object AppModule {
             synchronized(this) {
                 if (appDatabase == null) {
                     appDatabase = AppDatabase.getDatabase(context.applicationContext)
+                }
+            }
+        }
+
+        val signalManager = provideSignalE2eeManager(context.applicationContext)
+        runCatching {
+            FirebaseAuth.getInstance().addAuthStateListener { firebaseAuth ->
+                val uid = firebaseAuth.currentUser?.uid ?: return@addAuthStateListener
+                securityScope.launch {
+                    runCatching { signalManager.publishOwnDevice(uid) }
                 }
             }
         }
@@ -73,8 +94,29 @@ object AppModule {
         return AuthRepository(FirebaseFirestore.getInstance(dbId))
     }
 
+    fun provideSignalE2eeManager(context: Context): SignalE2eeManager {
+        val current = signalE2eeManagerInstance
+        if (current != null) return current
+        synchronized(this) {
+            val existing = signalE2eeManagerInstance
+            if (existing != null) return existing
+            val db = provideFirestore(context)
+                ?: throw IllegalStateException("Firestore belum tersedia untuk pertukaran kunci E2EE.")
+            return SignalE2eeManager(context.applicationContext, db).also {
+                signalE2eeManagerInstance = it
+            }
+        }
+    }
+
+    val signalE2eeManager: SignalE2eeManager?
+        get() = signalE2eeManagerInstance
+
     val chatRepository: ChatRepository by lazy {
-        ChatRepository(database.chatDao(), database.messageDao())
+        ChatRepository(
+            database.chatDao(),
+            database.messageDao(),
+            signalE2eeManager = signalE2eeManager
+        )
     }
 
     val contactRepository: ContactRepository by lazy {
