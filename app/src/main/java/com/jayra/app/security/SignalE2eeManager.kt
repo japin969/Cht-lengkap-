@@ -286,6 +286,16 @@ class SignalE2eeManager(
         val kyberPreKeySignature = unbase64(snapshot.getString("kyberPreKeySignature")
             ?: error("Tanda tangan Kyber pre-key penerima tidak ditemukan."))
 
+        // Validate the public bundle before consuming a one-time pre-key.
+        // SessionBuilder performs the protocol's own checks too; this early check prevents
+        // a malformed or substituted directory record from burning an OTK.
+        check(identityKey.publicKey.verifySignature(signedPreKey.serialize(), signedPreKeySignature)) {
+            "Tanda tangan signed pre-key penerima tidak valid."
+        }
+        check(identityKey.publicKey.verifySignature(kyberPreKey.serialize(), kyberPreKeySignature)) {
+            "Tanda tangan Kyber pre-key penerima tidak valid."
+        }
+
         val oneTime = claimOneTimePreKey(recipientUid, senderUid)
         return PreKeyBundle(
             registrationId,
