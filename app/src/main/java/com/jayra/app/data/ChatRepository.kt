@@ -288,7 +288,10 @@ class ChatRepository(
 
         val uid = auth?.currentUser?.uid ?: currentUserId
         val chatSnapshot = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
-        val isPrivateOneToOne = chatSnapshot != null && !chatSnapshot.isGroup && !chatSnapshot.isChannel
+        require(chatSnapshot != null) {
+            "Metadata chat belum tersedia. Buka ulang percakapan sebelum mengirim pesan."
+        }
+        val isPrivateOneToOne = !chatSnapshot.isGroup && !chatSnapshot.isChannel
         val receiverId = otherUserIdFor(chatId)
 
         if (isPrivateOneToOne) {
