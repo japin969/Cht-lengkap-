@@ -427,6 +427,12 @@ class SignalE2eeManager(
         if (cachedBytes != null) {
             val cached = JSONObject(String(cachedBytes, Charsets.UTF_8))
             if (cached.optString("ciphertextDigest") == ciphertextDigest) {
+                // Retry a previous best-effort pre-key replenishment even when the plaintext
+                // envelope is already cached and the ratchet must not be advanced again.
+                val remainingPreKeys = store.storedPreKeyIds().count { store.containsPreKey(it) }
+                if (remainingPreKeys < ONE_TIME_PREKEY_TARGET) {
+                    ensureOneTimePreKeys(localUid)
+                }
                 return@synchronized decodeEnvelope(cached.getJSONObject("envelope"))
             }
         }
