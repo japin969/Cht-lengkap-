@@ -32,26 +32,38 @@ import javax.crypto.spec.GCMParameterSpec
  * AES-GCM key. This class deliberately throws on storage/Keystore failures; it never falls back
  * to plaintext or an in-memory key store.
  */
-internal class AndroidSignalProtocolStore(context: Context) : SignalProtocolStore {
+internal class AndroidSignalProtocolStore(context: Context, accountUid: String) : SignalProtocolStore {
     companion object {
         private const val KEYSTORE = "AndroidKeyStore"
-        private const val MASTER_KEY_ALIAS = "JayraSignalProtocolStorageV1"
-        private const val PREFS_NAME = "jayra_signal_protocol_v1"
+        private const val MASTER_KEY_ALIAS_PREFIX = "JayraSignalProtocolStorageV1"
+        private const val PREFS_NAME_PREFIX = "jayra_signal_protocol_v1"
         private const val GCM_TAG_BITS = 128
         private const val LOCAL_CACHE_PREFIX = "jayra-local:v1:"
         private val LOCAL_CACHE_AAD = "jayra-room-cache-v1".toByteArray(Charsets.UTF_8)
     }
 
-    private val preferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val accountSuffix = MessageDigest.getInstance("SHA-256")
+        .digest(accountUid.toByteArray(Charsets.UTF_8))
+        .take(12)
+        .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
+    private val masterKeyAlias = "$MASTER_KEY_ALIAS_PREFIX-$accountSuffix"
+    private val preferences = context.applicationContext.getSharedPreferences(
+        "$PREFS_NAME_PREFIX-$accountSuffix",
+        Context.MODE_PRIVATE
+    )
     private val lock = Any()
+
+    init {
+        require(accountUid.isNotBlank()) { "UID akun diperlukan untuk state Signal." }
+    }
 
     private fun masterKey(): SecretKey = synchronized(lock) {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        if (!keyStore.containsAlias(MASTER_KEY_ALIAS)) {
+        if (!keyStore.containsAlias(masterKeyAlias)) {
             val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
             generator.init(
                 KeyGenParameterSpec.Builder(
-                    MASTER_KEY_ALIAS,
+                    masterKeyAlias,
                     KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
                 )
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -62,7 +74,7 @@ internal class AndroidSignalProtocolStore(context: Context) : SignalProtocolStor
             )
             generator.generateKey()
         }
-        keyStore.getKey(MASTER_KEY_ALIAS, null) as? SecretKey
+        keyStore.getKey(masterKeyAlias, null) as? SecretKey
             ?: throw IllegalStateException("Kunci penyimpanan Signal tidak tersedia di Android Keystore.")
     }
 
