@@ -2,25 +2,27 @@ package com.jayra.app.data
 
 import android.net.Uri
 import android.util.Base64
+import androidx.media3.common.C
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSpec
 import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedOutputStream
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
+import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 object MegaStreamProxy {
-    private data class MegaMeta(
+    data class MegaMeta(
         val downloadUrl: String,
         val size: Long,
         val fetchedAtMs: Long
@@ -28,30 +30,7 @@ object MegaStreamProxy {
 
     private val client by lazy { NetworkClient.createVideoExtractorClient(CookieJar.NO_COOKIES) }
     private val metaCache = ConcurrentHashMap<String, MegaMeta>()
-    private val executor = Executors.newCachedThreadPool()
     private val megaRegex = Regex("""mega\.nz/(?:embed|file)/([A-Za-z0-9_-]+)[#!]([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
-
-    @Volatile
-    private var serverPort: Int = -1
-
-    @Synchronized
-    private fun ensureServerStarted(): Int {
-        if (serverPort > 0) return serverPort
-        val ss = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
-        serverPort = ss.localPort
-        val t = Thread {
-            while (!ss.isClosed) {
-                runCatching {
-                    val sock = ss.accept()
-                    executor.execute { runCatching { handleClient(sock) } }
-                }
-            }
-        }
-        t.isDaemon = true
-        t.name = "MegaStreamProxy"
-        t.start()
-        return serverPort
-    }
 
     fun resolveToPlayableUrl(megaUrl: String): String? {
         val m = megaRegex.find(megaUrl) ?: return null
@@ -60,11 +39,10 @@ object MegaStreamProxy {
         if (decodeKey(key) == null) return null
         val meta = fetchMeta(fileId) ?: return null
         if (meta.downloadUrl.isBlank() || meta.size <= 0L) return null
-        val port = ensureServerStarted()
-        return "http://127.0.0.1:$port/mega?id=${Uri.encode(fileId)}&key=${Uri.encode(key)}"
+        return "mega://mega/$fileId/$key"
     }
 
-    private fun fetchMeta(fileId: String): MegaMeta? {
+    fun fetchMeta(fileId: String): MegaMeta? {
         val now = System.currentTimeMillis()
         metaCache[fileId]?.let {
             if (now - it.fetchedAtMs < 600_000L) return it
@@ -73,7 +51,7 @@ object MegaStreamProxy {
         val req = Request.Builder()
             .url("https://g.api.mega.co.nz/cs")
             .post(payload.toRequestBody("application/json".toMediaType()))
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .header("User-Agent", NetworkClient.BROWSER_UA)
             .build()
         val body = runCatching {
             client.newCall(req).execute().use { resp ->
@@ -87,7 +65,7 @@ object MegaStreamProxy {
         return MegaMeta(dl, size, now).also { metaCache[fileId] = it }
     }
 
-    private fun decodeKey(rawKey: String): Pair<ByteArray, Long>? {
+    fun decodeKey(rawKey: String): Pair<ByteArray, Long>? {
         return runCatching {
             val padded = rawKey + "=".repeat((4 - rawKey.length % 4) % 4)
             val bytes = Base64.decode(padded, Base64.URL_SAFE or Base64.NO_WRAP)
@@ -104,104 +82,98 @@ object MegaStreamProxy {
             keyBuf to nonceLong
         }.getOrNull()
     }
+}
 
-    private fun handleClient(socket: Socket) {
-        socket.use { sock ->
-            val reader = sock.getInputStream().bufferedReader()
-            val reqLine = reader.readLine() ?: return
-            val parts = reqLine.split(" ")
-            if (parts.size < 2) return
-            val uri = Uri.parse("http://127.0.0.1${parts[1]}")
-            val fileId = uri.getQueryParameter("id").orEmpty()
-            val keyStr = uri.getQueryParameter("key").orEmpty()
-            var rangeHeader: String? = null
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isBlank()) break
-                if (line.startsWith("Range:", ignoreCase = true)) {
-                    rangeHeader = line.substringAfter(":").trim()
-                }
-            }
-            val out = BufferedOutputStream(sock.getOutputStream())
-            val keyPair = decodeKey(keyStr)
-            val meta = if (fileId.isNotBlank()) fetchMeta(fileId) else null
-            if (keyPair == null || meta == null) {
-                out.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n".toByteArray())
-                out.flush()
-                return
-            }
-            val total = meta.size
-            var start = 0L
-            var end = total - 1L
-            var isPartial = false
-            if (!rangeHeader.isNullOrBlank() && rangeHeader.startsWith("bytes=", ignoreCase = true)) {
-                isPartial = true
-                val spec = rangeHeader.substringAfter("=").trim()
-                val sStr = spec.substringBefore("-")
-                val eStr = spec.substringAfter("-", "")
-                start = sStr.toLongOrNull() ?: 0L
-                end = eStr.toLongOrNull()?.coerceAtMost(total - 1L) ?: (total - 1L)
-            }
-            if (start < 0L || start >= total || end < start) {
-                out.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$total\r\nConnection: close\r\n\r\n".toByteArray())
-                out.flush()
-                return
-            }
-            val blockIndex = start / 16L
-            val skipInBlock = (start % 16L).toInt()
-            val alignedStart = blockIndex * 16L
-            val contentLen = end - start + 1L
+class MegaDataSource(private val okClient: OkHttpClient) : BaseDataSource(true) {
+    private var currentUri: Uri? = null
+    private var upstreamResp: Response? = null
+    private var upstreamStream: InputStream? = null
+    private var cipher: Cipher? = null
+    private var skipRemaining: Int = 0
+    private var bytesRemaining: Long = 0L
+    private var opened: Boolean = false
 
-            val upReq = Request.Builder()
-                .url(meta.downloadUrl)
-                .header("Range", "bytes=$alignedStart-$end")
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-                .build()
+    override fun open(dataSpec: DataSpec): Long {
+        currentUri = dataSpec.uri
+        transferInitializing(dataSpec)
+        val segs = dataSpec.uri.pathSegments
+        val fileId = segs.getOrNull(0).orEmpty()
+        val keyStr = segs.getOrNull(1).orEmpty()
+        val keyPair = MegaStreamProxy.decodeKey(keyStr) ?: throw IOException("Invalid MEGA key")
+        val meta = MegaStreamProxy.fetchMeta(fileId) ?: throw IOException("MEGA metadata unavailable")
 
-            client.newCall(upReq).execute().use { upResp ->
-                if (!upResp.isSuccessful) {
-                    out.write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray())
-                    out.flush()
-                    return
-                }
-                val body = upResp.body ?: return
-                val hdr = StringBuilder()
-                hdr.append(if (isPartial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
-                hdr.append("Content-Type: video/mp4\r\n")
-                hdr.append("Accept-Ranges: bytes\r\n")
-                hdr.append("Content-Length: $contentLen\r\n")
-                if (isPartial) hdr.append("Content-Range: bytes $start-$end/$total\r\n")
-                hdr.append("Connection: close\r\n\r\n")
-                out.write(hdr.toString().toByteArray())
+        val total = meta.size
+        val start = dataSpec.position.coerceAtLeast(0L)
+        if (start >= total) throw IOException("MEGA EOF start=$start total=$total")
+        val end = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+            minOf(total - 1L, start + dataSpec.length - 1L)
+        } else {
+            total - 1L
+        }
+        val toRead = end - start + 1L
+        val blockIndex = start / 16L
+        skipRemaining = (start % 16L).toInt()
+        val alignedStart = blockIndex * 16L
 
-                if (parts[0].equals("HEAD", ignoreCase = true)) {
-                    out.flush()
-                    return
-                }
+        val iv = ByteBuffer.allocate(16).putLong(keyPair.second).putLong(blockIndex).array()
+        cipher = Cipher.getInstance("AES/CTR/NoPadding").apply {
+            init(Cipher.DECRYPT_MODE, SecretKeySpec(keyPair.first, "AES"), IvParameterSpec(iv))
+        }
 
-                val iv = ByteBuffer.allocate(16).putLong(keyPair.second).putLong(blockIndex).array()
-                val cipher = Cipher.getInstance("AES/CTR/NoPadding").apply {
-                    init(Cipher.DECRYPT_MODE, SecretKeySpec(keyPair.first, "AES"), IvParameterSpec(iv))
-                }
-                val buf = ByteArray(64 * 1024)
-                val stream = body.byteStream()
-                var toSkip = skipInBlock
-                var remaining = contentLen
-                while (remaining > 0L) {
-                    val n = stream.read(buf)
-                    if (n <= 0) break
-                    val dec = cipher.update(buf, 0, n) ?: continue
-                    val offset = if (toSkip > 0) minOf(toSkip, dec.size) else 0
-                    toSkip -= offset
-                    val avail = dec.size - offset
-                    if (avail > 0) {
-                        val toWrite = minOf(avail.toLong(), remaining).toInt()
-                        out.write(dec, offset, toWrite)
-                        remaining -= toWrite
-                    }
-                }
-                out.flush()
-            }
+        val req = Request.Builder()
+            .url(meta.downloadUrl)
+            .header("Range", "bytes=$alignedStart-$end")
+            .header("User-Agent", NetworkClient.BROWSER_UA)
+            .build()
+        val resp = okClient.newCall(req).execute()
+        if (!resp.isSuccessful) {
+            resp.close()
+            throw IOException("MEGA upstream HTTP ${resp.code}")
+        }
+        upstreamResp = resp
+        upstreamStream = resp.body?.byteStream() ?: throw IOException("MEGA empty body")
+        bytesRemaining = toRead
+        opened = true
+        transferStarted(dataSpec)
+        return toRead
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
+        val stream = upstreamStream ?: return C.RESULT_END_OF_INPUT
+        val c = cipher ?: return C.RESULT_END_OF_INPUT
+
+        val maxRead = minOf(length.toLong(), bytesRemaining + skipRemaining).toInt().coerceAtLeast(1)
+        val tmp = ByteArray(maxRead)
+        val n = stream.read(tmp, 0, maxRead)
+        if (n <= 0) return C.RESULT_END_OF_INPUT
+
+        val dec = c.update(tmp, 0, n) ?: return 0
+        val skip = minOf(skipRemaining, dec.size)
+        skipRemaining -= skip
+        val avail = dec.size - skip
+        if (avail <= 0) return read(buffer, offset, length)
+
+        val copyLen = minOf(avail.toLong(), minOf(length.toLong(), bytesRemaining)).toInt()
+        System.arraycopy(dec, skip, buffer, offset, copyLen)
+        bytesRemaining -= copyLen
+        bytesTransferred(copyLen)
+        return copyLen
+    }
+
+    override fun getUri(): Uri? = currentUri
+
+    override fun close() {
+        currentUri = null
+        runCatching { upstreamStream?.close() }
+        runCatching { upstreamResp?.close() }
+        upstreamStream = null
+        upstreamResp = null
+        cipher = null
+        if (opened) {
+            opened = false
+            transferEnded()
         }
     }
 }

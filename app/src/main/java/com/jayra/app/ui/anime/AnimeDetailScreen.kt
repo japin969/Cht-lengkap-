@@ -1294,7 +1294,17 @@ fun JayraCustomExoPlayer(
 
             ExoPlayer.Builder(context)
                 .setLoadControl(loadControl)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .setMediaSourceFactory(
+                    DefaultMediaSourceFactory(
+                        if (lower.startsWith("mega://")) {
+                            androidx.media3.datasource.DataSource.Factory {
+                                com.jayra.app.data.MegaDataSource(NetworkClient.videoOkHttpClient)
+                            }
+                        } else {
+                            httpFactory
+                        }
+                    )
+                )
                 .build()
                 .apply {
                     addListener(object : Player.Listener {
