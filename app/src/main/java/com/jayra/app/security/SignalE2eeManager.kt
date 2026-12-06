@@ -58,9 +58,22 @@ class SignalE2eeManager(
         private const val LOCAL_ENVELOPE_VERSION = 1
     }
 
-    private val store = AndroidSignalProtocolStore(context.applicationContext)
+    private val appContext = context.applicationContext
     private val protocolLock = Any()
     private val random = SecureRandom()
+    private var activeUid: String = ""
+    private var activeStore: AndroidSignalProtocolStore? = null
+
+    private val store: AndroidSignalProtocolStore
+        get() = activeStore ?: throw IllegalStateException("State Signal belum diaktifkan untuk akun.")
+
+    private fun activateAccount(uid: String) {
+        require(uid.isNotBlank()) { "UID akun diperlukan untuk state Signal." }
+        if (activeUid != uid || activeStore == null) {
+            activeStore = AndroidSignalProtocolStore(appContext, uid)
+            activeUid = uid
+        }
+    }
 
     private fun base64(bytes: ByteArray): String =
         Base64.encodeToString(bytes, Base64.NO_WRAP)
@@ -178,7 +191,7 @@ class SignalE2eeManager(
      * A public one-time pre-key is claimable once by an authenticated sender.
      */
     fun publishOwnDevice(uid: String) = synchronized(protocolLock) {
-        require(uid.isNotBlank()) { "UID pengguna tidak valid." }
+        activateAccount(uid)
         val keys = ensureLocalKeys()
         val deviceRef = firestore.collection("users")
             .document(uid)
@@ -349,6 +362,7 @@ class SignalE2eeManager(
         replyToText: String?,
         replyToSender: String?
     ): SignalEncryptedPayload = synchronized(protocolLock) {
+        activateAccount(senderUid)
         require(messageId.isNotBlank() && senderUid.isNotBlank() && recipientUid.isNotBlank()) {
             "Identitas pesan atau akun kosong."
         }
@@ -389,7 +403,8 @@ class SignalE2eeManager(
         result
     }
 
-    fun markMessageDelivered(messageId: String) {
+    fun markMessageDelivered(accountUid: String, messageId: String) = synchronized(protocolLock) {
+        activateAccount(accountUid)
         store.deletePrivateBlob(pendingKey(messageId))
     }
 
@@ -400,6 +415,7 @@ class SignalE2eeManager(
         cipherText: String,
         cipherType: Int
     ): DecryptedSignalEnvelope = synchronized(protocolLock) {
+        activateAccount(localUid)
         require(messageId.isNotBlank() && localUid.isNotBlank() && senderUid.isNotBlank()) {
             "Identitas pesan atau akun E2EE tidak valid."
         }
@@ -457,6 +473,7 @@ class SignalE2eeManager(
         )
 
     fun safetyNumber(localUid: String, remoteUid: String): String = synchronized(protocolLock) {
+        activateAccount(localUid)
         require(localUid.isNotBlank() && remoteUid.isNotBlank() && localUid != remoteUid)
         val remoteIdentity = store.getIdentity(address(remoteUid))
             ?: throw IllegalStateException("Identitas lawan chat belum tersimpan. Buka chat setelah pertukaran kunci.")
@@ -472,6 +489,13 @@ class SignalE2eeManager(
             .displayText
     }
 
-    fun encryptLocalCache(value: String): String = store.encryptCacheText(value)
-    fun decryptLocalCache(value: String): String = store.decryptCacheText(value)
+    fun encryptLocalCache(accountUid: String, value: String): String = synchronized(protocolLock) {
+        activateAccount(accountUid)
+        store.encryptCacheText(value)
+    }
+
+    fun decryptLocalCache(accountUid: String, value: String): String = synchronized(protocolLock) {
+        activateAccount(accountUid)
+        store.decryptCacheText(value)
+    }
 }
