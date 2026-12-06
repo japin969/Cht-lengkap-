@@ -258,7 +258,11 @@ service cloud.firestore {
 
       function isPrivateOneToOneChat(chatData) {
       return (!('isGroup' in chatData) || chatData.isGroup != true) &&
-             (!('isChannel' in chatData) || chatData.isChannel != true);
+             (!('isChannel' in chatData) || chatData.isChannel != true) &&
+             ('participants' in chatData) &&
+             chatData.participants is list &&
+             chatData.participants.size() == 2 &&
+             chatData.participants[0] != chatData.participants[1];
     }
 
     function isValidChatMessage(data) {
