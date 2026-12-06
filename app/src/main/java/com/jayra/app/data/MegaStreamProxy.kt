@@ -43,7 +43,7 @@ object MegaStreamProxy {
             while (!ss.isClosed) {
                 runCatching {
                     val sock = ss.accept()
-                    executor.execute { handleClient(sock) }
+                    executor.execute { runCatching { handleClient(sock) } }
                 }
             }
         }
@@ -159,6 +159,11 @@ object MegaStreamProxy {
                 .build()
 
             client.newCall(upReq).execute().use { upResp ->
+                if (!upResp.isSuccessful) {
+                    out.write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray())
+                    out.flush()
+                    return
+                }
                 val body = upResp.body ?: return
                 val hdr = StringBuilder()
                 hdr.append(if (isPartial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")

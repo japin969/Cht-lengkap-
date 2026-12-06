@@ -935,9 +935,9 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             srv.contains("gdrive") || srv.contains("google") || srv.contains("drive") || srv.contains("blog") -> 0
             srv.contains("pixeldrain") -> 5
             srv.contains("filedon") -> 6
-            srv.contains("gofile") -> 8
+            srv.contains("gofile") -> 3
             srv.contains("p2p") || srv.contains("strp2p") -> 12
-            srv.contains("mega") -> 14
+            srv.contains("mega") -> 7
             srv.contains("ok") || srv.contains("rumble") -> 10
             srv.contains("vidhide") || srv.contains("filelions") || srv.contains("streamwish") -> 15
             srv.contains("mp4upload") || srv.contains("dailymotion") -> 25
