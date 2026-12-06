@@ -126,6 +126,20 @@ internal class AndroidSignalProtocolStore(context: Context) : SignalProtocolStor
         check(preferences.edit().putLong("meta:$name", value).commit()) { "Gagal menyimpan metadata Signal." }
     }
 
+    fun getMetaString(name: String, defaultValue: String = ""): String =
+        preferences.getString("meta:" + name, defaultValue) ?: defaultValue
+
+    fun setMetaString(name: String, value: String) {
+        check(preferences.edit().putString("meta:" + name, value).commit()) {
+            "Gagal menyimpan metadata Signal."
+        }
+    }
+
+    fun storedPreKeyIds(): List<Int> =
+        getMetaString("ec_prekey_ids").split(',').mapNotNull { it.toIntOrNull() }
+
+    private fun persistPreKeyIds(ids: List<Int>) =
+        setMetaString("ec_prekey_ids", ids.distinct().joinToString(","))
     private fun encoded(value: String): String =
         Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
@@ -190,19 +204,25 @@ internal class AndroidSignalProtocolStore(context: Context) : SignalProtocolStor
     override fun loadPreKey(preKeyId: Int): PreKeyRecord =
         PreKeyRecord(encryptedRead(preKeyName(preKeyId)) ?: throw missingKey("EC pre-key", preKeyId))
 
-    override fun storePreKey(preKeyId: Int, record: PreKeyRecord) =
+    override fun storePreKey(preKeyId: Int, record: PreKeyRecord) {
         encryptedWrite(preKeyName(preKeyId), record.serialize())
+        persistPreKeyIds(storedPreKeyIds() + preKeyId)
+    }
 
     override fun containsPreKey(preKeyId: Int): Boolean = preferences.contains(preKeyName(preKeyId))
-    override fun removePreKey(preKeyId: Int) = encryptedDelete(preKeyName(preKeyId))
+    override fun removePreKey(preKeyId: Int) {
+        encryptedDelete(preKeyName(preKeyId))
+        persistPreKeyIds(storedPreKeyIds().filterNot { it == preKeyId })
+    }
 
     override fun loadSignedPreKey(signedPreKeyId: Int): SignedPreKeyRecord =
         SignedPreKeyRecord(encryptedRead(signedPreKeyName(signedPreKeyId))
             ?: throw missingKey("signed pre-key", signedPreKeyId))
 
-    override fun loadSignedPreKeys(): List<SignedPreKeyRecord> =
+    override fun loadSignedPreKeys(): MutableList<SignedPreKeyRecord> =
         preferences.all.keys.filter { it.startsWith("prekey:signed:") }
             .mapNotNull { key -> key.substringAfterLast(':').toIntOrNull()?.let(::loadSignedPreKey) }
+            .toMutableList()
 
     override fun storeSignedPreKey(signedPreKeyId: Int, record: SignedPreKeyRecord) =
         encryptedWrite(signedPreKeyName(signedPreKeyId), record.serialize())
@@ -216,9 +236,10 @@ internal class AndroidSignalProtocolStore(context: Context) : SignalProtocolStor
         KyberPreKeyRecord(encryptedRead(kyberPreKeyName(kyberPreKeyId))
             ?: throw missingKey("Kyber pre-key", kyberPreKeyId))
 
-    override fun loadKyberPreKeys(): List<KyberPreKeyRecord> =
+    override fun loadKyberPreKeys(): MutableList<KyberPreKeyRecord> =
         preferences.all.keys.filter { it.startsWith("prekey:kyber:") }
             .mapNotNull { key -> key.substringAfterLast(':').toIntOrNull()?.let(::loadKyberPreKey) }
+            .toMutableList()
 
     override fun storeKyberPreKey(kyberPreKeyId: Int, record: KyberPreKeyRecord) =
         encryptedWrite(kyberPreKeyName(kyberPreKeyId), record.serialize())
