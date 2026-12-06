@@ -81,7 +81,7 @@ class ChatRepository(
             isArchived = chat.isArchived,
             isFavorite = chat.isFavorite,
             hasDraft = chat.hasDraft,
-            draftText = chat.draftText?.let(::cacheText),
+            draftText = cacheText(chat.draftText),
             isOnline = chat.isOnline,
             lastMessageStatus = chat.lastMessageStatus.name,
             lastMessageIsOutgoing = chat.lastMessageIsOutgoing,
@@ -110,7 +110,7 @@ class ChatRepository(
             isArchived = entity.isArchived,
             isFavorite = entity.isFavorite,
             hasDraft = entity.hasDraft,
-            draftText = entity.draftText?.let(::revealText),
+            draftText = revealText(entity.draftText),
             isOnline = entity.isOnline,
             lastMessageStatus = MessageStatus.valueOf(entity.lastMessageStatus),
             lastMessageIsOutgoing = entity.lastMessageIsOutgoing,
@@ -691,8 +691,8 @@ class ChatRepository(
                             }
                         }
                     } catch (_: Exception) {}
+                    trySend(msgs)
                 }
-                trySend(msgs)
             }
         awaitClose { listener.remove() }
     }
