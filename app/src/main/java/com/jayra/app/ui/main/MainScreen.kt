@@ -504,7 +504,7 @@ private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
 
     AnimatedVisibility(
         visibleState = visibleState,
-        enter = fadeIn(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)) //
+        enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
             scaleIn(
                 initialScale = 0.82f,
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
@@ -733,11 +733,7 @@ private fun MainNavigationGraph(
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
-                    scaleIn(
-                        initialScale = 0.968f,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
-                    )
+                fadeIn(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing))
             } else {
                 slideInHorizontally(
                     animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
