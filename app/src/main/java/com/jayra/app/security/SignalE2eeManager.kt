@@ -1,0 +1,436 @@
+package com.jayra.app.security
+
+import android.content.Context
+import android.util.Base64
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import org.json.JSONObject
+import org.signal.libsignal.protocol.IdentityKey
+import org.signal.libsignal.protocol.PreKeySignalMessage
+import org.signal.libsignal.protocol.SessionBuilder
+import org.signal.libsignal.protocol.SessionCipher
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.ecc.ECKeyPair
+import org.signal.libsignal.protocol.ecc.ECPublicKey
+import org.signal.libsignal.protocol.kem.KEMKeyPair
+import org.signal.libsignal.protocol.kem.KEMKeyType
+import org.signal.libsignal.protocol.kem.KEMPublicKey
+import org.signal.libsignal.protocol.message.CiphertextMessage
+import org.signal.libsignal.protocol.message.SignalMessage
+import org.signal.libsignal.protocol.state.KyberPreKeyRecord
+import org.signal.libsignal.protocol.state.PreKeyBundle
+import org.signal.libsignal.protocol.state.PreKeyRecord
+import org.signal.libsignal.protocol.state.SignedPreKeyRecord
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+internal data class SignalEncryptedPayload(
+    val cipherText: String,
+    val cipherType: Int,
+    val cryptoVersion: Int = 1
+)
+
+internal data class DecryptedSignalEnvelope(
+    val text: String,
+    val replyToId: String?,
+    val replyToText: String?,
+    val replyToSender: String?
+)
+
+/**
+ * First Jayra 1:1 integration of libsignal v0.86.5.
+ *
+ * Local private state is serialized by libsignal then encrypted at rest with the Android Keystore.
+ * Firestore contains only public key material, one-time pre-key claims and serialized ciphertext.
+ */
+internal class SignalE2eeManager(
+    context: Context,
+    private val firestore: FirebaseFirestore
+) {
+    companion object {
+        private const val DEVICE_ID = 1
+        private const val PROTOCOL_VERSION = 1
+        private const val ONE_TIME_PREKEY_TARGET = 20
+        private const val ONE_TIME_PREKEY_ROTATE_MS = 7L * 24L * 60L * 60L * 1000L
+        private const val SIGNED_PREKEY_ROTATE_MS = 30L * 24L * 60L * 60L * 1000L
+        private const val LOCAL_ENVELOPE_VERSION = 1
+    }
+
+    private val store = AndroidSignalProtocolStore(context.applicationContext)
+    private val protocolLock = Any()
+    private val random = SecureRandom()
+
+    private fun base64(bytes: ByteArray): String =
+        Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+    private fun unbase64(value: String): ByteArray =
+        Base64.decode(value, Base64.NO_WRAP)
+
+    private fun randomPositiveId(): Int = (random.nextInt() and 0x7fffffff).coerceAtLeast(1)
+
+    private fun address(uid: String) = SignalProtocolAddress(uid, DEVICE_ID)
+
+    private fun digest(bytes: ByteArray): String =
+        base64(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+    private fun envelope(
+        text: String,
+        replyToId: String?,
+        replyToText: String?,
+        replyToSender: String?
+    ): String {
+        val json = JSONObject()
+            .put("contentVersion", LOCAL_ENVELOPE_VERSION)
+            .put("text", text)
+        if (!replyToId.isNullOrBlank()) json.put("replyToId", replyToId)
+        if (!replyToText.isNullOrBlank()) json.put("replyToText", replyToText)
+        if (!replyToSender.isNullOrBlank()) json.put("replyToSender", replyToSender)
+        return json.toString()
+    }
+
+    private data class LocalKeys(
+        val identity: org.signal.libsignal.protocol.IdentityKeyPair,
+        val registrationId: Int,
+        val signedPreKey: SignedPreKeyRecord,
+        val kyberPreKey: KyberPreKeyRecord
+    )
+
+    private fun ensureLocalKeys(): LocalKeys {
+        val identity = store.getIdentityKeyPair()
+        val registrationId = store.getLocalRegistrationId()
+        val now = System.currentTimeMillis()
+
+        var signedId = store.getMetaInt("active_signed_prekey_id")
+        val signedAt = store.getMetaLong("active_signed_prekey_created_at")
+        if (signedId <= 0 || !store.containsSignedPreKey(signedId) || now - signedAt >= SIGNED_PREKEY_ROTATE_MS) {
+            signedId = randomPositiveId()
+            val pair = ECKeyPair.generate()
+            val signature = identity.privateKey.calculateSignature(pair.publicKey.serialize())
+            val record = SignedPreKeyRecord(signedId, now, pair, signature)
+            store.storeSignedPreKey(signedId, record)
+            store.setMetaInt("active_signed_prekey_id", signedId)
+            store.setMetaLong("active_signed_prekey_created_at", now)
+        }
+
+        var kyberId = store.getMetaInt("active_kyber_prekey_id")
+        val kyberAt = store.getMetaLong("active_kyber_prekey_created_at")
+        if (kyberId <= 0 || !store.containsKyberPreKey(kyberId) || now - kyberAt >= SIGNED_PREKEY_ROTATE_MS) {
+            kyberId = randomPositiveId()
+            val pair = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
+            val signature = identity.privateKey.calculateSignature(pair.publicKey.serialize())
+            val record = KyberPreKeyRecord(kyberId, now, pair, signature)
+            store.storeKyberPreKey(kyberId, record)
+            store.setMetaInt("active_kyber_prekey_id", kyberId)
+            store.setMetaLong("active_kyber_prekey_created_at", now)
+        }
+
+        return LocalKeys(
+            identity = identity,
+            registrationId = registrationId,
+            signedPreKey = store.loadSignedPreKey(signedId),
+            kyberPreKey = store.loadKyberPreKey(kyberId)
+        )
+    }
+
+    private fun ensureOneTimePreKeys(uid: String) {
+        val collection = firestore.collection("users")
+            .document(uid)
+            .collection("signalDevices")
+            .document(DEVICE_ID.toString())
+            .collection("oneTimePreKeys")
+
+        val currentIds = store.storedPreKeyIds().filter { store.containsPreKey(it) }
+        val missing = (ONE_TIME_PREKEY_TARGET - currentIds.size).coerceAtLeast(0)
+        if (missing == 0) return
+
+        val batch = firestore.batch()
+        repeat(missing) {
+            var id = randomPositiveId()
+            while (store.containsPreKey(id)) id = randomPositiveId()
+            val keyPair = ECKeyPair.generate()
+            val record = PreKeyRecord(id, keyPair)
+            store.storePreKey(id, record)
+            val publicData = mapOf(
+                "id" to id,
+                "publicKey" to base64(keyPair.publicKey.serialize()),
+                "claimedBy" to "",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            batch.set(collection.document(id.toString()), publicData)
+        }
+        Tasks.await(batch.commit())
+    }
+
+    /**
+     * Call whenever an authenticated user opens the app. It publishes public keys only.
+     * A public one-time pre-key is claimable once by an authenticated sender.
+     */
+    fun publishOwnDevice(uid: String) = synchronized(protocolLock) {
+        require(uid.isNotBlank()) { "UID pengguna tidak valid." }
+        val keys = ensureLocalKeys()
+        val deviceRef = firestore.collection("users")
+            .document(uid)
+            .collection("signalDevices")
+            .document(DEVICE_ID.toString())
+
+        val publicDevice = mapOf(
+            "deviceId" to DEVICE_ID,
+            "protocolVersion" to PROTOCOL_VERSION,
+            "registrationId" to keys.registrationId,
+            "identityKey" to base64(keys.identity.publicKey.serialize()),
+            "signedPreKeyId" to keys.signedPreKey.id,
+            "signedPreKeyPublic" to base64(keys.signedPreKey.keyPair.publicKey.serialize()),
+            "signedPreKeySignature" to base64(keys.signedPreKey.signature),
+            "kyberPreKeyId" to keys.kyberPreKey.id,
+            "kyberPreKeyPublic" to base64(keys.kyberPreKey.keyPair.publicKey.serialize()),
+            "kyberPreKeySignature" to base64(keys.kyberPreKey.signature),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        Tasks.await(deviceRef.set(publicDevice, SetOptions.merge()))
+        ensureOneTimePreKeys(uid)
+    }
+
+    private data class ClaimedPreKey(
+        val id: Int,
+        val publicKey: ECPublicKey
+    )
+
+    private fun claimOneTimePreKey(recipientUid: String, senderUid: String): ClaimedPreKey {
+        val collection = firestore.collection("users")
+            .document(recipientUid)
+            .collection("signalDevices")
+            .document(DEVICE_ID.toString())
+            .collection("oneTimePreKeys")
+
+        val candidates = Tasks.await(
+            collection
+                .whereEqualTo("claimedBy", "")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .limit(1)
+                .get()
+        ).documents
+
+        val candidate = candidates.firstOrNull()
+            ?: throw IllegalStateException("Pre-key sekali pakai penerima habis. Minta penerima membuka Jayra agar kuncinya diperbarui.")
+
+        val claimed = Tasks.await(firestore.runTransaction { transaction ->
+            val snapshot = transaction.get(candidate.reference)
+            if (!snapshot.exists() || snapshot.getString("claimedBy") != "") {
+                false
+            } else {
+                transaction.update(
+                    candidate.reference,
+                    mapOf(
+                        "claimedBy" to senderUid,
+                        "claimedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                true
+            }
+        })
+        check(claimed) { "Pre-key penerima baru saja diklaim perangkat lain. Coba kirim ulang." }
+
+        val id = (candidate.getLong("id") ?: candidate.id.toLongOrNull() ?: 0L).toInt()
+        val keyBytes = candidate.getString("publicKey")
+            ?: error("Public one-time pre-key penerima tidak valid.")
+        check(id > 0) { "ID pre-key penerima tidak valid." }
+        return ClaimedPreKey(id, ECPublicKey(unbase64(keyBytes)))
+    }
+
+    private fun fetchRemotePreKeyBundle(
+        recipientUid: String,
+        senderUid: String
+    ): PreKeyBundle {
+        val snapshot = Tasks.await(
+            firestore.collection("users")
+                .document(recipientUid)
+                .collection("signalDevices")
+                .document(DEVICE_ID.toString())
+                .get()
+        )
+        check(snapshot.exists()) {
+            "Perangkat penerima belum menerbitkan kunci Signal. Minta penerima membuka Jayra versi terbaru dan coba lagi."
+        }
+
+        val version = (snapshot.getLong("protocolVersion") ?: 0L).toInt()
+        check(version == PROTOCOL_VERSION) { "Versi protokol E2EE penerima tidak kompatibel." }
+
+        val registrationId = (snapshot.getLong("registrationId") ?: 0L).toInt()
+        val signedPreKeyId = (snapshot.getLong("signedPreKeyId") ?: 0L).toInt()
+        val kyberPreKeyId = (snapshot.getLong("kyberPreKeyId") ?: 0L).toInt()
+        check(registrationId in 1..16380 && signedPreKeyId > 0 && kyberPreKeyId > 0) {
+            "Pre-key Signal penerima tidak valid."
+        }
+
+        val identityKey = IdentityKey(unbase64(snapshot.getString("identityKey")
+            ?: error("Identity key penerima tidak ditemukan.")))
+        val signedPreKey = ECPublicKey(unbase64(snapshot.getString("signedPreKeyPublic")
+            ?: error("Signed pre-key penerima tidak ditemukan.")))
+        val signedPreKeySignature = unbase64(snapshot.getString("signedPreKeySignature")
+            ?: error("Tanda tangan signed pre-key penerima tidak ditemukan."))
+        val kyberPreKey = KEMPublicKey(unbase64(snapshot.getString("kyberPreKeyPublic")
+            ?: error("Kyber pre-key penerima tidak ditemukan.")))
+        val kyberPreKeySignature = unbase64(snapshot.getString("kyberPreKeySignature")
+            ?: error("Tanda tangan Kyber pre-key penerima tidak ditemukan."))
+
+        val oneTime = claimOneTimePreKey(recipientUid, senderUid)
+        return PreKeyBundle(
+            registrationId,
+            DEVICE_ID,
+            oneTime.id,
+            oneTime.publicKey,
+            signedPreKeyId,
+            signedPreKey,
+            signedPreKeySignature,
+            identityKey,
+            kyberPreKeyId,
+            kyberPreKey,
+            kyberPreKeySignature
+        )
+    }
+
+    private data class PendingCiphertext(
+        val recipientId: String,
+        val plaintextDigest: String,
+        val cipherText: String,
+        val cipherType: Int
+    )
+
+    private fun pendingKey(messageId: String) = "pending:$messageId"
+    private fun decryptedKey(messageId: String) = "decrypted:$messageId"
+
+    private fun readPending(messageId: String): PendingCiphertext? {
+        val bytes = store.readPrivateBlob(pendingKey(messageId)) ?: return null
+        val json = JSONObject(String(bytes, Charsets.UTF_8))
+        return PendingCiphertext(
+            recipientId = json.getString("recipientId"),
+            plaintextDigest = json.getString("plaintextDigest"),
+            cipherText = json.getString("cipherText"),
+            cipherType = json.getInt("cipherType")
+        )
+    }
+
+    private fun writePending(messageId: String, value: PendingCiphertext) {
+        val json = JSONObject()
+            .put("recipientId", value.recipientId)
+            .put("plaintextDigest", value.plaintextDigest)
+            .put("cipherText", value.cipherText)
+            .put("cipherType", value.cipherType)
+        store.writePrivateBlob(pendingKey(messageId), json.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    fun encryptPrivateMessage(
+        messageId: String,
+        senderUid: String,
+        recipientUid: String,
+        text: String,
+        replyToId: String?,
+        replyToText: String?,
+        replyToSender: String?
+    ): SignalEncryptedPayload = synchronized(protocolLock) {
+        require(messageId.isNotBlank() && senderUid.isNotBlank() && recipientUid.isNotBlank()) {
+            "Identitas pesan atau akun kosong."
+        }
+        require(senderUid != recipientUid) { "Chat pribadi harus memiliki dua akun berbeda." }
+
+        val plaintext = envelope(text, replyToId, replyToText, replyToSender)
+        val plaintextDigest = digest(plaintext.toByteArray(Charsets.UTF_8))
+        val pending = readPending(messageId)
+        if (pending != null) {
+            check(pending.recipientId == recipientUid && pending.plaintextDigest == plaintextDigest) {
+                "Isi atau penerima pesan tertunda berubah. Kirim sebagai pesan baru untuk menjaga ratchet."
+            }
+            return@synchronized SignalEncryptedPayload(
+                pending.cipherText,
+                pending.cipherType,
+                PROTOCOL_VERSION
+            )
+        }
+
+        val remoteAddress = address(recipientUid)
+        if (!store.containsSession(remoteAddress)) {
+            val bundle = fetchRemotePreKeyBundle(recipientUid, senderUid)
+            SessionBuilder(store, remoteAddress).process(bundle)
+        }
+
+        val ciphertext = SessionCipher(store, remoteAddress)
+            .encrypt(plaintext.toByteArray(Charsets.UTF_8))
+        val result = SignalEncryptedPayload(
+            cipherText = base64(ciphertext.serialize()),
+            cipherType = ciphertext.type,
+            cryptoVersion = PROTOCOL_VERSION
+        )
+        // Persist ciphertext before network I/O. Retry must reuse it, never advance the ratchet twice.
+        writePending(
+            messageId,
+            PendingCiphertext(recipientUid, plaintextDigest, result.cipherText, result.cipherType)
+        )
+        result
+    }
+
+    fun markMessageDelivered(messageId: String) {
+        store.deletePrivateBlob(pendingKey(messageId))
+    }
+
+    fun decryptPrivateMessage(
+        messageId: String,
+        localUid: String,
+        senderUid: String,
+        cipherText: String,
+        cipherType: Int
+    ): DecryptedSignalEnvelope = synchronized(protocolLock) {
+        require(messageId.isNotBlank() && localUid.isNotBlank() && senderUid.isNotBlank()) {
+            "Identitas pesan atau akun E2EE tidak valid."
+        }
+        require(localUid != senderUid) { "Ciphertext dari akun sendiri tidak perlu diproses sebagai pesan masuk." }
+
+        val serialized = unbase64(cipherText)
+        val ciphertextDigest = digest(serialized)
+        val cachedBytes = store.readPrivateBlob(decryptedKey(messageId))
+        if (cachedBytes != null) {
+            val cached = JSONObject(String(cachedBytes, Charsets.UTF_8))
+            if (cached.optString("ciphertextDigest") == ciphertextDigest) {
+                return@synchronized decodeEnvelope(cached.getJSONObject("envelope"))
+            }
+        }
+
+        val remoteAddress = address(senderUid)
+        val cipher = SessionCipher(store, remoteAddress)
+        val plaintext = when (cipherType) {
+            CiphertextMessage.PREKEY_TYPE ->
+                cipher.decrypt(PreKeySignalMessage(serialized))
+            CiphertextMessage.WHISPER_TYPE ->
+                cipher.decrypt(SignalMessage(serialized))
+            else -> throw IllegalArgumentException("Tipe ciphertext Signal tidak didukung: $cipherType")
+        }
+
+        val json = JSONObject(String(plaintext, Charsets.UTF_8))
+        check(json.optInt("contentVersion", -1) == LOCAL_ENVELOPE_VERSION) {
+            "Format pesan E2EE tidak dikenal."
+        }
+        val envelope = JSONObject()
+            .put("text", json.getString("text"))
+        listOf("replyToId", "replyToText", "replyToSender").forEach { key ->
+            if (json.has(key)) envelope.put(key, json.opt(key))
+        }
+        val cache = JSONObject()
+            .put("ciphertextDigest", ciphertextDigest)
+            .put("envelope", envelope)
+        store.writePrivateBlob(decryptedKey(messageId), cache.toString().toByteArray(Charsets.UTF_8))
+        decodeEnvelope(envelope)
+    }
+
+    private fun decodeEnvelope(json: JSONObject): DecryptedSignalEnvelope =
+        DecryptedSignalEnvelope(
+            text = json.getString("text"),
+            replyToId = json.optString("replyToId").takeIf { it.isNotBlank() },
+            replyToText = json.optString("replyToText").takeIf { it.isNotBlank() },
+            replyToSender = json.optString("replyToSender").takeIf { it.isNotBlank() }
+        )
+
+    fun encryptLocalCache(value: String): String = store.encryptCacheText(value)
+    fun decryptLocalCache(value: String): String = store.decryptCacheText(value)
+}
