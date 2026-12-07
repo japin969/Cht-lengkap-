@@ -1245,8 +1245,7 @@ fun JayraCustomExoPlayer(
             if (!rootMsg.isNullOrBlank()) sb.append(" <- ").append(root.javaClass.simpleName).append(": ").append(rootMsg)
         }
         val full = sb.toString()
-        playerErrorMsg = "$sourceLabel gagal ($code). Lihat detail."
-        playerErrorDetail = full
+        // playerErrorMsg set only after all fallbacks exhaust
         currentOnStreamError(
             StreamErrorRecord(
                 sourceName = currentSourceLabel,
@@ -1341,6 +1340,8 @@ fun JayraCustomExoPlayer(
                             } else {
                                 isAutoSwitching = false
                                 isBuffering = false
+                                playerErrorMsg = "$sourceLabel gagal (${error.errorCodeName}). Lihat detail."
+                                playerErrorDetail = (error.cause ?: error).localizedMessage
                             }
                         }
                     })

@@ -745,7 +745,7 @@ private fun MainNavigationGraph(
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing))
+                fadeOut(animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing))
             } else {
                 slideOutHorizontally(
                     animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
@@ -757,11 +757,7 @@ private fun MainNavigationGraph(
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
-                    scaleIn(
-                        initialScale = 0.968f,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
-                    )
+                fadeIn(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing))
             } else {
                 slideInHorizontally(
                     animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),

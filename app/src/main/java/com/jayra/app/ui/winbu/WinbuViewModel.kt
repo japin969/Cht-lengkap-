@@ -690,7 +690,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val resolved = withContext(Dispatchers.IO) {
                     runCatching {
-                        withTimeoutOrNull(14_000L) { resolveOptionToStreams(candidate) } ?: emptyList()
+                        withTimeoutOrNull(6_000L) { resolveOptionToStreams(candidate) } ?: emptyList()
                     }.getOrDefault(emptyList())
                 }
                 if (_playerState.value.selectedOptionId != candidate.id) return@launch

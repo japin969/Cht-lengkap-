@@ -55,6 +55,12 @@ fun LoginScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(uiState is AuthUiState.Loading) {
+        if (uiState is AuthUiState.Loading) {
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
+        }
+    }
     val dark = true
     var showForgotPassword by rememberSaveable { mutableStateOf(false) }
     var successHandled by rememberSaveable { mutableStateOf(false) }
@@ -82,7 +88,24 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 IOSWordmark()
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x1FFFFFFF))
+                        .border(0.6.dp, Color(0x33FFFFFF), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "JAYRA ID",
+                        fontFamily = SFProFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.4.sp,
+                        color = Color(0xFFD4D4D8)
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
                 Text(
                     text = "Selamat Datang",
                     fontFamily = SFProFontFamily,

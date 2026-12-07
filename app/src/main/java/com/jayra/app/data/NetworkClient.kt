@@ -82,6 +82,10 @@ object NetworkClient {
             h.endsWith("pixeldrain.com") ||
             h.contains("filedon") ||
             h.contains("wibufile") ||
+            h.contains("guccihide") ||
+            h.contains("lvturbo") ||
+            h.contains("short.ink") ||
+            h.contains("abysscdn") ||
             h.contains("strp2p") ||
             h.contains("short.icu") ||
             h.endsWith("r2.cloudflarestorage.com") ||

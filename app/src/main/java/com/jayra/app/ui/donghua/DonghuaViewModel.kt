@@ -302,21 +302,28 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
             }
 
             val errors = mutableListOf<StreamErrorRecord>()
-            for (srv in allServers) {
-                val rawUrl = srv.url?.trim().orEmpty()
-                val label = srv.name?.trim()?.ifBlank { "Server" } ?: "Server"
-                val res = withContext(Dispatchers.IO) {
-                    runCatching {
-                        withTimeoutOrNull(14_000L) {
-                            JayraStreamExtractor.extract(rawUrl, label, "HD", "https://anichin.moe/")
-                        }.orEmpty()
+            for (batch in allServers.chunked(3)) {
+                val results = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        batch.map { srv ->
+                            async {
+                                val rawUrl = srv.url?.trim().orEmpty()
+                                val label = srv.name?.trim()?.ifBlank { "Server" } ?: "Server"
+                                val res = runCatching {
+                                    withTimeoutOrNull(6_000L) {
+                                        JayraStreamExtractor.extract(rawUrl, label, "HD", "https://anichin.moe/")
+                                    }.orEmpty()
+                                }
+                                Triple(label, rawUrl, res)
+                            }
+                        }.map { it.await() }
                     }
                 }
-                val streams = res.getOrDefault(emptyList())
-                if (streams.isNotEmpty()) {
+                val winner = results.firstOrNull { it.third.getOrDefault(emptyList()).isNotEmpty() }
+                if (winner != null) {
                     _playerState.update {
                         it.copy(
-                            resolvedStreams = streams,
+                            resolvedStreams = winner.third.getOrDefault(emptyList()),
                             activeStreamIndex = 0,
                             streamErrors = emptyList(),
                             isResolvingServer = false,
@@ -324,7 +331,8 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                     return@launch
-                } else {
+                }
+                results.forEach { (label, rawUrl, res) ->
                     val msg = res.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "Stream kosong / mirror 404"
                     errors.add(StreamErrorRecord(label, "NO_MEDIA", "$msg | URL: $rawUrl"))
                 }
@@ -372,7 +380,7 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
                 val label = srv.name?.trim()?.ifBlank { "Server" } ?: "Server"
                 val streams = withContext(Dispatchers.IO) {
                     runCatching {
-                        withTimeoutOrNull(14_000L) {
+                        withTimeoutOrNull(6_000L) {
                             JayraStreamExtractor.extract(rawUrl, label, "HD", "https://anichin.moe/")
                         }.orEmpty()
                     }.getOrDefault(emptyList())
@@ -396,7 +404,7 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
         val idx = cur.indexOfFirst { it.resolvedSlug == item.resolvedSlug }
         if (idx >= 0) cur.removeAt(idx) else cur.add(0, item)
         _myList.value = cur
-        runCatching { prefs.edit().putString("my_list", listAdapter.toJson(cur)).apply() }
+        runCatching { prefs.edit().putString("my_list", listAdapter.toJson(cur)).commit() }
     }
 
     fun recordHistory(item: DonghuaItem) {
@@ -404,7 +412,7 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
         cur.add(0, item)
         val trimmed = cur.take(30)
         _history.value = trimmed
-        runCatching { prefs.edit().putString("history", listAdapter.toJson(trimmed)).apply() }
+        runCatching { prefs.edit().putString("history", listAdapter.toJson(trimmed)).commit() }
     }
 
     private fun loadSavedLists() {
