@@ -363,35 +363,76 @@ private fun MainActivityRootDarkPreview() {
 
 @Composable
 private fun RealtimeFpsBadge() {
-    var fps by remember { mutableStateOf(60) }
-    DisposableEffect(Unit) {
-        val choreographer = android.view.Choreographer.getInstance()
-        var frames = 0
-        var lastNs = 0L
-        var active = true
-        val cb = object : android.view.Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                if (!active) return
-                if (lastNs == 0L) lastNs = frameTimeNanos
-                frames++
-                val diff = frameTimeNanos - lastNs
-                if (diff >= 500_000_000L) {
-                    fps = ((frames * 1_000_000_000L) / diff).toInt().coerceIn(1, 120)
-                    frames = 0
-                    lastNs = frameTimeNanos
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) {
+        var ctx = context
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) {
+            ctx = ctx.baseContext
+        }
+        ctx as? android.app.Activity
+    }
+    val maxRefreshRate = remember(activity) {
+        val rawRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity?.display?.refreshRate
+        } else {
+            @Suppress("DEPRECATION")
+            activity?.windowManager?.defaultDisplay?.refreshRate
+        } ?: 60f
+        (rawRate + 0.5f).toInt().coerceIn(30, 144)
+    }
+    var fps by remember { mutableStateOf(maxRefreshRate) }
+
+    DisposableEffect(activity, maxRefreshRate) {
+        val window = activity?.window
+        if (window == null) {
+            onDispose {}
+        } else {
+            val thread = android.os.HandlerThread(
+                "JayraFpsMetrics",
+                android.os.Process.THREAD_PRIORITY_BACKGROUND
+            ).apply { start() }
+            val handler = android.os.Handler(thread.looper)
+            val frameBudgetNs = (1_000_000_000.0 / maxRefreshRate).toLong()
+            var lastEventNs = 0L
+            var accFrameTimeNs = 0L
+            var frameCount = 0
+
+            val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+                val nowNs = System.nanoTime()
+                if (lastEventNs != 0L && nowNs - lastEventNs > 300_000_000L) {
+                    accFrameTimeNs = 0L
+                    frameCount = 0
                 }
-                choreographer.postFrameCallback(this)
+                lastEventNs = nowNs
+
+                val totalDurationNs = metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+                accFrameTimeNs += maxOf(frameBudgetNs, totalDurationNs)
+                frameCount++
+
+                if (accFrameTimeNs >= 500_000_000L || frameCount >= 20) {
+                    val measured = ((frameCount * 1_000_000_000.0) / accFrameTimeNs)
+                        .toInt()
+                        .coerceIn(1, maxRefreshRate)
+                    if (measured != fps) {
+                        fps = measured
+                    }
+                    accFrameTimeNs = 0L
+                    frameCount = 0
+                }
+            }
+            window.addOnFrameMetricsAvailableListener(listener, handler)
+            onDispose {
+                runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
+                thread.quitSafely()
             }
         }
-        choreographer.postFrameCallback(cb)
-        onDispose {
-            active = false
-            choreographer.removeFrameCallback(cb)
-        }
     }
+
+    val greenThreshold = (maxRefreshRate * 0.82f).toInt()
+    val yellowThreshold = (maxRefreshRate * 0.50f).toInt()
     val badgeColor = when {
-        fps >= 50 -> Color(0xFF30D158)
-        fps >= 30 -> Color(0xFFFFD60A)
+        fps >= greenThreshold -> Color(0xFF30D158)
+        fps >= yellowThreshold -> Color(0xFFFFD60A)
         else -> Color(0xFFFF453A)
     }
     Box(
