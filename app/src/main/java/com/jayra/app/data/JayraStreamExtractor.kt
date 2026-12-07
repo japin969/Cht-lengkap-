@@ -6,6 +6,7 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -1434,7 +1435,7 @@ object JayraStreamExtractor {
             put("codecs", org.json.JSONArray(listOf("av1", "h265")))
         }.toString()
 
-        val mediaType = okhttp3.MediaType.parse("application/json; charset=utf-8")
+        val mediaType = "application/json; charset=utf-8".toMediaTypeOrNull()
             ?: return emptyList()
         val body = okhttp3.RequestBody.create(mediaType, jsonPayload)
         val req = Request.Builder()
