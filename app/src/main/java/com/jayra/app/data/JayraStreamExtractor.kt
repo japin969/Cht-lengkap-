@@ -28,6 +28,11 @@ object JayraStreamExtractor {
         RegexOption.IGNORE_CASE
     )
 
+    private val DEAD_UPSTREAM_HOSTS = listOf(
+        "uploads.mobi", "survey-twist.com", "suzihaza.com",
+        "fembed.com", "femax20.com", "feurl.com", "embedsito.com", "diasfem.com"
+    )
+
     private val AD_OR_TRACKER_HOSTS = listOf(
         "doubleclick.net", "googlesyndication.com", "googletagmanager.com",
         "google-analytics.com", "histats.com", "disqus.com", "recaptcha.net",
@@ -115,7 +120,7 @@ object JayraStreamExtractor {
             val clean = normalizeProtocolRelative(url).trim()
             if (clean.isBlank() || depth > MAX_BFS_DEPTH) return
             if (!clean.startsWith("http://") && !clean.startsWith("https://")) return
-            if (isAdOrTrackerUrl(clean)) return
+            if (isAdOrTrackerUrl(clean) || isDeadUpstreamHost(clean)) return
             if (visited.contains(clean) || !queuedSet.add(clean)) return
             queue.addLast(clean to depth)
         }
@@ -240,6 +245,9 @@ object JayraStreamExtractor {
             lower.contains("mp4upload.com/") -> extractMp4upload(client, url, serverLabel, defaultQuality)
             lower.contains("yourupload.com/") -> extractYourUpload(client, url, serverLabel, defaultQuality)
             isMixdropHost(lower) -> extractMixdrop(client, url, serverLabel, defaultQuality, referer)
+            isVidaraHost(lower) -> extractVidara(client, url, serverLabel, defaultQuality, referer)
+            isVidhideFamilyHost(lower) -> extractVidhideFamily(client, url, serverLabel, defaultQuality, referer)
+            isDtubeHost(lower) -> extractDtube(client, url, serverLabel, defaultQuality, referer)
             else -> emptyList()
         }
     }
@@ -1195,7 +1203,9 @@ object JayraStreamExtractor {
                     return@use null
                 }
 
-                FetchedPage(finalUrl = finalUrl, body = safeReadText(res), isDirectMedia = false)
+                val htmlBody = safeReadText(res)
+                if (isDeadPageContent(htmlBody)) return@use null
+                FetchedPage(finalUrl = finalUrl, body = htmlBody, isDirectMedia = false)
             }
         }.getOrNull()
     }
@@ -1402,6 +1412,204 @@ object JayraStreamExtractor {
             lower.contains("vidply.") || lower.contains("myvidplay.")
     }
 
+
+    private fun extractVidara(
+        client: OkHttpClient,
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?,
+        referer: String
+    ): List<AnimeStreamServer> {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return emptyList()
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val scheme = uri.scheme?.takeIf { it.isNotBlank() } ?: "https"
+        val origin = "$scheme://$host"
+        val filecode = uri.pathSegments.lastOrNull { it.isNotBlank() }
+            ?: uri.getQueryParameter("filecode")
+            ?: return emptyList()
+
+        val jsonPayload = JSONObject().apply {
+            put("filecode", filecode)
+            put("device", "android")
+            put("codecs", org.json.JSONArray(listOf("av1", "h265")))
+        }.toString()
+
+        val mediaType = okhttp3.MediaType.parse("application/json; charset=utf-8")
+            ?: return emptyList()
+        val body = okhttp3.RequestBody.create(mediaType, jsonPayload)
+        val req = Request.Builder()
+            .url("$origin/api/stream")
+            .post(body)
+            .header("User-Agent", NetworkClient.BROWSER_UA)
+            .header("Content-Type", "application/json")
+            .header("Origin", origin)
+            .header("Referer", url)
+            .build()
+
+        val streamUrl = runCatching {
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val raw = safeReadText(res)
+                val obj = JSONObject(raw)
+                obj.optString("streaming_url").trim().takeIf { it.startsWith("http") }
+            }
+        }.getOrNull() ?: return emptyList()
+
+        return listOf(
+            makeServer(
+                name = serverLabel.ifBlank { "Vidara" },
+                quality = defaultQuality ?: inferQualityLabel(streamUrl),
+                url = streamUrl,
+                referer = "$origin/"
+            )
+        )
+    }
+
+    private fun extractVidhideFamily(
+        client: OkHttpClient,
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?,
+        referer: String
+    ): List<AnimeStreamServer> {
+        val candidateUrls = LinkedHashSet<String>()
+        candidateUrls.add(url)
+        candidateUrls.add(
+            url.replace("/f/", "/v/")
+                .replace("/d/", "/v/")
+                .replace("/download/", "/v/")
+        )
+        candidateUrls.add(
+            url.replace("/v/", "/e/")
+                .replace("/f/", "/e/")
+                .replace("/d/", "/e/")
+        )
+
+        for (target in candidateUrls) {
+            val page = downloadWebpage(client, target, referer) ?: continue
+            val origin = inferOriginReferer(page.finalUrl) ?: referer
+            val unpacked = unpackAllDeanEdwards(page.body)
+            val decodedB64 = decodeBase64Snippets(page.body)
+            val combined = buildString {
+                append(page.body)
+                if (unpacked.isNotBlank()) append('\n').append(unpacked)
+                if (decodedB64.isNotBlank()) append('\n').append(decodedB64)
+            }
+
+            val foundUrls = LinkedHashSet<String>()
+            val keyRegex = Regex(
+                """["\']?(?:hls4|hls3|hls2|hls|file|src|url|mp4)["\']?\s*[:=]\s*["\']([^"\']+\.(?:m3u8|mp4|txt)[^"\']*)["\']""",
+                RegexOption.IGNORE_CASE
+            )
+            keyRegex.findAll(combined).forEach { m ->
+                val clean = normalizeProtocolRelative(decodeEscapes(m.groupValues[1])).trim()
+                if (clean.startsWith("http") && !isAdOrTrackerUrl(clean)) {
+                    foundUrls.add(clean)
+                }
+            }
+            extractAllMediaUrlsFromText(combined).forEach { foundUrls.add(it) }
+
+            if (foundUrls.isNotEmpty()) {
+                return foundUrls
+                    .filter { isLikelyPlayableCandidate(it) }
+                    .map { mediaUrl ->
+                        makeServer(
+                            name = serverLabel.ifBlank { "Vidhide" },
+                            quality = defaultQuality ?: inferQualityLabel(mediaUrl),
+                            url = mediaUrl,
+                            referer = origin
+                        )
+                    }
+                    .distinctBy { it.url }
+            }
+        }
+        return emptyList()
+    }
+
+    private fun extractDtube(
+        client: OkHttpClient,
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?,
+        referer: String
+    ): List<AnimeStreamServer> {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return emptyList()
+        val videoId = uri.getQueryParameter("v")?.trim()
+            ?: uri.pathSegments.lastOrNull { it.isNotBlank() }
+            ?: return emptyList()
+
+        val apiCandidates = listOf(
+            "https://api.d.tube/video/$videoId",
+            "https://api.d.tube/v1/video/$videoId"
+        )
+        for (apiUrl in apiCandidates) {
+            val page = downloadWebpage(client, apiUrl, "https://play.d.tube/") ?: continue
+            val direct = extractAllMediaUrlsFromText(page.body)
+            if (direct.isNotEmpty()) {
+                return direct.map { mediaUrl ->
+                    makeServer(
+                        name = serverLabel.ifBlank { "D-Tube" },
+                        quality = defaultQuality ?: inferQualityLabel(mediaUrl),
+                        url = mediaUrl,
+                        referer = "https://play.d.tube/"
+                    )
+                }.distinctBy { it.url }
+            }
+            val hashMatch = Regex("""["\'](?:hash|ipfs|videohash|src)["\']\s*:\s*["\']([A-Za-z0-9]{32,})["\']""")
+                .find(page.body)?.groupValues?.getOrNull(1)
+            if (!hashMatch.isNullOrBlank()) {
+                val gwUrl = "https://nas1.d.tube/ipfs/$hashMatch"
+                return listOf(
+                    makeServer(
+                        name = serverLabel.ifBlank { "D-Tube" },
+                        quality = defaultQuality ?: "HD",
+                        url = gwUrl,
+                        referer = "https://play.d.tube/"
+                    )
+                )
+            }
+        }
+        return emptyList()
+    }
+
+    private fun isDeadUpstreamHost(url: String): Boolean {
+        val lower = url.lowercase()
+        return DEAD_UPSTREAM_HOSTS.any { lower.contains(it) }
+    }
+
+    private fun isDeadPageContent(html: String): Boolean {
+        if (html.isBlank()) return true
+        val lower = html.lowercase()
+        return lower.contains("file is no longer available") ||
+            lower.contains("expired or has been deleted") ||
+            lower.contains("video you\u2019re looking for could not be found") ||
+            lower.contains("video you're looking for could not be found") ||
+            lower.contains("this domain may be for sale") ||
+            lower.contains("file was deleted")
+    }
+
+    private fun isVidaraHost(lower: String): Boolean {
+        return lower.contains("vidara.") || lower.contains("vabiou.")
+    }
+
+    private fun isDtubeHost(lower: String): Boolean {
+        return lower.contains("play.d.tube") || lower.contains("d.tube/watch")
+    }
+
+    private fun isVidhideFamilyHost(lower: String): Boolean {
+        return lower.contains("vidhide") || lower.contains("morencius.") ||
+            lower.contains("callistanise.") || lower.contains("earnvid") ||
+            lower.contains("filelions") || lower.contains("ryderjet") ||
+            lower.contains("dhtpre") || lower.contains("peytonepre") ||
+            lower.contains("dinisglows") || lower.contains("streamwish") ||
+            lower.contains("swishsrv") || lower.contains("hlswish") ||
+            lower.contains("wishfast") || lower.contains("embedwish") ||
+            lower.contains("cybervynx") || lower.contains("hglink.") ||
+            lower.contains("haxloppd.") || lower.contains("uasopt.") ||
+            lower.contains("dumbalag.") || lower.contains("taylorplayer.") ||
+            lower.contains("vinovo.")
+    }
+
     private fun isMixdropHost(lower: String): Boolean {
         return lower.contains("mixdrop.") || lower.contains("mixdroop.") ||
             lower.contains("mdy48tn97.") || lower.contains("mdfx9dc8n.")
@@ -1547,4 +1755,4 @@ object JayraStreamExtractor {
         }
         return null
     }
-}
+

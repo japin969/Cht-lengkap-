@@ -310,7 +310,7 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
                                 val rawUrl = srv.url?.trim().orEmpty()
                                 val label = srv.name?.trim()?.ifBlank { "Server" } ?: "Server"
                                 val res = runCatching {
-                                    withTimeoutOrNull(6_000L) {
+                                    withTimeoutOrNull(14_000L) {
                                         JayraStreamExtractor.extract(rawUrl, label, "HD", "https://anichin.moe/")
                                     }.orEmpty()
                                 }
@@ -336,6 +336,24 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
                     val msg = res.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "Stream kosong / mirror 404"
                     errors.add(StreamErrorRecord(label, "NO_MEDIA", "$msg | URL: $rawUrl"))
                 }
+            }
+
+            val crossStreams = com.jayra.app.data.CrossSourceStreamResolver.resolveFromOtherSources(
+                rawTitle = _detailState.value.detail?.title ?: titleHint,
+                episodeHint = ep.episode ?: titleHint,
+                excludeProvider = "donghua"
+            )
+            if (crossStreams.isNotEmpty()) {
+                _playerState.update {
+                    it.copy(
+                        resolvedStreams = crossStreams,
+                        activeStreamIndex = 0,
+                        streamErrors = emptyList(),
+                        isResolvingServer = false,
+                        error = null
+                    )
+                }
+                return@launch
             }
 
             _playerState.update {
@@ -380,7 +398,7 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
                 val label = srv.name?.trim()?.ifBlank { "Server" } ?: "Server"
                 val streams = withContext(Dispatchers.IO) {
                     runCatching {
-                        withTimeoutOrNull(6_000L) {
+                        withTimeoutOrNull(14_000L) {
                             JayraStreamExtractor.extract(rawUrl, label, "HD", "https://anichin.moe/")
                         }.orEmpty()
                     }.getOrDefault(emptyList())

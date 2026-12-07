@@ -690,7 +690,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val resolved = withContext(Dispatchers.IO) {
                     runCatching {
-                        withTimeoutOrNull(6_000L) { resolveOptionToStreams(candidate) } ?: emptyList()
+                        withTimeoutOrNull(14_000L) { resolveOptionToStreams(candidate) } ?: emptyList()
                     }.getOrDefault(emptyList())
                 }
                 if (_playerState.value.selectedOptionId != candidate.id) return@launch
@@ -715,13 +715,32 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            val crossStreams = com.jayra.app.data.CrossSourceStreamResolver.resolveFromOtherSources(
+                rawTitle = _detailState.value.detail?.displayTitle ?: _playerState.value.title,
+                episodeHint = _playerState.value.title,
+                excludeProvider = "winbu"
+            )
+            if (crossStreams.isNotEmpty()) {
+                _playerState.update {
+                    it.copy(
+                        resolvedStreams = crossStreams,
+                        activeStreamIndex = 0,
+                        streamErrors = emptyList(),
+                        fallbackEmbedUrl = null,
+                        isResolvingServer = false,
+                        error = null
+                    )
+                }
+                return@launch
+            }
+
             _playerState.update {
                 it.copy(
                     resolvedStreams = emptyList(),
                     activeStreamIndex = 0,
-                    fallbackEmbedUrl = firstEmbedFallback,
+                    fallbackEmbedUrl = null,
                     isResolvingServer = false,
-                    error = if (firstEmbedFallback == null) "Mirror $lastTriedLabel gagal dimuat." else null
+                    error = "Semua mirror ($lastTriedLabel) mati atau tidak tersedia di sumber lain."
                 )
             }
         }

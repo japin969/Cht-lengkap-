@@ -125,12 +125,18 @@ fun DramaDetailScreen(
 @Composable
 fun FullScreenVideoPlayer(videoUrl: String, onBack: () -> Unit) {
     val context = LocalContext.current
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(videoUrl))
-            prepare()
-            playWhenReady = true
-        }
+    val exoPlayer = remember(videoUrl) {
+        val httpFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(
+            com.jayra.app.data.NetworkClient.videoOkHttpClient
+        ).setUserAgent(com.jayra.app.data.NetworkClient.BROWSER_UA)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory))
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(videoUrl))
+                prepare()
+                playWhenReady = true
+            }
     }
 
     DisposableEffect(Unit) {
