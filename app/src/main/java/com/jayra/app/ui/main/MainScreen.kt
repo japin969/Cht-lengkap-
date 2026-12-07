@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.IntOffset
 import com.jayra.app.ui.anime.JayraCustomExoPlayer
 import com.jayra.app.util.JayraPipManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -745,7 +746,7 @@ private fun MainNavigationGraph(
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                fadeOut(animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing))
+                ExitTransition.None
             } else {
                 slideOutHorizontally(
                     animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),

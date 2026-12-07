@@ -272,17 +272,7 @@ fun IOSGlassCard(
 
         Modifier
             .then(
-                if (glassEnabled) {
-                    Modifier.shadow(
-                        elevation = 14.dp,
-                        shape = shape,
-                        clip = false,
-                        ambientColor = shadowTint,
-                        spotColor = shadowTint
-                    )
-                } else {
-                    Modifier
-                }
+                Modifier
             )
             .clip(shape)
             .drawWithCache {
@@ -490,9 +480,7 @@ fun IOSPrimaryButton(
         val glowTint = IOSBlue.copy(alpha = if (dark) 0.40f else 0.28f)
         Modifier
             .then(
-                if (glassEnabled && enabled) {
-                    Modifier.shadow(10.dp, shape, clip = false, ambientColor = glowTint, spotColor = glowTint)
-                } else Modifier
+                Modifier
             )
             .clip(shape)
             .drawWithCache {
@@ -539,10 +527,12 @@ fun IOSPrimaryButton(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                enabled = enabled && !isLoading,
+                enabled = enabled,
                 onClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    onClick()
+                    if (!isLoading) {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onClick()
+                    }
                 }
             ),
         contentAlignment = Alignment.Center

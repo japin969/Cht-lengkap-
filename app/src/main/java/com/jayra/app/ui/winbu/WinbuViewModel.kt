@@ -860,7 +860,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
         if (res == null || (res.embedUrl.isNullOrBlank() && res.html.isNullOrBlank())) {
             return WinbuDirectScraper.fetchEmbedFallback(post, nume, option.type)
         }
-        val direct = res.embedUrl?.trim()?.takeIf { it.isNotBlank() }
+        val direct = res.embedUrl?.trim()?.takeIf { it.startsWith("http", true) || it.startsWith("//") }
         val html = res.html.orEmpty()
         val raw = direct ?: Regex("""<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1) ?: Regex("""<source[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1) ?: Regex("""https?://[^\s"'<>\\]+\.(?:mp4|m3u8|mpd)(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE).find(html)?.value ?: Regex("""src=["']([^"']+)["']""").find(html)?.groupValues?.getOrNull(1)
         val extracted = raw?.trim()?.let { if (it.startsWith("//")) "https:$it" else it }
