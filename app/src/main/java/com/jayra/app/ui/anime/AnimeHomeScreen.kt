@@ -143,16 +143,14 @@ fun AnimeHomeScreen(
                                 viewModel = viewModel,
                                 onBack = { viewModel.popBack() }
                             )
-                            com.jayra.app.ui.component.IosDynamicIsland(
+                            val epCount = state.detailData?.episodes?.size ?: 0
+                            com.jayra.app.ui.component.IosDynamicIslandDetail(
                                 providerName = "Animekompi",
-                                statusLabel = "Detail",
+                                title = state.detailData?.displayTitle ?: route.slug,
+                                hasWatchedOrRead = state.continueWatching.any { it.animeSlug == route.slug },
+                                isComic = false,
+                                totalCountText = if (epCount > 0) "$epCount Eps" else "Movie / Special",
                                 accentColor = NetflixColors.Red,
-                                onSearch = { viewModel.popBack(); viewModel.selectTab(NetflixTab.EXPLORE) },
-                                onExplore = { viewModel.popBack(); viewModel.selectTab(NetflixTab.EXPLORE) },
-                                onScheduleOrHot = { viewModel.popBack(); viewModel.selectTab(NetflixTab.NEW_HOT) },
-                                scheduleOrHotLabel = "Hot",
-                                onMyList = { viewModel.popBack(); viewModel.selectTab(NetflixTab.MY_NETFLIX) },
-                                onExit = { viewModel.popBack() },
                                 modifier = Modifier.align(Alignment.TopCenter)
                             )
                         }
@@ -166,16 +164,18 @@ fun AnimeHomeScreen(
                                 viewModel = viewModel,
                                 onBack = { viewModel.popBack() }
                             )
-                            com.jayra.app.ui.component.IosDynamicIsland(
+                            val eps = state.detailData?.episodes.orEmpty()
+                            val epIdx = eps.indexOfFirst { it.resolvedSlug == route.episodeSlug }
+                            val prevEp = if (epIdx >= 0 && epIdx + 1 < eps.size) eps[epIdx + 1] else null
+                            val nextEp = if (epIdx > 0) eps[epIdx - 1] else null
+                            com.jayra.app.ui.component.IosDynamicIslandPlayer(
                                 providerName = "Animekompi",
-                                statusLabel = "Now Playing",
+                                episodeLabel = state.episodeStreamData?.title ?: route.animeTitle,
                                 accentColor = NetflixColors.Red,
-                                onSearch = { viewModel.popBack(); viewModel.selectTab(NetflixTab.EXPLORE) },
-                                onExplore = { viewModel.popBack(); viewModel.selectTab(NetflixTab.EXPLORE) },
-                                onScheduleOrHot = { viewModel.popBack(); viewModel.selectTab(NetflixTab.NEW_HOT) },
-                                scheduleOrHotLabel = "Hot",
-                                onMyList = { viewModel.popBack(); viewModel.selectTab(NetflixTab.MY_NETFLIX) },
-                                onExit = { viewModel.popBack() },
+                                hasPrev = prevEp != null,
+                                hasNext = nextEp != null,
+                                onPrev = { prevEp?.let { viewModel.playEpisode(it, route.animeSlug, route.animeTitle) } },
+                                onNext = { nextEp?.let { viewModel.playEpisode(it, route.animeSlug, route.animeTitle) } },
                                 modifier = Modifier.align(Alignment.TopCenter)
                             )
                         }

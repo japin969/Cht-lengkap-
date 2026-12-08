@@ -81,7 +81,6 @@ private fun WebtoonCover(
             .data(url)
             .size(if (isHero) 900 else 360, if (isHero) 540 else 480)
             .crossfade(140)
-            .addHeader("Referer", "https://komiku.org/")
             .addHeader("User-Agent", NetworkClient.BROWSER_UA)
             .build()
     }
@@ -100,7 +99,7 @@ fun KomikHomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sysDark = isSystemInDarkTheme()
-    var darkOverride by remember { mutableStateOf<Boolean?>(null) }
+    var darkOverride by remember { mutableStateOf<Boolean?>(true) }
     val isDark = darkOverride ?: sysDark
 
     val bg = if (isDark) Color(0xFF0A0A0C) else Color(0xFFF6F7F9)

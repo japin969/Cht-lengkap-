@@ -74,6 +74,7 @@ data class KomikChapterPage(
     val chapterTitle: String = "",
     val mangaTitle: String = "",
     val images: List<String> = emptyList(),
+    val proxyImages: List<String> = emptyList(),
     val prevSlug: String? = null,
     val nextSlug: String? = null,
     val comicSlug: String? = null
@@ -252,11 +253,18 @@ object KomikJsonParser {
         val root0 = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
         val root = root0.optJSONObject("data") ?: root0
         val imgArr = root.optJSONArray("images") ?: root.optJSONArray("pages") ?: JSONArray()
+        val proxyArr = root.optJSONArray("imagesproxy") ?: JSONArray()
         val imgs = mutableListOf<String>()
         for (i in 0 until imgArr.length()) {
             val raw = imgArr.optString(i).trim()
             if (raw.startsWith("http")) imgs.add(raw)
         }
+        val proxies = mutableListOf<String>()
+        for (i in 0 until proxyArr.length()) {
+            val raw = proxyArr.optString(i).trim()
+            if (raw.startsWith("http")) proxies.add(raw)
+        }
+        val finalImgs = if (imgs.isNotEmpty()) imgs else proxies
         val navObj = root.optJSONObject("navigation")
         val extNav = navJson?.let { runCatching { JSONObject(it) }.getOrNull() }
         val prev = extractSlug(extNav?.optString("previousChapter"))
@@ -273,7 +281,8 @@ object KomikJsonParser {
         return KomikChapterPage(
             chapterTitle = root.optString("chapter_title").ifBlank { extNav?.optString("currentChapter").orEmpty() }.ifBlank { "Chapter" },
             mangaTitle = root.optString("manga_title").ifBlank { root.optString("comic_title") },
-            images = imgs,
+            images = finalImgs,
+            proxyImages = proxies,
             prevSlug = prev,
             nextSlug = next,
             comicSlug = comicSlug

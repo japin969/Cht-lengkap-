@@ -237,16 +237,18 @@ fun WinbuRootScreen(
                                 )
                             }
                         )
-                        com.jayra.app.ui.component.IosDynamicIsland(
+                        val dState by viewModel.detailState.collectAsStateWithLifecycle()
+                        val wHist by viewModel.history.collectAsStateWithLifecycle()
+                        val epCount = dState.detail?.episodes?.size ?: 0
+                        val durTxt = dState.detail?.info?.duration?.takeIf { it.isNotBlank() }
+                        val countTxt = if (epCount > 0) "$epCount Eps${durTxt?.let { " • $it" }.orEmpty()}" else (durTxt ?: "Film")
+                        com.jayra.app.ui.component.IosDynamicIslandDetail(
                             providerName = "Winbu",
-                            statusLabel = "Detail",
+                            title = dState.detail?.displayTitle ?: "Winbu",
+                            hasWatchedOrRead = wHist.any { it.resolvedId == route.id },
+                            isComic = false,
+                            totalCountText = countTxt,
                             accentColor = WinbuColors.VidioRed,
-                            onSearch = { popRoute(); selectedTab = WinbuTab.EXPLORE },
-                            onExplore = { popRoute(); selectedTab = WinbuTab.EXPLORE },
-                            onScheduleOrHot = { popRoute(); selectedTab = WinbuTab.SCHEDULE },
-                            scheduleOrHotLabel = "Jadwal",
-                            onMyList = { popRoute(); selectedTab = WinbuTab.MY_LIST },
-                            onExit = ::popRoute,
                             modifier = Modifier.align(Alignment.TopCenter)
                         )
                     }
@@ -260,16 +262,17 @@ fun WinbuRootScreen(
                             },
                             parentId = route.parentId
                         )
-                        com.jayra.app.ui.component.IosDynamicIsland(
+                        val pState by viewModel.playerState.collectAsStateWithLifecycle()
+                        val prevId = pState.episodeData?.navigation?.prev?.validId
+                        val nextId = pState.episodeData?.navigation?.next?.validId
+                        com.jayra.app.ui.component.IosDynamicIslandPlayer(
                             providerName = "Winbu",
-                            statusLabel = "Now Playing",
+                            episodeLabel = pState.title.ifBlank { "Winbu" },
                             accentColor = WinbuColors.VidioRed,
-                            onSearch = { popRoute(); selectedTab = WinbuTab.EXPLORE },
-                            onExplore = { popRoute(); selectedTab = WinbuTab.EXPLORE },
-                            onScheduleOrHot = { popRoute(); selectedTab = WinbuTab.SCHEDULE },
-                            scheduleOrHotLabel = "Jadwal",
-                            onMyList = { popRoute(); selectedTab = WinbuTab.MY_LIST },
-                            onExit = ::popRoute,
+                            hasPrev = !prevId.isNullOrBlank(),
+                            hasNext = !nextId.isNullOrBlank(),
+                            onPrev = { prevId?.let { viewModel.loadPlayer(it, pState.title, false) } },
+                            onNext = { nextId?.let { viewModel.loadPlayer(it, pState.title, false) } },
                             modifier = Modifier.align(Alignment.TopCenter)
                         )
                     }

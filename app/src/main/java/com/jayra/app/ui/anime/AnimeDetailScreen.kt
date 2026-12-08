@@ -1350,9 +1350,15 @@ fun JayraCustomExoPlayer(
     }
 
     LaunchedEffect(exoPlayer, showControls, isPlayingNow) {
+        com.jayra.app.ui.component.JayraPlaybackBridge.onTogglePlayPause = {
+            exoPlayer?.let { p -> if (p.isPlaying) p.pause() else p.play() }
+        }
         while (exoPlayer != null) {
             posMs = runCatching { exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
             durMs = runCatching { exoPlayer.duration.coerceAtLeast(0L) }.getOrDefault(0L)
+            com.jayra.app.ui.component.JayraPlaybackBridge.isPlaying = isPlayingNow
+            com.jayra.app.ui.component.JayraPlaybackBridge.positionMs = posMs
+            com.jayra.app.ui.component.JayraPlaybackBridge.durationMs = durMs
             delay(500L)
         }
     }

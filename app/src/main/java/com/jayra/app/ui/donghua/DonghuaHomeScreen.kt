@@ -241,16 +241,17 @@ fun DonghuaHomeScreen(
                         onPlayEpisode = { epSlug, title -> push(DonghuaRoute.Player(epSlug, title)) },
                         onOpenItem = { item -> push(DonghuaRoute.Detail(item.resolvedSlug)) }
                     )
-                    com.jayra.app.ui.component.IosDynamicIsland(
+                    val dhDet by vm.detailState.collectAsStateWithLifecycle()
+                    val dhHist by vm.history.collectAsStateWithLifecycle()
+                    val epCnt = dhDet.detail?.episodesList?.size ?: 0
+                    val dur = dhDet.detail?.duration?.takeIf { it.isNotBlank() }
+                    com.jayra.app.ui.component.IosDynamicIslandDetail(
                         providerName = "Donghua",
-                        statusLabel = "Detail",
+                        title = dhDet.detail?.title ?: cur.slug,
+                        hasWatchedOrRead = dhHist.any { it.resolvedSlug == cur.slug },
+                        isComic = false,
+                        totalCountText = "$epCnt Eps${dur?.let { " • $it" }.orEmpty()}",
                         accentColor = ShudderColors.Crimson,
-                        onSearch = { pop(); tab = ShudderTab.BROWSE },
-                        onExplore = { pop(); tab = ShudderTab.BROWSE },
-                        onScheduleOrHot = { pop(); tab = ShudderTab.SCHEDULE },
-                        scheduleOrHotLabel = "Jadwal",
-                        onMyList = { pop(); tab = ShudderTab.MY_LIST },
-                        onExit = ::pop,
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
                 }
@@ -261,16 +262,17 @@ fun DonghuaHomeScreen(
                         onBack = ::pop,
                         onSwitchEpisode = { epSlug, title -> vm.loadEpisode(epSlug, title) }
                     )
-                    com.jayra.app.ui.component.IosDynamicIsland(
+                    val dhPlay by vm.playerState.collectAsStateWithLifecycle()
+                    val prevEp = dhPlay.episodeData?.navigation?.previousEpisode
+                    val nextEp = dhPlay.episodeData?.navigation?.nextEpisode
+                    com.jayra.app.ui.component.IosDynamicIslandPlayer(
                         providerName = "Donghua",
-                        statusLabel = "Now Playing",
+                        episodeLabel = dhPlay.title.ifBlank { cur.titleHint },
                         accentColor = ShudderColors.Crimson,
-                        onSearch = { pop(); tab = ShudderTab.BROWSE },
-                        onExplore = { pop(); tab = ShudderTab.BROWSE },
-                        onScheduleOrHot = { pop(); tab = ShudderTab.SCHEDULE },
-                        scheduleOrHotLabel = "Jadwal",
-                        onMyList = { pop(); tab = ShudderTab.MY_LIST },
-                        onExit = ::pop,
+                        hasPrev = !prevEp?.slug.isNullOrBlank(),
+                        hasNext = !nextEp?.slug.isNullOrBlank(),
+                        onPrev = { prevEp?.slug?.let { s -> vm.loadEpisode(s, prevEp.episode ?: dhPlay.title) } },
+                        onNext = { nextEp?.slug?.let { s -> vm.loadEpisode(s, nextEp.episode ?: dhPlay.title) } },
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
                 }

@@ -37,7 +37,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.jayra.app.data.KomikItem
 import com.jayra.app.data.NetworkClient
-import com.jayra.app.ui.component.IosDynamicIsland
+import com.jayra.app.ui.component.IosDynamicIslandDetail
 import com.jayra.app.ui.theme.SFProFontFamily
 
 private val DetailWebtoonGreen = Color(0xFF00DC64)
@@ -50,7 +50,7 @@ fun KomikDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    val isDark = isSystemInDarkTheme()
+    val isDark = true
 
     val bg = if (isDark) Color(0xFF0A0A0C) else Color(0xFFF6F7F9)
     val surface = if (isDark) Color(0xFF141418) else Color(0xFFFFFFFF)
@@ -309,21 +309,14 @@ fun KomikDetailScreen(
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
 
-        // iPhone Dynamic Island
-        IosDynamicIsland(
+        // iPhone Dynamic Island Detail
+        IosDynamicIslandDetail(
             providerName = "WEBTOON",
-            statusLabel = "Detail",
+            title = detail?.title ?: "Komik",
+            hasWatchedOrRead = isFav,
+            isComic = true,
+            totalCountText = "${detail?.chapters?.size ?: 0} Chapter",
             accentColor = DetailWebtoonGreen,
-            onSearch = { backDispatcher?.onBackPressed() },
-            onExplore = { backDispatcher?.onBackPressed() },
-            onScheduleOrHot = { viewModel.loadDetail(slug) },
-            scheduleOrHotLabel = "Refresh",
-            onMyList = {
-                detail?.let {
-                    viewModel.toggleFavorite(KomikItem(title = it.title, slug = it.slug, cover = it.cover, type = it.type))
-                }
-            },
-            onExit = { backDispatcher?.onBackPressed() },
             modifier = Modifier.align(Alignment.TopCenter)
         )
     }

@@ -238,7 +238,7 @@ object JayraStreamExtractor {
             lower.contains("ok.ru/videoembed/") || lower.contains("ok.ru/video/") ||
                 lower.contains("odnoklassniki.ru/video") -> extractOkRuPage(client, url, serverLabel)
             lower.contains("rumble.com/embed/") -> extractRumbleStreams(client, url, serverLabel)
-            lower.contains("dailymotion.com/embed/video/") || lower.contains("dailymotion.com/video/") || lower.contains("dai.ly/") ->
+            lower.contains("dailymotion.com/embed/video/") || lower.contains("dailymotion.com/video/") || lower.contains("dailymotion.com/player/") || lower.contains("dai.ly/") ->
                 extractDailymotionStreams(client, url, serverLabel)
             isStreamtapeHost(lower) -> extractStreamtape(client, url, serverLabel, defaultQuality, referer)
             isDoodHost(lower) -> extractDoodStream(client, url, serverLabel, defaultQuality, referer)
@@ -823,7 +823,7 @@ object JayraStreamExtractor {
     }
 
     private fun extractDailymotionStreams(client: OkHttpClient, embedUrl: String, serverLabel: String): List<AnimeStreamServer> {
-        val videoId = Regex("""(?:dailymotion\.com/(?:embed/)?video/|dai\.ly/)([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
+        val videoId = Regex("""(?:dailymotion\.com/(?:embed/)?video/|dai\.ly/|dailymotion\.com/player/[^?]*\?(?:[^#]*&)?video=)([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
             .find(embedUrl)?.groupValues?.getOrNull(1)
             ?.takeIf { it.isNotBlank() }
             ?: return emptyList()
