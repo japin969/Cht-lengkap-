@@ -191,6 +191,19 @@ fun DonghuaHomeScreen(
                         }
                     }
 
+                    com.jayra.app.ui.component.IosDynamicIsland(
+                        providerName = "Donghua",
+                        statusLabel = tab.label,
+                        accentColor = ShudderColors.Crimson,
+                        onSearch = { tab = ShudderTab.BROWSE },
+                        onExplore = { tab = ShudderTab.BROWSE },
+                        onScheduleOrHot = { tab = ShudderTab.SCHEDULE },
+                        scheduleOrHotLabel = "Jadwal",
+                        onMyList = { tab = ShudderTab.MY_LIST },
+                        onExit = { onDonghuaClick("exit") },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+
                     // Floating iOS-style Shudder Bottom Pill
                     Row(
                         horizontalArrangement = Arrangement.SpaceEvenly,

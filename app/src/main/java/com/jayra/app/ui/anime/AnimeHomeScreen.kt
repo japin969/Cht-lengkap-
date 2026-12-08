@@ -304,6 +304,24 @@ private fun NetflixMainScaffold(
                 }
             }
 
+            com.jayra.app.ui.component.IosDynamicIsland(
+                providerName = "Animekompi",
+                statusLabel = when (state.selectedTab) {
+                    NetflixTab.HOME -> "Beranda"
+                    NetflixTab.NEW_HOT -> "Baru & Hot"
+                    NetflixTab.EXPLORE -> "Explore"
+                    NetflixTab.MY_NETFLIX -> "Daftar Saya"
+                },
+                accentColor = NetflixColors.Red,
+                onSearch = { showSearchOverlay = true },
+                onExplore = { viewModel.selectTab(NetflixTab.EXPLORE) },
+                onScheduleOrHot = { viewModel.selectTab(NetflixTab.NEW_HOT) },
+                scheduleOrHotLabel = "Hot",
+                onMyList = { viewModel.selectTab(NetflixTab.MY_NETFLIX) },
+                onExit = onExitAnimeModule,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+
             NetflixBottomNavBar(
                 selectedTab = state.selectedTab,
                 onSelectTab = {

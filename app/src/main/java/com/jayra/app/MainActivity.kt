@@ -447,6 +447,7 @@ private fun RealtimeFpsBadge() {
     ) {
         androidx.compose.foundation.layout.Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .background(Color(0xD90B0B0F))
@@ -459,7 +460,6 @@ private fun RealtimeFpsBadge() {
                     .background(badgeColor)
                     .padding(2.5.dp)
             )
-            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.foundation.layout.width(5.dp))
             Text(
                 text = "$fps FPS",
                 color = Color.White.copy(alpha = 0.92f),

@@ -201,6 +201,24 @@ fun WinbuRootScreen(
                                 onSelectTab = { selectedTab = it },
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
+
+                            com.jayra.app.ui.component.IosDynamicIsland(
+                                providerName = "Winbu",
+                                statusLabel = when (selectedTab) {
+                                    WinbuTab.HOME -> "Beranda"
+                                    WinbuTab.EXPLORE -> "Explore"
+                                    WinbuTab.SCHEDULE -> "Jadwal"
+                                    WinbuTab.MY_LIST -> "Tersimpan"
+                                },
+                                accentColor = WinbuColors.VidioRed,
+                                onSearch = { selectedTab = WinbuTab.EXPLORE },
+                                onExplore = { selectedTab = WinbuTab.EXPLORE },
+                                onScheduleOrHot = { selectedTab = WinbuTab.SCHEDULE },
+                                scheduleOrHotLabel = "Jadwal",
+                                onMyList = { selectedTab = WinbuTab.MY_LIST },
+                                onExit = onExit,
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            )
                         }
                     }
 
