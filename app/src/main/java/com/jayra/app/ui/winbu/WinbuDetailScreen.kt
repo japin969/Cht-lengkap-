@@ -504,68 +504,45 @@ fun WinbuPlayerScreen(
                 }
 
                 else -> {
-                    val errLog = buildString {
-                        if (!state.error.isNullOrBlank()) appendLine(state.error)
-                        state.streamErrors.forEach { r ->
-                            appendLine("[${r.sourceName}] (${r.errorCode}): ${r.exceptionText}")
-                        }
-                        if (state.fallbackEmbedUrl != null) appendLine("Fallback: ${state.fallbackEmbedUrl}")
-                    }.trim().ifBlank { "Stream belum tersedia untuk judul ini." }
-                    val ctx = LocalContext.current
-                    var copied by remember(errLog) { mutableStateOf(false) }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(16.dp)
+                            .padding(20.dp)
                     ) {
                         Text(
-                            text = errLog,
+                            text = "Tayangan Belum Tersedia",
                             fontFamily = SFProFontFamily,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            color = WinbuColors.TextSecondary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(WinbuColors.VidioRed)
-                                    .winbuSpringClickable { viewModel.autoFallbackNextServer() }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "Coba Server Lain",
-                                    fontFamily = SFProFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = Color.White
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(WinbuColors.SurfaceElevated)
-                                    .winbuSpringClickable {
-                                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("WinbuError", errLog))
-                                        copied = true
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = if (copied) "Tersalin" else "Salin Error",
-                                    fontFamily = SFProFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = WinbuColors.TextPrimary
-                                )
-                            }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Sumber video sedang padat atau tidak aktif. Coba pilih server lain untuk melanjutkan.",
+                            fontFamily = SFProFontFamily,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = WinbuColors.TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(WinbuColors.VidioRed)
+                                .winbuSpringClickable { viewModel.autoFallbackNextServer() }
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = "Coba Server Lain",
+                                fontFamily = SFProFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = Color.White
+                            )
                         }
                     }
                 }
@@ -600,76 +577,7 @@ fun WinbuPlayerScreen(
                 .weight(1f)
                 .background(WinbuColors.Background)
         ) {
-            if (state.streamErrors.isNotEmpty()) {
-                item(key = "stream_error_panel") {
-                    var expanded by remember { mutableStateOf(true) }
-                    val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val allText = state.streamErrors.joinToString("\n") { "[${it.sourceName}] ${it.exceptionText}" }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xDD1A1A1A), RoundedCornerShape(16.dp))
-                            .border(0.5.dp, Color(0x33FF6B60), RoundedCornerShape(16.dp))
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Detail Error (${state.streamErrors.size} sumber gagal)",
-                                color = Color(0xFFFF6B60),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0x33FFFFFF))
-                                    .winbuSpringClickable { expanded = !expanded }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = if (expanded) "Tutup" else "Lihat",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        if (expanded) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            state.streamErrors.forEachIndexed { idx, rec ->
-                                Text(
-                                    text = "${idx + 1}. [${rec.sourceName}] ${rec.exceptionText}",
-                                    color = Color(0xFFFFD0CB),
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.padding(vertical = 2.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0x33FFFFFF))
-                                    .winbuSpringClickable {
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("stream_errors", allText))
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = "Salin Semua Error",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+
             item(key = "player_title") {
                 Text(
                     text = state.title.ifBlank { "Winbu Player" },

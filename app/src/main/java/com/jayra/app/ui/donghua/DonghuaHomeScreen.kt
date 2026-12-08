@@ -814,23 +814,46 @@ private fun ShudderPlayerScreen(
                     )
                 }
                 else -> {
-                    val errLog = buildString {
-                        if (!state.error.isNullOrBlank()) appendLine(state.error)
-                        state.streamErrors.forEach { appendLine("[${it.sourceName}] (${it.errorCode}): ${it.exceptionText}") }
-                    }.trim().ifBlank { "Stream tidak tersedia." }
-                    val ctx = LocalContext.current
-                    var copied by remember(errLog) { mutableStateOf(false) }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                        Text(errLog, fontFamily = SFProFontFamily, fontSize = 11.sp, color = Color(0xFFA1A1AA), textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.height(10.dp))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize().padding(20.dp)
+                    ) {
+                        Text(
+                            text = "Video Sedang Tidak Tersedia",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Server pemutaran sedang penuh atau belum aktif. Silakan coba server lain atau muat ulang.",
+                            fontFamily = SFProFontFamily,
+                            fontSize = 12.sp,
+                            color = Color(0xFFA1A1AA),
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(12.dp))
                         Box(
-                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(ShudderColors.Elevated).shudderSpringClick {
-                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("DonghuaError", errLog))
-                                copied = true
-                            }.padding(horizontal = 14.dp, vertical = 8.dp)
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(ShudderColors.Crimson)
+                                .shudderSpringClick {
+                                    if (!vm.autoFallbackNextServer()) {
+                                        vm.loadEpisode(state.episodeSlug, state.title)
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
                         ) {
-                            Text(if (copied) "Tersalin" else "Salin Error", fontFamily = SFProFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color.White)
+                            Text(
+                                text = "Coba Server Lain",
+                                fontFamily = SFProFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = Color.White
+                            )
                         }
                     }
                 }

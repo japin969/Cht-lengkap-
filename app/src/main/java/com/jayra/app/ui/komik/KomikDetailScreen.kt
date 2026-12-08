@@ -1,43 +1,25 @@
 package com.jayra.app.ui.komik
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,35 +28,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.jayra.app.data.KomikItem
-import com.jayra.app.ui.theme.IOSBlue
-import com.jayra.app.ui.theme.IOSBlueDark
-import com.jayra.app.ui.theme.IOSGray6
-import com.jayra.app.ui.theme.IOSGray6Dark
-import com.jayra.app.ui.theme.IOSLabel
-import com.jayra.app.ui.theme.IOSLabelDark
-import com.jayra.app.ui.theme.IOSOrange
-import com.jayra.app.ui.theme.IOSRed
-import com.jayra.app.ui.theme.IOSSecondaryLabel
-import com.jayra.app.ui.theme.IOSSecondaryLabelDark
-import com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark
-import com.jayra.app.ui.theme.IOSSecondarySystemGroupedBackground
-import com.jayra.app.ui.theme.IOSSystemGroupedBackground
-import com.jayra.app.ui.theme.IOSSystemGroupedBackgroundDark
-import com.jayra.app.ui.theme.JayraDangerRed
-import com.jayra.app.ui.theme.LiquidGlassSpecV2
-import com.jayra.app.ui.theme.GlassSurfaceSpec
-import com.jayra.app.ui.theme.squircle
-import com.jayra.app.util.GlassEffectPrefs
-import com.jayra.app.util.glassSurfaceV2
-import kotlinx.coroutines.launch
+import com.jayra.app.data.NetworkClient
+import com.jayra.app.ui.component.IosDynamicIsland
+import com.jayra.app.ui.theme.SFProFontFamily
+
+private val DetailWebtoonGreen = Color(0xFF00DC64)
 
 @Composable
 fun KomikDetailScreen(
@@ -82,339 +48,283 @@ fun KomikDetailScreen(
     viewModel: KomikViewModel = viewModel(),
     onChapterClick: (String) -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val isDark = isSystemInDarkTheme()
-    val bgColor = if (isDark) IOSSystemGroupedBackgroundDark else IOSSystemGroupedBackground
-    val cardBg = if (isDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemGroupedBackground
-    val labelColor = if (isDark) IOSLabelDark else IOSLabel
-    val subLabelColor = if (isDark) IOSSecondaryLabelDark else IOSSecondaryLabel
-    val accentBlue = if (isDark) IOSBlueDark else IOSBlue
-    val borderColor = if (isDark) LiquidGlassSpecV2.DarkBorderTop else Color(0x14000000)
 
-    val glassTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
-    val glassSpec = remember(glassTier, isDark) { LiquidGlassSpecV2.forTier(glassTier, isDark).surface }
+    val bg = if (isDark) Color(0xFF0A0A0C) else Color(0xFFF6F7F9)
+    val surface = if (isDark) Color(0xFF141418) else Color(0xFFFFFFFF)
+    val elevated = if (isDark) Color(0xFF1E1E24) else Color(0xFFEBEDF0)
+    val label = if (isDark) Color(0xFFF5F5F7) else Color(0xFF111114)
+    val subLabel = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+    val border = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
 
-    var expandSynopsis by remember { mutableStateOf(false) }
-
-    LaunchedEffect(slug) { viewModel.loadDetail(slug) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bgColor)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        when {
-            state.isDetailLoading -> CircularProgressIndicator(
-                color = accentBlue,
-                modifier = Modifier.align(Alignment.Center)
-            )
-            state.detailError != null -> Column(
-                modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(Icons.Rounded.Warning, contentDescription = null, tint = JayraDangerRed, modifier = Modifier.size(44.dp))
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(state.detailError ?: "Gagal memuat detail", color = labelColor, fontSize = 15.sp, textAlign = TextAlign.Center)
-                Spacer(modifier = Modifier.height(14.dp))
-                Button(
-                    onClick = { viewModel.loadDetail(slug) },
-                    colors = ButtonDefaults.buttonColors(containerColor = accentBlue),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Coba Lagi", color = Color.White, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            else -> {
-                val komik = state.komik
-                if (komik == null) {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                contentDescription = null,
-                                tint = subLabelColor,
-                                modifier = Modifier.size(44.dp)
-                            )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text("Komik tidak ditemukan", color = labelColor, fontSize = 15.sp, textAlign = TextAlign.Center)
-                    }
-                } else {
-                    KomikDetailContent(
-                        komik = komik,
-                        glassSpec = glassSpec,
-                        isDark = isDark,
-                        cardBg = cardBg,
-                        labelColor = labelColor,
-                        subLabelColor = subLabelColor,
-                        accentBlue = accentBlue,
-                        borderColor = borderColor,
-                        expandSynopsis = expandSynopsis,
-                        onExpandSynopsis = { expandSynopsis = it },
-                        onChapterClick = onChapterClick,
-                        onReadExternal = {
-                            val link = komik.link
-                            if (link != null && link.isNotBlank()) {
-                                context.startActivity(
-                                    android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(link)
-                                    )
-                                )
-                            }
-                        }
-                    )
-                }
-            }
-        }
+    LaunchedEffect(slug) {
+        viewModel.loadDetail(slug)
     }
-}
 
-@Composable
-private fun KomikDetailContent(
-    komik: KomikItem,
-    glassSpec: GlassSurfaceSpec,
-    isDark: Boolean,
-    cardBg: Color,
-    labelColor: Color,
-    subLabelColor: Color,
-    accentBlue: Color,
-    borderColor: Color,
-    expandSynopsis: Boolean,
-    onExpandSynopsis: (Boolean) -> Unit,
-    onChapterClick: (String) -> Unit,
-    onReadExternal: () -> Unit
-) {
-    val context = LocalContext.current
+    val detail = state.detail
+    val isFav = remember(state.favorites, slug) { viewModel.isFavorite(slug) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "hero") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(320.dp)
-                    .clip(squircle(20))
-                    .clickable { onReadExternal() }
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(komik.cover)
-                        .addHeader("Referer", "https://komikindo.ch/")
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = komik.cleanTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(colors = listOf(Color(0x0A000000), Color(0x80000000)))
+    Box(modifier = Modifier.fillMaxSize().background(bg)) {
+        when {
+            state.isDetailLoading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = DetailWebtoonGreen)
+                }
+            }
+            !state.detailError.isNullOrBlank() && detail == null -> {
+                Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp)) {
+                    WebtoonRawErrorCard(
+                        title = "Error Detail Komik",
+                        rawError = state.detailError.orEmpty(),
+                        isDark = isDark,
+                        onRetry = { viewModel.loadDetail(slug) }
                     )
-                )
-                Column(modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val type = komik.type
-                        if (type != null && type.isNotBlank()) {
+                }
+            }
+            detail != null -> {
+                val ctx = LocalContext.current
+                val coverReq = remember(detail.cover) {
+                    ImageRequest.Builder(ctx)
+                        .data(detail.cover)
+                        .size(720, 960)
+                        .crossfade(160)
+                        .addHeader("Referer", "https://komiku.org/")
+                        .addHeader("User-Agent", NetworkClient.BROWSER_UA)
+                        .build()
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 80.dp)
+                ) {
+                    item(key = "detail_hero") {
+                        Box(modifier = Modifier.fillMaxWidth().height(320.dp)) {
+                            AsyncImage(
+                                model = coverReq,
+                                contentDescription = detail.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
                             Box(
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x55FFFFFF))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(type, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                            }
-                        }
-                        val latestChapter = komik.latestChapter
-                        if (latestChapter != null && latestChapter.isNotBlank()) {
-                            Box(
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(accentBlue)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(latestChapter, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            }
-                        }
-                        val rating = komik.rating
-                        if (rating != null && rating.isNotBlank()) {
-                            Box(
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(IOSOrange.copy(alpha = 0.95f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Star,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent, bg)
+                                        )
                                     )
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                    Text(rating, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (detail.type.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(DetailWebtoonGreen)
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(detail.type.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.Black)
+                                        }
+                                    }
+                                    if (detail.status.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color.Black.copy(alpha = 0.65f))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(detail.status, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = detail.title,
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 22.sp,
+                                    color = label,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (detail.author.isNotBlank()) {
+                                    Text(detail.author, fontFamily = SFProFontFamily, fontSize = 12.sp, color = subLabel)
                                 }
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = komik.cleanTitle,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = onReadExternal,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.height(44.dp)
-                    ) {
+
+                    // WEBTOON CTA Bar
+                    item(key = "detail_actions") {
+                        val firstCh = detail.chapters.lastOrNull() ?: detail.chapters.firstOrNull()
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
-                                contentDescription = null,
-                                tint = Color(0xFF007AFF),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Baca di Komikindo",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF007AFF)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (firstCh != null) DetailWebtoonGreen else elevated)
+                                    .clickable(enabled = firstCh != null) {
+                                        firstCh?.let { onChapterClick(it.resolvedSlug) }
+                                    }
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (firstCh != null) "Baca Sekarang" else "Belum Ada Chapter",
+                                    fontFamily = SFProFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = if (firstCh != null) Color.Black else subLabel
+                                )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(surface)
+                                    .border(0.6.dp, border, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        viewModel.toggleFavorite(
+                                            KomikItem(
+                                                title = detail.title,
+                                                slug = detail.slug,
+                                                cover = detail.cover,
+                                                type = detail.type
+                                            )
+                                        )
+                                    }
+                                    .padding(horizontal = 14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFav) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                    contentDescription = "Favorit",
+                                    tint = if (isFav) DetailWebtoonGreen else label,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Genres & Synopsis
+                    if (detail.genres.isNotEmpty() || detail.synopsis.isNotBlank()) {
+                        item(key = "detail_info") {
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                if (detail.genres.isNotEmpty()) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(detail.genres) { g ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(elevated)
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(g, fontFamily = SFProFontFamily, fontSize = 11.sp, color = subLabel)
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                                if (detail.synopsis.isNotBlank()) {
+                                    Text(
+                                        text = detail.synopsis,
+                                        fontFamily = SFProFontFamily,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        color = subLabel
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Chapter List Header
+                    item(key = "detail_ch_hdr") {
+                        Text(
+                            text = "Daftar Episode / Chapter (${detail.chapters.size})",
+                            fontFamily = SFProFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = label,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+
+                    items(detail.chapters, key = { "ch_${it.resolvedSlug.ifBlank { it.title }}" }) { ch ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(surface)
+                                .border(0.5.dp, border, RoundedCornerShape(14.dp))
+                                .clickable { onChapterClick(ch.resolvedSlug) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ch.title, fontFamily = SFProFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (ch.date.isNotBlank()) {
+                                    Text(ch.date, fontFamily = SFProFontFamily, fontSize = 11.sp, color = subLabel)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(DetailWebtoonGreen.copy(alpha = 0.16f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Baca", fontFamily = SFProFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = DetailWebtoonGreen)
+                            }
                         }
                     }
                 }
             }
         }
 
-        item(key = "info") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val type = komik.type
-                if (type != null && type.isNotBlank()) {
-                    Text(
-                        text = type,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = subLabelColor
-                    )
-                }
-                Text(
-                    text = "•",
-                    fontSize = 12.sp,
-                    color = subLabelColor
-                )
-                val rating = komik.rating
-                if (rating != null && rating.isNotBlank()) {
-                    Text(
-                        text = "Rating $rating",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = subLabelColor
-                    )
-                }
-            }
+        // Back pill
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 12.dp, top = 6.dp)
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable { backDispatcher?.onBackPressed() }
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
 
-        item(key = "synopsis") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(squircle(16))
-                    .background(cardBg)
-                    .border(0.75.dp, borderColor, squircle(16))
-                    .clickable { onExpandSynopsis(!expandSynopsis) }
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Sinopsis", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = labelColor)
-                    Text(
-                        text = if (expandSynopsis) "Tampilkan lebih sedikit" else "Baca selengkapnya",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accentBlue
-                    )
+        // iPhone Dynamic Island
+        IosDynamicIsland(
+            providerName = "WEBTOON",
+            statusLabel = "Detail",
+            accentColor = DetailWebtoonGreen,
+            onSearch = { backDispatcher?.onBackPressed() },
+            onExplore = { backDispatcher?.onBackPressed() },
+            onScheduleOrHot = { viewModel.loadDetail(slug) },
+            scheduleOrHotLabel = "Refresh",
+            onMyList = {
+                detail?.let {
+                    viewModel.toggleFavorite(KomikItem(title = it.title, slug = it.slug, cover = it.cover, type = it.type))
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Sinopsis komik ini akan tersedia setelah data detail komik dimuat dari server.",
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = subLabelColor,
-                    maxLines = if (expandSynopsis) Int.MAX_VALUE else 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        item(key = "ch_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Daftar Chapter",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = labelColor
-                )
-                Text(
-                    text = "Buka di Komikindo",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accentBlue,
-                    modifier = Modifier.clickable { onReadExternal() }
-                )
-            }
-        }
-
-        item(key = "ch_empty") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(squircle(14))
-                    .background(cardBg)
-                    .border(0.75.dp, borderColor, squircle(14))
-                    .padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = subLabelColor, modifier = Modifier.size(32.dp))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Chapter belum tersedia dari API komik",
-                        color = subLabelColor,
-                        fontSize = 14.sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Klik \"Buka di Komikindo\" di atas untuk membaca chapter secara langsung.",
-                        color = subLabelColor,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2
-                    )
-                }
-            }
-        }
+            },
+            onExit = { backDispatcher?.onBackPressed() },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }

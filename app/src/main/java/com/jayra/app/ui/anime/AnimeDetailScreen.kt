@@ -789,73 +789,29 @@ fun AnimeNativePlayerScreen(
         }
 
         // Panel agregat: SEMUA error per sumber (selalu tampil jika ada kegagalan tercatat).
-        if (!isInPip && !state.isPlayerLoading && state.streamErrors.isNotEmpty() && (state.playerError != null || state.activeStreamUrl.isNullOrBlank())) {
-            var expanded by remember(episodeSlug) { mutableStateOf(true) }
-            val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val allText = state.streamErrors.joinToString("\n") { "[${it.sourceName}] ${it.exceptionText}" }
+        if (!isInPip && !state.isPlayerLoading && (state.playerError != null || state.activeStreamUrl.isNullOrBlank())) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .background(Color(0xDD1A1A1A), RoundedCornerShape(16.dp))
-                    .border(0.5.dp, Color(0x33FF6B60), RoundedCornerShape(16.dp))
-                    .padding(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .background(Color(0xE6141418), RoundedCornerShape(18.dp))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Detail Error (${state.streamErrors.size} sumber gagal)",
-                        color = Color(0xFFFF6B60),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0x33FFFFFF))
-                            .iosSpringClickable(pressedScale = 0.94f) { expanded = !expanded }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = if (expanded) "Tutup" else "Lihat",
-                            color = NetflixColors.TextPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                if (expanded) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    state.streamErrors.forEachIndexed { idx, rec ->
-                        Text(
-                            text = "${idx + 1}. [${rec.sourceName}] ${rec.exceptionText}",
-                            color = Color(0xFFFFD0CB),
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0x33FFFFFF))
-                            .iosSpringClickable(pressedScale = 0.94f) {
-                                clipboard.setPrimaryClip(ClipData.newPlainText("stream_errors", allText))
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "Salin Semua Error",
-                            color = NetflixColors.TextPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+                Text(
+                    text = "Video Sedang Tidak Tersedia",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Server pemutaran sedang penuh atau dalam pemeliharaan. Silakan pilih server lain di bawah atau muat ulang.",
+                    color = Color(0xFFB4B4BE),
+                    fontSize = 11.5.sp,
+                    textAlign = TextAlign.Center
+                )
             }
         }
 
