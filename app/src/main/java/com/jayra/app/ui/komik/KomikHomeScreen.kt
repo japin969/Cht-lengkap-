@@ -118,6 +118,9 @@ fun KomikHomeScreen(
     val heroList = remember(state.trending, state.homepagePopular, state.populer) {
         (state.trending.ifEmpty { state.homepagePopular }.ifEmpty { state.populer }).take(6)
     }
+    val favDisplay = remember(state.favorites, state.remoteFavoriteSamples) {
+        state.favorites.ifEmpty { state.remoteFavoriteSamples }
+    }
 
     val feedModes = remember {
         listOf(
@@ -463,9 +466,6 @@ fun KomikHomeScreen(
                 }
 
                 // Favorites Rail (Local + /comic/favorites)
-                val favDisplay = remember(state.favorites, state.remoteFavoriteSamples) {
-                    state.favorites.ifEmpty { state.remoteFavoriteSamples }
-                }
                 if (favDisplay.isNotEmpty()) {
                     item(key = "wt_fav_rail") {
                         WebtoonHorizontalRail(
