@@ -137,20 +137,48 @@ fun AnimeHomeScreen(
                         )
                     }
                     is NetflixRoute.Detail -> {
-                        AnimeDetailScreen(
-                            animeSlug = route.slug,
-                            viewModel = viewModel,
-                            onBack = { viewModel.popBack() }
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            AnimeDetailScreen(
+                                animeSlug = route.slug,
+                                viewModel = viewModel,
+                                onBack = { viewModel.popBack() }
+                            )
+                            com.jayra.app.ui.component.IosDynamicIsland(
+                                providerName = "Animekompi",
+                                statusLabel = "Detail",
+                                accentColor = NetflixColors.Red,
+                                onSearch = { viewModel.popBack(); viewModel.selectTab(NetflixTab.EXPLORE) },
+                                onExplore = { viewModel.popBack(); viewModel.selectTab(NetflixTab.EXPLORE) },
+                                onScheduleOrHot = { viewModel.popBack(); viewModel.selectTab(NetflixTab.NEW_HOT) },
+                                scheduleOrHotLabel = "Hot",
+                                onMyList = { viewModel.popBack(); viewModel.selectTab(NetflixTab.MY_NETFLIX) },
+                                onExit = { viewModel.popBack() },
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            )
+                        }
                     }
                     is NetflixRoute.Player -> {
-                        AnimeNativePlayerScreen(
-                            episodeSlug = route.episodeSlug,
-                            animeSlug = route.animeSlug,
-                            animeTitle = route.animeTitle,
-                            viewModel = viewModel,
-                            onBack = { viewModel.popBack() }
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            AnimeNativePlayerScreen(
+                                episodeSlug = route.episodeSlug,
+                                animeSlug = route.animeSlug,
+                                animeTitle = route.animeTitle,
+                                viewModel = viewModel,
+                                onBack = { viewModel.popBack() }
+                            )
+                            com.jayra.app.ui.component.IosDynamicIsland(
+                                providerName = "Animekompi",
+                                statusLabel = "Now Playing",
+                                accentColor = NetflixColors.Red,
+                                onSearch = { viewModel.popBack(); viewModel.selectTab(NetflixTab.EXPLORE) },
+                                onExplore = { viewModel.popBack(); viewModel.selectTab(NetflixTab.EXPLORE) },
+                                onScheduleOrHot = { viewModel.popBack(); viewModel.selectTab(NetflixTab.NEW_HOT) },
+                                scheduleOrHotLabel = "Hot",
+                                onMyList = { viewModel.popBack(); viewModel.selectTab(NetflixTab.MY_NETFLIX) },
+                                onExit = { viewModel.popBack() },
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            )
+                        }
                     }
                     is NetflixRoute.Catalog -> {
                         NetflixCatalogScreen(
@@ -303,24 +331,6 @@ private fun NetflixMainScaffold(
                     )
                 }
             }
-
-            com.jayra.app.ui.component.IosDynamicIsland(
-                providerName = "Animekompi",
-                statusLabel = when (state.selectedTab) {
-                    NetflixTab.HOME -> "Beranda"
-                    NetflixTab.NEW_HOT -> "Baru & Hot"
-                    NetflixTab.EXPLORE -> "Explore"
-                    NetflixTab.MY_NETFLIX -> "Daftar Saya"
-                },
-                accentColor = NetflixColors.Red,
-                onSearch = { showSearchOverlay = true },
-                onExplore = { viewModel.selectTab(NetflixTab.EXPLORE) },
-                onScheduleOrHot = { viewModel.selectTab(NetflixTab.NEW_HOT) },
-                scheduleOrHotLabel = "Hot",
-                onMyList = { viewModel.selectTab(NetflixTab.MY_NETFLIX) },
-                onExit = onExitAnimeModule,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
 
             NetflixBottomNavBar(
                 selectedTab = state.selectedTab,

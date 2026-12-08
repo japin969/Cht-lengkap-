@@ -356,11 +356,13 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
                         }.map { it.await() }
                     }
                 }
-                val winner = results.firstOrNull { it.third.getOrDefault(emptyList()).isNotEmpty() }
-                if (winner != null) {
+                val batchStreams = results
+                    .flatMap { it.third.getOrDefault(emptyList()) }
+                    .distinctBy { it.url }
+                if (batchStreams.isNotEmpty()) {
                     _playerState.update {
                         it.copy(
-                            resolvedStreams = winner.third.getOrDefault(emptyList()),
+                            resolvedStreams = batchStreams,
                             activeStreamIndex = 0,
                             streamErrors = emptyList(),
                             isResolvingServer = false,

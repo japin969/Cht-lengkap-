@@ -24,6 +24,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -59,10 +63,12 @@ fun LoginScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val rootFocusTarget = remember { FocusRequester() }
     LaunchedEffect(uiState is AuthUiState.Loading) {
         if (uiState is AuthUiState.Loading) {
-            keyboardController?.hide()
+            runCatching { rootFocusTarget.requestFocus() }
             focusManager.clearFocus(force = true)
+            keyboardController?.hide()
         }
     }
     val dark = true
@@ -73,7 +79,12 @@ fun LoginScreen(
     val subtitleColor = if (dark) IOSSecondaryLabelDark else IOSSecondaryLabel
     val separator = if (dark) IOSSeparatorDark else IOSSeparatorOpaque
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(rootFocusTarget)
+            .focusTarget()
+    ) {
         IOSAuthBackdrop()
 
         Column(
@@ -142,6 +153,9 @@ fun LoginScreen(
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Email,
                             imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
                         )
                     )
                     IOSDivider()
@@ -193,8 +207,9 @@ fun LoginScreen(
                     enabled = canLogin,
                     isLoading = uiState is AuthUiState.Loading,
                     onClick = {
+                        runCatching { rootFocusTarget.requestFocus() }
+                        focusManager.clearFocus(force = true)
                         keyboardController?.hide()
-                                focusManager.clearFocus(force = true)
                         viewModel.onLoginClick(context, email, password)
                     }
                 )

@@ -1230,25 +1230,25 @@ object JayraStreamExtractor {
 
     private fun isValidHlsManifest(client: OkHttpClient, url: String, referer: String): Boolean {
         return runCatching {
+            val origin = inferOriginReferer(referer.ifBlank { url })?.trimEnd('/')
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", NetworkClient.BROWSER_UA)
-                .apply { if (referer.isNotBlank()) header("Referer", referer) }
+                .header("Accept", "*/*")
+                .apply {
+                    if (referer.isNotBlank()) header("Referer", referer)
+                    if (!origin.isNullOrBlank()) header("Origin", origin)
+                }
                 .build()
             client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@use false
-                val src = res.body?.source() ?: return@use false
+                if (res.code == 404 || res.code == 410) return@use false
+                if (!res.isSuccessful) return@use true
+                val src = res.body?.source() ?: return@use true
                 val buf = Buffer()
                 src.read(buf, 4096L)
-                val text = buf.readUtf8()
-                if (!text.trimStart().startsWith("#EXTM3U")) return@use false
-                val lines = text.lines()
-                for (i in lines.indices) {
-                    if (lines[i].startsWith("#EXT-X-STREAM-INF")) {
-                        val next = lines.getOrNull(i + 1)?.trim().orEmpty()
-                        if (next.isBlank() || next.startsWith("#")) return@use false
-                    }
-                }
+                val text = buf.readUtf8().trimStart()
+                if (text.startsWith("<!DOCTYPE", true) || text.startsWith("<html", true)) return@use false
+                if (text.isNotEmpty() && !text.startsWith("#EXTM3U")) return@use false
                 true
             }
         }.getOrDefault(true)

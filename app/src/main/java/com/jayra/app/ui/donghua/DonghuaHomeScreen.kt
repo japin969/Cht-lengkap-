@@ -191,19 +191,6 @@ fun DonghuaHomeScreen(
                         }
                     }
 
-                    com.jayra.app.ui.component.IosDynamicIsland(
-                        providerName = "Donghua",
-                        statusLabel = tab.label,
-                        accentColor = ShudderColors.Crimson,
-                        onSearch = { tab = ShudderTab.BROWSE },
-                        onExplore = { tab = ShudderTab.BROWSE },
-                        onScheduleOrHot = { tab = ShudderTab.SCHEDULE },
-                        scheduleOrHotLabel = "Jadwal",
-                        onMyList = { tab = ShudderTab.MY_LIST },
-                        onExit = { onDonghuaClick("exit") },
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-
                     // Floating iOS-style Shudder Bottom Pill
                     Row(
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -247,18 +234,46 @@ fun DonghuaHomeScreen(
                     }
                 }
 
-                is DonghuaRoute.Detail -> ShudderDetailScreen(
-                    vm = vm,
-                    onBack = ::pop,
-                    onPlayEpisode = { epSlug, title -> push(DonghuaRoute.Player(epSlug, title)) },
-                    onOpenItem = { item -> push(DonghuaRoute.Detail(item.resolvedSlug)) }
-                )
+                is DonghuaRoute.Detail -> Box(modifier = Modifier.fillMaxSize()) {
+                    ShudderDetailScreen(
+                        vm = vm,
+                        onBack = ::pop,
+                        onPlayEpisode = { epSlug, title -> push(DonghuaRoute.Player(epSlug, title)) },
+                        onOpenItem = { item -> push(DonghuaRoute.Detail(item.resolvedSlug)) }
+                    )
+                    com.jayra.app.ui.component.IosDynamicIsland(
+                        providerName = "Donghua",
+                        statusLabel = "Detail",
+                        accentColor = ShudderColors.Crimson,
+                        onSearch = { pop(); tab = ShudderTab.BROWSE },
+                        onExplore = { pop(); tab = ShudderTab.BROWSE },
+                        onScheduleOrHot = { pop(); tab = ShudderTab.SCHEDULE },
+                        scheduleOrHotLabel = "Jadwal",
+                        onMyList = { pop(); tab = ShudderTab.MY_LIST },
+                        onExit = ::pop,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
 
-                is DonghuaRoute.Player -> ShudderPlayerScreen(
-                    vm = vm,
-                    onBack = ::pop,
-                    onSwitchEpisode = { epSlug, title -> vm.loadEpisode(epSlug, title) }
-                )
+                is DonghuaRoute.Player -> Box(modifier = Modifier.fillMaxSize()) {
+                    ShudderPlayerScreen(
+                        vm = vm,
+                        onBack = ::pop,
+                        onSwitchEpisode = { epSlug, title -> vm.loadEpisode(epSlug, title) }
+                    )
+                    com.jayra.app.ui.component.IosDynamicIsland(
+                        providerName = "Donghua",
+                        statusLabel = "Now Playing",
+                        accentColor = ShudderColors.Crimson,
+                        onSearch = { pop(); tab = ShudderTab.BROWSE },
+                        onExplore = { pop(); tab = ShudderTab.BROWSE },
+                        onScheduleOrHot = { pop(); tab = ShudderTab.SCHEDULE },
+                        scheduleOrHotLabel = "Jadwal",
+                        onMyList = { pop(); tab = ShudderTab.MY_LIST },
+                        onExit = ::pop,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
             }
         }
     }

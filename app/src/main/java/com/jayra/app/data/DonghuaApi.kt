@@ -14,7 +14,9 @@ data class DonghuaItem(
     @Json(name = "sub") val sub: String? = null,
     @Json(name = "href") val href: String? = null
 ) {
-    val resolvedSlug: String get() = slug?.trim().orEmpty()
+    val resolvedSlug: String
+        get() = slug?.trim()?.takeIf { it.isNotBlank() }?.trimEnd('/')?.substringAfterLast('/')
+            ?: href?.trim()?.trimEnd('/')?.substringAfterLast('/')?.trim().orEmpty()
     val displayTitle: String get() = title?.trim()?.ifBlank { "Donghua" } ?: "Donghua"
     val resolvedPoster: String
         get() {

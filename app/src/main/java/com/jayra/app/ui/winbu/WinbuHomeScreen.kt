@@ -202,23 +202,6 @@ fun WinbuRootScreen(
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
 
-                            com.jayra.app.ui.component.IosDynamicIsland(
-                                providerName = "Winbu",
-                                statusLabel = when (selectedTab) {
-                                    WinbuTab.HOME -> "Beranda"
-                                    WinbuTab.EXPLORE -> "Explore"
-                                    WinbuTab.SCHEDULE -> "Jadwal"
-                                    WinbuTab.MY_LIST -> "Tersimpan"
-                                },
-                                accentColor = WinbuColors.VidioRed,
-                                onSearch = { selectedTab = WinbuTab.EXPLORE },
-                                onExplore = { selectedTab = WinbuTab.EXPLORE },
-                                onScheduleOrHot = { selectedTab = WinbuTab.SCHEDULE },
-                                scheduleOrHotLabel = "Jadwal",
-                                onMyList = { selectedTab = WinbuTab.MY_LIST },
-                                onExit = onExit,
-                                modifier = Modifier.align(Alignment.TopCenter)
-                            )
                         }
                     }
 
@@ -228,40 +211,68 @@ fun WinbuRootScreen(
                         onOpenItem = ::openItem
                     )
 
-                    is WinbuRoute.Detail -> WinbuDetailScreen(
-                        viewModel = viewModel,
-                        onBack = ::popRoute,
-                        onOpenGenre = { genre ->
-                            pushRoute(
-                                WinbuRoute.Catalog(
-                                    title = genre.displayName,
-                                    sourceKey = "genre",
-                                    genreSlug = genre.resolvedSlug
+                    is WinbuRoute.Detail -> Box(modifier = Modifier.fillMaxSize()) {
+                        WinbuDetailScreen(
+                            viewModel = viewModel,
+                            onBack = ::popRoute,
+                            onOpenGenre = { genre ->
+                                pushRoute(
+                                    WinbuRoute.Catalog(
+                                        title = genre.displayName,
+                                        sourceKey = "genre",
+                                        genreSlug = genre.resolvedSlug
+                                    )
                                 )
-                            )
-                        },
-                        onOpenItem = ::openItem,
-                        onPlayEpisode = { epId, title, isFilm ->
-                            pushRoute(
-                                WinbuRoute.Player(
-                                    episodeId = epId,
-                                    titleHint = title,
-                                    parentId = route.id,
-                                    parentKind = route.kindHint,
-                                    isDirectFilm = isFilm
+                            },
+                            onOpenItem = ::openItem,
+                            onPlayEpisode = { epId, title, isFilm ->
+                                pushRoute(
+                                    WinbuRoute.Player(
+                                        episodeId = epId,
+                                        titleHint = title,
+                                        parentId = route.id,
+                                        parentKind = route.kindHint,
+                                        isDirectFilm = isFilm
+                                    )
                                 )
-                            )
-                        }
-                    )
+                            }
+                        )
+                        com.jayra.app.ui.component.IosDynamicIsland(
+                            providerName = "Winbu",
+                            statusLabel = "Detail",
+                            accentColor = WinbuColors.VidioRed,
+                            onSearch = { popRoute(); selectedTab = WinbuTab.EXPLORE },
+                            onExplore = { popRoute(); selectedTab = WinbuTab.EXPLORE },
+                            onScheduleOrHot = { popRoute(); selectedTab = WinbuTab.SCHEDULE },
+                            scheduleOrHotLabel = "Jadwal",
+                            onMyList = { popRoute(); selectedTab = WinbuTab.MY_LIST },
+                            onExit = ::popRoute,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                        )
+                    }
 
-                    is WinbuRoute.Player -> WinbuPlayerScreen(
-                        viewModel = viewModel,
-                        onBack = ::popRoute,
-                        onSwitchEpisode = { newEpId, newTitle ->
-                            viewModel.loadPlayer(newEpId, newTitle, isDirectFilm = false)
-                        },
-                        parentId = route.parentId
-                    )
+                    is WinbuRoute.Player -> Box(modifier = Modifier.fillMaxSize()) {
+                        WinbuPlayerScreen(
+                            viewModel = viewModel,
+                            onBack = ::popRoute,
+                            onSwitchEpisode = { newEpId, newTitle ->
+                                viewModel.loadPlayer(newEpId, newTitle, isDirectFilm = false)
+                            },
+                            parentId = route.parentId
+                        )
+                        com.jayra.app.ui.component.IosDynamicIsland(
+                            providerName = "Winbu",
+                            statusLabel = "Now Playing",
+                            accentColor = WinbuColors.VidioRed,
+                            onSearch = { popRoute(); selectedTab = WinbuTab.EXPLORE },
+                            onExplore = { popRoute(); selectedTab = WinbuTab.EXPLORE },
+                            onScheduleOrHot = { popRoute(); selectedTab = WinbuTab.SCHEDULE },
+                            scheduleOrHotLabel = "Jadwal",
+                            onMyList = { popRoute(); selectedTab = WinbuTab.MY_LIST },
+                            onExit = ::popRoute,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                        )
+                    }
                 }
             }
         }
