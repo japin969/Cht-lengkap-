@@ -249,6 +249,10 @@ object JayraStreamExtractor {
             isVidaraHost(lower) -> extractVidara(client, url, serverLabel, defaultQuality, referer)
             isVidhideFamilyHost(lower) -> extractVidhideFamily(client, url, serverLabel, defaultQuality, referer)
             isDtubeHost(lower) -> extractDtube(client, url, serverLabel, defaultQuality, referer)
+            lower.contains("buzzheavier.com") || lower.contains("bzzhr.co") ->
+                extractBuzzHeavier(client, url, serverLabel, defaultQuality)
+            lower.contains("abysscdn.com") || lower.contains("short.icu") || lower.contains("hydrax") ->
+                extractHydraxAbyss(client, url, serverLabel, defaultQuality, referer)
             else -> emptyList()
         }
     }
@@ -309,9 +313,10 @@ object JayraStreamExtractor {
         val apiUrl = "${origin}api/public/resolve?file1=${Uri.encode(file1)}"
         val req = Request.Builder()
             .url(apiUrl)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .header("User-Agent", NetworkClient.BROWSER_UA)
             .header("Referer", origin)
-            .header("Accept", "application/json")
+            .header("Origin", origin.trimEnd('/'))
+            .header("Accept", "application/json, */*")
             .build()
         val body = runCatching {
             client.newCall(req).execute().use { resp ->
@@ -320,8 +325,26 @@ object JayraStreamExtractor {
         }.getOrNull() ?: return emptyList()
         val resolved = runCatching {
             val j = JSONObject(body)
-            j.optString("url").ifBlank { j.optString("file") }.ifBlank { j.optString("stream") }
+            val dataObj = j.optJSONObject("data")
+            listOf(
+                j.optString("url"),
+                j.optString("file"),
+                j.optString("stream"),
+                j.optString("hls"),
+                j.optString("video_url"),
+                j.optString("videoUrl"),
+                j.optString("link"),
+                dataObj?.optString("url").orEmpty(),
+                dataObj?.optString("file").orEmpty(),
+                dataObj?.optString("stream").orEmpty(),
+                j.optJSONArray("sources")?.optJSONObject(0)?.optString("file").orEmpty(),
+                j.optJSONArray("sources")?.optJSONObject(0)?.optString("url").orEmpty()
+            ).firstOrNull { it.trim().startsWith("http") }
         }.getOrNull()?.trim().orEmpty()
+        if (resolved.isBlank()) {
+            val fromRaw = extractFromHtmlAndScripts(client, body, origin, serverLabel, defaultQuality)
+            if (fromRaw.isNotEmpty()) return fromRaw
+        }
         if (!resolved.startsWith("http")) return emptyList()
         return if (isDirectVideoUrl(resolved)) {
             listOf(makeServer(serverLabel.ifBlank { "P2P" }, defaultQuality ?: inferQualityLabel(resolved), resolved, origin))
@@ -1009,6 +1032,10 @@ object JayraStreamExtractor {
     }
 
     private fun normalizeEmbedUrl(rawUrl: String, referer: String? = null): String {
+        val shortIcu = Regex("""^https?://(?:www\.)?short\.icu/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE).find(rawUrl.trim())
+        if (shortIcu != null) {
+            return "https://abysscdn.com/?v=${shortIcu.groupValues[1]}"
+        }
         val baseOrigin = referer?.let { inferOriginReferer(it)?.trimEnd('/') } ?: "https://v11.animekompi.sbs"
         val url = when {
             rawUrl.startsWith("//") -> "https:$rawUrl"
@@ -1755,5 +1782,67 @@ object JayraStreamExtractor {
             }
         }
         return null
+    }
+
+    private fun extractHydraxAbyss(
+        client: OkHttpClient,
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?,
+        referer: String
+    ): List<AnimeStreamServer> {
+        val page = downloadWebpage(client, url, referer) ?: return emptyList()
+        val origin = inferOriginReferer(page.finalUrl) ?: referer
+        val fromDirect = extractFromHtmlAndScripts(client, page.body, page.finalUrl, serverLabel, defaultQuality)
+        if (fromDirect.isNotEmpty()) return fromDirect
+        val decoded = decodeBase64Snippets(page.body)
+        if (decoded.isNotBlank()) {
+            val fromDecoded = extractFromHtmlAndScripts(client, decoded, page.finalUrl, serverLabel, defaultQuality)
+            if (fromDecoded.isNotEmpty()) return fromDecoded
+        }
+        val slug = Regex("""[?&]v=([A-Za-z0-9_-]+)""").find(page.finalUrl)?.groupValues?.getOrNull(1)
+            ?: page.finalUrl.trimEnd('/').substringAfterLast('/').takeIf { it.isNotBlank() }
+            ?: return emptyList()
+        val apiCandidates = listOf(
+            "https://api.abysscdn.com/v1/video/$slug",
+            "https://abysscdn.com/api/video/$slug"
+        )
+        for (apiUrl in apiCandidates) {
+            val apiPage = downloadWebpage(client, apiUrl, origin) ?: continue
+            val found = extractFromHtmlAndScripts(client, apiPage.body, apiUrl, serverLabel, defaultQuality)
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
+    private fun extractBuzzHeavier(
+        client: OkHttpClient,
+        url: String,
+        serverLabel: String,
+        defaultQuality: String?
+    ): List<AnimeStreamServer> {
+        val clean = url.trim().trimEnd('/')
+        val dlUrl = if (clean.endsWith("/download")) clean else "$clean/download"
+        val req = Request.Builder()
+            .url(dlUrl)
+            .header("User-Agent", NetworkClient.BROWSER_UA)
+            .header("Referer", clean)
+            .header("hx-request", "true")
+            .header("hx-current-url", clean)
+            .build()
+        val redirectUrl = runCatching {
+            client.newBuilder().followRedirects(false).build().newCall(req).execute().use { res ->
+                res.header("hx-redirect")?.trim()?.takeIf { it.startsWith("http") }
+                    ?: res.header("Location")?.trim()?.takeIf { it.startsWith("http") }
+            }
+        }.getOrNull() ?: return emptyList()
+        return listOf(
+            makeServer(
+                name = serverLabel.ifBlank { "BuzzHeavier" },
+                quality = defaultQuality ?: inferQualityLabel(redirectUrl),
+                url = redirectUrl,
+                referer = clean
+            )
+        )
     }
 }

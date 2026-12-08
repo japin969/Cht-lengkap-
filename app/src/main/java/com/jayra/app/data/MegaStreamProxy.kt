@@ -31,9 +31,10 @@ object MegaStreamProxy {
     private val client by lazy { NetworkClient.createVideoExtractorClient(CookieJar.NO_COOKIES) }
     private val metaCache = ConcurrentHashMap<String, MegaMeta>()
     private val megaRegex = Regex("""mega\.nz/(?:embed|file)/([A-Za-z0-9_-]+)[#!]([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+    private val megaConcatRegex = Regex("""mega\.nz/(?:embed|file)/([A-Za-z0-9_-]{8})([A-Za-z0-9_-]{43})(?:$|[/?#])""", RegexOption.IGNORE_CASE)
 
     fun resolveToPlayableUrl(megaUrl: String): String? {
-        val m = megaRegex.find(megaUrl) ?: return null
+        val m = megaRegex.find(megaUrl) ?: megaConcatRegex.find(megaUrl) ?: return null
         val fileId = m.groupValues[1]
         val key = m.groupValues[2]
         if (decodeKey(key) == null) return null

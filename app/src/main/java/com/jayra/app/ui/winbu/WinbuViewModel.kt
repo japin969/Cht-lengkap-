@@ -705,7 +705,9 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             val allOptions = _playerState.value.serverOptions
             val startIndex = allOptions.indexOfFirst { it.id == option.id }.coerceAtLeast(0)
             val candidates = if (allowCascade && allOptions.isNotEmpty()) {
-                allOptions.drop(startIndex).filterNot { it.id in failedOptionIds }.ifEmpty { listOf(option) }
+                (allOptions.drop(startIndex) + allOptions.take(startIndex))
+                    .filterNot { it.id in failedOptionIds }
+                    .ifEmpty { listOf(option) }
             } else {
                 listOf(option)
             }
@@ -889,7 +891,7 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             "krakenfiles.com", "vidhide", "filelions", "streamwish", "mp4upload.com", "yourupload.com",
             "streamtape", "dood", "mixdrop", "fileditch", "acefile.co", "ok.ru", "odnoklassniki.ru",
             "rumble.com", "dailymotion.com", "vidara", "d.tube", "turbovid", "lulustream", "earnvid",
-            "hxfile", "uqload", "vidoza", ".mp4", ".m3u8"
+            "hxfile", "uqload", "vidoza", "buzzheavier", "bzzhr.co", "short.icu", "abysscdn", ".mp4", ".m3u8"
         )
         downloads.forEachIndexed { gIdx, group ->
             val res = group.resolution?.takeIf { it.isNotBlank() } ?: "HD"
