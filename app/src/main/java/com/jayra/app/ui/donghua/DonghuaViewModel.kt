@@ -250,9 +250,10 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun loadDetail(slug: String) {
+        val cleanSlug = slug.trim().trimEnd('/').substringAfterLast('/')
         viewModelScope.launch(safeHandler) {
-            _detailState.update { it.copy(slug = slug, isLoading = true, detail = null, error = null) }
-            val det = withContext(Dispatchers.IO) { runCatching { api.getDetail(slug) }.getOrNull() }
+            _detailState.update { it.copy(slug = cleanSlug, isLoading = true, detail = null, error = null) }
+            val det = withContext(Dispatchers.IO) { runCatching { api.getDetail(cleanSlug) }.getOrNull() }
             _detailState.update {
                 it.copy(
                     isLoading = false,
@@ -264,19 +265,38 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun loadEpisode(episodeSlug: String, titleHint: String) {
+        val cleanEpSlug = episodeSlug.trim().trimEnd('/').substringAfterLast('/')
         resolveJob?.cancel()
         failedRawUrls.clear()
         resolveJob = viewModelScope.launch(safeHandler) {
             _playerState.update {
                 DonghuaPlayerUiState(
-                    episodeSlug = episodeSlug,
+                    episodeSlug = cleanEpSlug,
                     title = titleHint,
                     isLoading = true,
                     isResolvingServer = true
                 )
             }
-            val ep = withContext(Dispatchers.IO) { runCatching { api.getEpisode(episodeSlug) }.getOrNull() }
+            val ep = withContext(Dispatchers.IO) { runCatching { api.getEpisode(cleanEpSlug) }.getOrNull() }
             if (ep == null) {
+                val crossStreams = com.jayra.app.data.CrossSourceStreamResolver.resolveFromOtherSources(
+                    rawTitle = _detailState.value.detail?.title ?: titleHint,
+                    episodeHint = titleHint,
+                    excludeProvider = "donghua"
+                )
+                if (crossStreams.isNotEmpty()) {
+                    _playerState.update {
+                        it.copy(
+                            resolvedStreams = crossStreams,
+                            activeStreamIndex = 0,
+                            streamErrors = emptyList(),
+                            isLoading = false,
+                            isResolvingServer = false,
+                            error = null
+                        )
+                    }
+                    return@launch
+                }
                 _playerState.update { it.copy(isLoading = false, isResolvingServer = false, error = "Episode gagal dimuat.") }
                 return@launch
             }
@@ -297,6 +317,23 @@ class DonghuaViewModel(application: Application) : AndroidViewModel(application)
             }
 
             if (allServers.isEmpty()) {
+                val crossStreams = com.jayra.app.data.CrossSourceStreamResolver.resolveFromOtherSources(
+                    rawTitle = _detailState.value.detail?.title ?: titleHint,
+                    episodeHint = ep.episode ?: titleHint,
+                    excludeProvider = "donghua"
+                )
+                if (crossStreams.isNotEmpty()) {
+                    _playerState.update {
+                        it.copy(
+                            resolvedStreams = crossStreams,
+                            activeStreamIndex = 0,
+                            streamErrors = emptyList(),
+                            isResolvingServer = false,
+                            error = null
+                        )
+                    }
+                    return@launch
+                }
                 _playerState.update { it.copy(isResolvingServer = false, error = "Server streaming belum tersedia.") }
                 return@launch
             }

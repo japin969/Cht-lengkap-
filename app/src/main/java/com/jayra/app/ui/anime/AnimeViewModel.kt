@@ -647,6 +647,22 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
 
             val allRawMirrors = collectEpisodeMirrors(epData, extraMirrors)
             if (allRawMirrors.isEmpty()) {
+                val crossStreams = com.jayra.app.data.CrossSourceStreamResolver.resolveFromOtherSources(
+                    rawTitle = fallbackAnimeTitle.ifBlank { epData?.animeTitle ?: episodeSlug },
+                    episodeHint = epData?.title ?: episodeSlug,
+                    excludeProvider = "animekompi"
+                )
+                if (crossStreams.isNotEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isPlayerLoading = false,
+                            resolvedServers = crossStreams,
+                            activeStreamUrl = crossStreams.firstOrNull()?.url,
+                            playerError = null
+                        )
+                    }
+                    return@launch
+                }
                 _uiState.update {
                     it.copy(
                         isPlayerLoading = false,
@@ -744,7 +760,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                     val found = sem.withPermit {
                         runCatching {
                             withTimeoutOrNull(14_000L) {
-                                BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
+                                com.jayra.app.data.JayraStreamExtractor.resolveMirrorToDirectStreams(mirror, "https://v11.animekompi.sbs/")
                             }.orEmpty()
                         }.getOrDefault(emptyList())
                     }
@@ -782,6 +798,23 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (!hasPlayable) {
+            val st = _uiState.value
+            val crossStreams = com.jayra.app.data.CrossSourceStreamResolver.resolveFromOtherSources(
+                rawTitle = st.detailData?.displayTitle ?: st.episodeStreamData?.animeTitle ?: st.episodeStreamData?.title.orEmpty(),
+                episodeHint = st.episodeStreamData?.title,
+                excludeProvider = "animekompi"
+            )
+            if (crossStreams.isNotEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        isPlayerLoading = false,
+                        resolvedServers = crossStreams,
+                        activeStreamUrl = crossStreams.firstOrNull()?.url,
+                        playerError = null
+                    )
+                }
+                return
+            }
             val triedLabel = allRawMirrors.joinToString(", ") { it.resolvedName }.ifBlank { "tidak ada" }
             _uiState.update {
                 it.copy(
@@ -817,7 +850,7 @@ class AnimeViewModel(application: Application) : AndroidViewModel(application) {
                 .map { mirror ->
                     async {
                         withTimeoutOrNull(7_000L) {
-                            BloggerStreamExtractor.resolveMirrorToDirectStreams(mirror)
+                            com.jayra.app.data.JayraStreamExtractor.resolveMirrorToDirectStreams(mirror, "https://v11.animekompi.sbs/")
                         }.orEmpty()
                     }
                 }

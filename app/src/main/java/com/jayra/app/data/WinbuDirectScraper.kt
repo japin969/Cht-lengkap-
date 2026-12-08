@@ -178,9 +178,36 @@ object WinbuDirectScraper {
     }
 
     private fun parseDownloads(doc: org.jsoup.nodes.Document): List<WinbuDownloadGroup> {
-        val pdLinks = doc.select("a[href*=pixeldrain.com/u/]")
-            .map { WinbuDownloadLink(server = "Pixeldrain", url = it.absUrl("href")) }
-            .distinctBy { it.url }
-        return if (pdLinks.isEmpty()) emptyList() else listOf(WinbuDownloadGroup(resolution = "HD", links = pdLinks))
+        val hostMap = listOf(
+            "pixeldrain.com" to "Pixeldrain",
+            "filedon.co" to "Filedon",
+            "gofile.io" to "Gofile",
+            "mega.nz" to "Mega",
+            "drive.google.com" to "GDrive",
+            "blogger.com" to "Blogger",
+            "krakenfiles.com" to "Krakenfiles",
+            "vidhide" to "Vidhide",
+            "filelions" to "Filelions",
+            "streamwish" to "Streamwish",
+            "mp4upload.com" to "Mp4upload",
+            "yourupload.com" to "YourUpload",
+            "streamtape" to "Streamtape",
+            "dood" to "DoodStream",
+            "mixdrop" to "Mixdrop",
+            "acefile.co" to "Acefile",
+            "fileditch" to "Fileditch",
+            "ok.ru" to "OK.ru",
+            "rumble.com" to "Rumble",
+            "dailymotion.com" to "Dailymotion"
+        )
+        val links = doc.select("a[href]").mapNotNull { el ->
+            val href = el.absUrl("href").trim()
+            if (href.isBlank()) return@mapNotNull null
+            val lower = href.lowercase()
+            val matched = hostMap.firstOrNull { lower.contains(it.first) }?.second
+                ?: if (lower.contains(".mp4") || lower.contains(".m3u8")) "Direct" else null
+            matched?.let { WinbuDownloadLink(server = el.text().trim().ifBlank { it }, url = href) }
+        }.distinctBy { it.url }
+        return if (links.isEmpty()) emptyList() else listOf(WinbuDownloadGroup(resolution = "HD", links = links))
     }
 }

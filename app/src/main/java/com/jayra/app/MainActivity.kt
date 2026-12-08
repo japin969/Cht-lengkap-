@@ -89,12 +89,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                val maxMode = display?.supportedModes?.maxByOrNull { it.refreshRate }
-                if (maxMode != null) {
-                    window.attributes = window.attributes.apply { preferredDisplayModeId = maxMode.modeId }
-                }
+        runCatching {
+            val modes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display?.supportedModes
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay?.supportedModes
+            }
+            val maxMode = modes?.maxByOrNull { it.refreshRate }
+            if (maxMode != null) {
+                window.attributes = window.attributes.apply { preferredDisplayModeId = maxMode.modeId }
             }
         }
 
@@ -392,32 +396,31 @@ private fun RealtimeFpsBadge() {
                 android.os.Process.THREAD_PRIORITY_BACKGROUND
             ).apply { start() }
             val handler = android.os.Handler(thread.looper)
-            val frameBudgetNs = (1_000_000_000.0 / maxRefreshRate).toLong()
+            var windowStartNs = 0L
             var lastEventNs = 0L
-            var accFrameTimeNs = 0L
             var frameCount = 0
 
-            val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            val listener = android.view.Window.OnFrameMetricsAvailableListener { _, _, _ ->
                 val nowNs = System.nanoTime()
-                if (lastEventNs != 0L && nowNs - lastEventNs > 300_000_000L) {
-                    accFrameTimeNs = 0L
-                    frameCount = 0
+                if (windowStartNs == 0L || nowNs - lastEventNs > 250_000_000L) {
+                    windowStartNs = nowNs
+                    lastEventNs = nowNs
+                    frameCount = 1
+                    return@OnFrameMetricsAvailableListener
                 }
                 lastEventNs = nowNs
-
-                val totalDurationNs = metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
-                accFrameTimeNs += maxOf(frameBudgetNs, totalDurationNs)
                 frameCount++
 
-                if (accFrameTimeNs >= 500_000_000L || frameCount >= 20) {
-                    val measured = ((frameCount * 1_000_000_000.0) / accFrameTimeNs)
+                val elapsedNs = nowNs - windowStartNs
+                if (elapsedNs >= 250_000_000L && frameCount >= 3) {
+                    val measured = (((frameCount - 1) * 1_000_000_000.0) / elapsedNs)
                         .toInt()
                         .coerceIn(1, maxRefreshRate)
                     if (measured != fps) {
                         fps = measured
                     }
-                    accFrameTimeNs = 0L
-                    frameCount = 0
+                    windowStartNs = nowNs
+                    frameCount = 1
                 }
             }
             window.addOnFrameMetricsAvailableListener(listener, handler)
@@ -442,18 +445,27 @@ private fun RealtimeFpsBadge() {
             .padding(top = 6.dp, end = 10.dp),
         contentAlignment = Alignment.TopEnd
     ) {
-        Box(
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xB8000000))
-                .border(0.6.dp, badgeColor.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xD90B0B0F))
+                .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(badgeColor)
+                    .padding(2.5.dp)
+            )
+            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.foundation.layout.width(5.dp))
             Text(
                 text = "$fps FPS",
-                color = badgeColor,
+                color = Color.White.copy(alpha = 0.92f),
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
             )
         }
     }

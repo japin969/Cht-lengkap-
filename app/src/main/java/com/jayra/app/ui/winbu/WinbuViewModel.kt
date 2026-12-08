@@ -440,20 +440,34 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
             )
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    val cleanId = id.trim().trimEnd('/').substringAfterLast('/')
                     val lower = kindHint.lowercase()
-                    when {
-                        lower.contains("film") || lower.contains("movie") ->
-                            runCatching { api.getFilmDetail(id).data }.getOrNull()
-                                ?: runCatching { api.getAnimeDetail(id).data }.getOrNull()
-                                ?: api.getSeriesDetail(id).data
-                        lower.contains("series") || lower.contains("tv") ->
-                            runCatching { api.getSeriesDetail(id).data }.getOrNull()
-                                ?: api.getAnimeDetail(id).data
-                        else ->
-                            runCatching { api.getAnimeDetail(id).data }.getOrNull()
-                                ?: runCatching { api.getSeriesDetail(id).data }.getOrNull()
-                                ?: runCatching { api.getFilmDetail(id).data }.getOrNull()
-                    } ?: WinbuDirectScraper.fetchDetailFallback(id, kindHint)
+                    val order = when {
+                        lower.contains("film") || lower.contains("movie") -> listOf("film", "series", "anime")
+                        lower.contains("series") || lower.contains("tv") || lower.contains("other") -> listOf("series", "film", "anime")
+                        else -> listOf("anime", "series", "film")
+                    }
+                    fun WinbuDetailData?.hasPlayableOrMeta(): Boolean =
+                        this != null && (!episodes.isNullOrEmpty() || !streamOptions.isNullOrEmpty() || !downloads.isNullOrEmpty())
+                    var bestMetaOnly: WinbuDetailData? = null
+                    var resolved: WinbuDetailData? = null
+                    for (kind in order) {
+                        val candidate = runCatching {
+                            when (kind) {
+                                "film" -> api.getFilmDetail(cleanId).data
+                                "series" -> api.getSeriesDetail(cleanId).data
+                                else -> api.getAnimeDetail(cleanId).data
+                            }
+                        }.getOrNull()
+                        if (candidate.hasPlayableOrMeta()) {
+                            resolved = candidate
+                            break
+                        }
+                        if (bestMetaOnly == null && candidate != null && !candidate.title.isNullOrBlank()) {
+                            bestMetaOnly = candidate
+                        }
+                    }
+                    resolved ?: WinbuDirectScraper.fetchDetailFallback(cleanId, kindHint) ?: bestMetaOnly
                 }
             }
             result.onSuccess { data ->
@@ -573,14 +587,37 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadDirectFilmPlayer(episodeId: String, titleHint: String) {
+        val cleanId = episodeId.trim().trimEnd('/').substringAfterLast('/')
         var detail = _detailState.value.detail
-            ?: withContext(Dispatchers.IO) { runCatching { api.getFilmDetail(episodeId).data }.getOrNull() }
         var options = buildFilmServerOptions(detail)
         if (options.isEmpty()) {
-            val scraped = withContext(Dispatchers.IO) { runCatching { WinbuDirectScraper.fetchDetailFallback(episodeId, "film") }.getOrNull() }
-            if (scraped != null) {
-                detail = scraped
-                options = buildFilmServerOptions(scraped)
+            val fetched = withContext(Dispatchers.IO) {
+                runCatching { api.getFilmDetail(cleanId).data }.getOrNull()
+                    ?: runCatching { api.getSeriesDetail(cleanId).data }.getOrNull()
+                    ?: runCatching { api.getAnimeDetail(cleanId).data }.getOrNull()
+                    ?: runCatching { WinbuDirectScraper.fetchDetailFallback(cleanId, "film") }.getOrNull()
+            }
+            if (fetched != null) {
+                detail = fetched
+                options = buildFilmServerOptions(fetched)
+            }
+        }
+        if (options.isEmpty()) {
+            val epId = detail?.episodes?.firstOrNull { it.resolvedId.isNotBlank() }?.resolvedId ?: cleanId
+            val epData = withContext(Dispatchers.IO) {
+                runCatching {
+                    val apiEp = api.getEpisodeDetail(epId).data
+                    if (apiEp == null || (apiEp.streams.isNullOrEmpty() && apiEp.downloads.isNullOrEmpty())) {
+                        WinbuDirectScraper.fetchEpisodeFallback(epId) ?: apiEp
+                    } else apiEp
+                }.getOrNull()
+            }
+            if (epData != null) {
+                val epOpts = buildEpisodeServerOptions(epData)
+                if (epOpts.isNotEmpty()) {
+                    applyLoadedEpisode(epId, detail?.displayTitle ?: titleHint, epData)
+                    return
+                }
             }
         }
         _playerState.update {
@@ -849,7 +886,10 @@ class WinbuViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val supportedHosts = listOf(
             "pixeldrain.com", "filedon.co", "gofile.io", "mega.nz", "drive.google.com", "blogger.com",
-            "krakenfiles.com", "vidhide", "filelions", "streamwish", "mp4upload.com", "yourupload.com", "streamtape", "dood", "mixdrop", "fileditch", "acefile.co"
+            "krakenfiles.com", "vidhide", "filelions", "streamwish", "mp4upload.com", "yourupload.com",
+            "streamtape", "dood", "mixdrop", "fileditch", "acefile.co", "ok.ru", "odnoklassniki.ru",
+            "rumble.com", "dailymotion.com", "vidara", "d.tube", "turbovid", "lulustream", "earnvid",
+            "hxfile", "uqload", "vidoza", ".mp4", ".m3u8"
         )
         downloads.forEachIndexed { gIdx, group ->
             val res = group.resolution?.takeIf { it.isNotBlank() } ?: "HD"
