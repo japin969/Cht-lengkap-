@@ -295,7 +295,7 @@ class DonghubViewModel(application: Application) : AndroidViewModel(application)
                                     JayraStreamExtractor.extract(srv.url, srv.server, "HD", "https://donghive.vip/")
                                 }.orEmpty()
                             }
-                            Triple(srv, r)
+                            srv to r
                         }
                     }.map { it.await() }
                 }
