@@ -356,3 +356,13 @@ private fun RichTextEditorDarkPreview() {
         }
     }
 }
+
+private fun iconForFormatType(type: RichTextFormatType): ImageVector {
+    return when (type) {
+        RichTextFormatType.BOLD -> Icons.Rounded.FormatBold
+        RichTextFormatType.ITALIC -> Icons.Rounded.FormatItalic
+        RichTextFormatType.STRIKETHROUGH -> Icons.Rounded.FormatStrikethrough
+        RichTextFormatType.CODE -> Icons.Rounded.Code
+        RichTextFormatType.LINK -> Icons.Rounded.Link
+    }
+}

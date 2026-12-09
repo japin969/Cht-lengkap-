@@ -232,7 +232,7 @@ fun ChatRoomContent(
     var isUploadingMedia by remember { mutableStateOf(false) }
     val mediaPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
+    ) { uri: android.net.Uri? ->
         if (uri != null) {
             scope.launch {
                 isUploadingMedia = true
@@ -472,7 +472,6 @@ fun ChatRoomContent(
                             onClick = { showTopMenu = false }
                         )
                     }
-                        )
                     }
                 }
                 }
