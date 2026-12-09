@@ -810,6 +810,7 @@ sealed interface AuthUiState {
 data class UserAccount(
     @com.google.firebase.firestore.DocumentId val id: String = "",
     val userId: String = "",
+    val telegramId: String = "",
     val email: String = "",
     val username: String = "",
     val name: String = "",

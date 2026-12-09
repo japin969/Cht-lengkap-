@@ -1,0 +1,29 @@
+# 1. Komitmen Privasi Jayra: Tanpa Iklan, Tanpa Pelacakan
+Jayra dibangun dengan satu prinsip dasar: percakapan pribadi adalah milikmu sepenuhnya. Aplikasi ini tidak menayangkan iklan, tidak memasang SDK pelacak perilaku iklan, tidak memprofilkan isi obrolan untuk rekomendasi komersial, dan tidak menjual metadata kontak ke pihak ketiga mana pun. Setiap pesan yang kamu kirim dienkripsi di perangkatmu sebelum menyentuh jaringan, dan hanya perangkat penerima yang memiliki kunci untuk membukanya kembali.
+
+# 2. Pemisahan Identitas: Email Privat vs 8-Digit Jayra ID
+Sebagian besar aplikasi pesan membocorkan identitas asli pengguna lewat pencarian nomor telepon atau alamat email. Di Jayra, alamat email kamu hanya digunakan sebagai kredensial masuk melalui Firebase Authentication dan disimpan di jalur privat akun. Pengguna lain tidak pernah bisa mencari atau melihat email maupun nomor teleponmu. Untuk berteman dan memulai obrolan, kamu cukup membagikan 8 digit Jayra ID unik yang dipetakan melalui indeks jayra_ids menuju userId internal.
+
+# 3. Bagaimana Kunci Dibuat di Perangkatmu (JayraSignalManager)
+Saat kamu masuk ke akun Jayra, modul JayraSignalManager menghasilkan seluruh kunci kriptografi secara lokal di perangkat menggunakan pustaka resmi libsignal-android (versi 0.86.5). Kunci yang dibuat meliputi Identity Key Pair (identitas jangka panjang perangkat), Registration ID, Signed PreKey yang ditandatangani oleh Identity Key, kumpulan One-Time PreKeys (kunci sekali pakai), serta Kyber PreKey (KYBER_1024) untuk ketahanan pasca-kuantum.
+
+# 4. Penyimpanan Kunci Lokal dengan Android KeyStore AES-256-GCM
+Seluruh kunci privat Signal serta status sesi percakapan (SessionRecord) tidak pernah dikirim ke server dan tidak pernah disimpan dalam bentuk teks polos. Jayra membungkusnya memakai EncryptionHelper yang memanfaatkan perangkat keras Android KeyStore dengan algoritma AES-256-GCM (NoPadding) dan tag autentikasi 128-bit. Artinya, hanya aplikasi Jayra di perangkat fisikmu yang dapat membuka kunci kriptografi tersebut.
+
+# 5. Apa yang Diunggah ke Server (Public PreKey Bundle)
+Agar temanmu bisa memulai obrolan terenkripsi bahkan saat kamu sedang offline, perangkatmu hanya mengunggah bagian kunci publik (Public PreKey Bundle) ke dokumen users/{uid}/signal_keys/bundle di Firestore. Bundel ini berisi Registration ID, Identity Key publik, Signed PreKey publik beserta tanda tangannya, One-Time PreKey publik, dan Kyber PreKey publik. Tanpa kunci privat yang tersimpan aman di perangkatmu, bundel publik ini tidak dapat dipakai untuk mendekripsi pesan apa pun.
+
+# 6. Jabat Tangan Awal: X3DH dan PQXDH (Kyber-1024)
+Ketika kamu mengirim pesan pertama kepada kontak baru berdasarkan 8-digit Jayra ID, perangkatmu mengambil Public PreKey Bundle milik penerima dari Firestore. SessionBuilder kemudian menjalankan protokol Extended Triple Diffie-Hellman (X3DH) yang dipadukan dengan PQXDH berbasis Kyber-1024. Hasilnya adalah sebuah kunci sesi rahasia bersama (shared secret) yang hanya diketahui oleh perangkat pengirim dan perangkat penerima, tanpa pernah melewati server dalam bentuk kunci utuh.
+
+# 7. Double Ratchet & Forward Secrecy di Setiap Pesan
+Setelah sesi terbentuk, setiap pesan teks dienkripsi menggunakan SessionCipher berbasis algoritma Double Ratchet. Setiap kali sebuah pesan dikirim atau diterima, rantai kunci berputar maju untuk menghasilkan kunci enkripsi baru yang hanya berlaku untuk satu pesan tersebut. Sifat ini disebut Forward Secrecy: seandainya satu kunci pesan di masa depan berhasil ditebak, pesan-pesan lama sebelumnya tetap tidak bisa dibuka. Sebaliknya, Post-Compromise Security memastikan pemulihan kunci otomatis pada pertukaran pesan berikutnya.
+
+# 8. Alur Pengiriman & Penerimaan di ChatRepository
+Saat kamu menekan kirim di ruang obrolan 1-on-1, teks pesan langsung disimpan ke database lokal Room agar tampil instan di layar, lalu dienkripsi memakai JayraSignalManager menjadi ciphertext Base64 dengan penanda tipe pesan Signal (PreKeySignalMessage untuk pesan pertama atau SignalMessage untuk pesan lanjutan). Hanya ciphertext itulah yang dikirim ke Firestore chats/{chatId}/messages/{msgId}. Di sisi penerima, pesan masuk didekripsi di thread latar belakang (Dispatchers.IO), lalu teks hasil dekripsinya disimpan ke Room lokal agar riwayat chat tetap dapat kamu baca tanpa mengulang ratchet.
+
+# 9. Apa yang Bisa Dilihat Server vs Perangkatmu
+Server Firestore hanya melihat pengirim (uid), penerima (uid), penanda waktu server, dan payload ciphertext acak yang tidak bermakna bagi siapa pun di luar ruang obrolan. Isi pesan, pemikiran pribadi, maupun percakapanmu tidak dapat dibaca oleh administrator server, penyedia internet, maupun pihak ketiga.
+
+# 10. Verifikasi Mandiri & Sidik Jari Ruang Obrolan
+Setiap ruang obrolan memiliki Sidik Jari Keamanan (SHA-256) yang diturunkan langsung dari identitas ruang obrolan. Kamu dapat mencocokkan kode sidik jari tersebut dengan lawan bicaramu untuk memastikan tidak ada penyadapan di tengah jalan. Karena ruang obrolan pribadi menggunakan ID deterministik dari pasangan UID kedua pengguna, jalur komunikasi tetap konsisten dan terverifikasi dari ujung ke ujung.

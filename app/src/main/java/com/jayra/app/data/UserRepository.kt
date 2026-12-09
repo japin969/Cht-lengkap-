@@ -215,10 +215,10 @@ class UserRepository(
                     ((digest[1].toLong() and 0xFFL) shl 16) or
                     ((digest[2].toLong() and 0xFFL) shl 8) or
                     (digest[3].toLong() and 0xFFL)
-                val nineDigits = (raw % 900_000_000L) + 100_000_000L
-                nineDigits.toString()
+                val eightDigits = (raw % 90_000_000L) + 10_000_000L
+                eightDigits.toString()
             } catch (_: Exception) {
-                val positive = (uid.hashCode().toLong() and 0x7FFFFFFFL) % 900_000_000L + 100_000_000L
+                val positive = (uid.hashCode().toLong() and 0x7FFFFFFFL) % 90_000_000L + 10_000_000L
                 positive.toString()
             }
         }

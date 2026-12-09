@@ -276,7 +276,10 @@ fun ContactInfoContent(
                             Spacer(modifier = Modifier.height(4.dp))
 
                             Text(
-                                text = contact.phone,
+                                text = contact.id.takeIf { it.isNotBlank() }?.let { uid ->
+                                    val jid = com.jayra.app.data.UserRepository.deriveJayraId(uid)
+                                    if (jid.isNotBlank()) "ID: $jid" else "Terenkripsi End-to-End"
+                                } ?: "Terenkripsi End-to-End",
                                 fontSize = 16.sp,
                                 color = Color.White.copy(alpha = 0.8f)
                             )

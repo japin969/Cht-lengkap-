@@ -52,6 +52,11 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
+  packaging {
+    resources {
+      excludes += setOf("libsignal_jni*.dylib", "signal_jni*.dll")
+    }
+  }
   buildFeatures {
     compose = true
     buildConfig = true
@@ -123,6 +128,7 @@ dependencies {
   implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
+  implementation(libs.libsignal.android)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.crashlytics)
 

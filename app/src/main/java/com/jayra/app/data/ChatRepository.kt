@@ -11,7 +11,10 @@ import com.jayra.app.model.Message
 import com.jayra.app.model.MessageStatus
 import com.jayra.app.model.MessageType
 import com.jayra.app.model.Reaction
+import com.jayra.app.model.User
+import com.jayra.app.JayraApp
 import com.jayra.app.security.EncryptionHelper
+import com.jayra.app.security.JayraSignalManager
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -182,12 +185,177 @@ class ChatRepository(
     // Daftar obrolan (source of truth: Room)
     // -------------------------------------------------------------------------
 
-    fun getChats(): Flow<List<Chat>> = chatDao.getAllChats().map { entities ->
-        entities.map { toChat(it) }
+    @Volatile private var chatSyncUid: String? = null
+    private var chatSyncListener: com.google.firebase.firestore.ListenerRegistration? = null
+
+    fun ensureRealtimeChatSync() {
+        val db = firestore ?: return
+        val uid = auth?.currentUser?.uid ?: return
+        if (chatSyncUid == uid && chatSyncListener != null) return
+        chatSyncUid = uid
+        chatSyncListener?.remove()
+        JayraApp.appContextOrNull()?.let { appCtx ->
+            scope.launch(Dispatchers.IO) {
+                try { JayraSignalManager.ensureKeysPublished(appCtx, uid, db) } catch (_: Exception) {}
+            }
+        }
+        chatSyncListener = db.collection("chats")
+            .whereArrayContains("participants", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+                scope.launch(Dispatchers.IO) {
+                    for (doc in snapshot.documents) {
+                        val data = doc.data ?: continue
+                        val isGroup = data["isGroup"] as? Boolean ?: false
+                        val participants = (data["participants"] as? List<*>)
+                            ?.filterIsInstance<String>() ?: emptyList()
+                        val otherId = if (isGroup) {
+                            data["otherUserId"] as? String ?: ""
+                        } else {
+                            participants.firstOrNull { it != uid }
+                                ?: parseOtherUidFromDmId(doc.id, uid)
+                        }
+                        val profiles = data["participantProfiles"] as? Map<*, *>
+                        val otherProfile = profiles?.get(otherId) as? Map<*, *>
+                        val otherName = (otherProfile?.get("name") as? String)
+                            ?.ifBlank { otherProfile["username"] as? String ?: "" }
+                            ?.ifBlank { data["otherUserName"] as? String ?: data["name"] as? String ?: "" }
+                            ?: (data["name"] as? String ?: otherId)
+                        val avatar = (otherProfile?.get("avatarUrl") as? String)
+                            ?: (data["avatarUrl"] as? String ?: "")
+                        val ts = (data["lastMessageTime"] as? Number)?.toLong()
+                            ?: (data["timestampMillis"] as? Number)?.toLong()
+                            ?: System.currentTimeMillis()
+                        val existing = chatDao.getChat(doc.id).firstOrNull()
+                        val lastSender = data["lastSenderId"] as? String ?: ""
+                        val isIncoming = lastSender.isNotBlank() && lastSender != uid
+                        val lastMsgText = (data["lastMessage"] as? String)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: existing?.lastMessage.orEmpty()
+                        val unread = if (existing == null && isIncoming) 1 else (existing?.unreadCount ?: 0)
+                        val entity = ChatEntity(
+                            chatId = doc.id,
+                            otherUserId = otherId,
+                            otherUserName = otherName,
+                            avatarUrl = avatar,
+                            lastMessage = lastMsgText,
+                            lastMessageTime = ts,
+                            unreadCount = unread,
+                            isPinned = existing?.isPinned ?: false,
+                            isMuted = existing?.isMuted ?: false,
+                            isRead = existing?.isRead ?: !isIncoming,
+                            isGroup = isGroup,
+                            hasTopics = data["hasTopics"] as? Boolean ?: false,
+                            isChannel = data["isChannel"] as? Boolean ?: false,
+                            isArchived = existing?.isArchived ?: false,
+                            isFavorite = existing?.isFavorite ?: false,
+                            hasDraft = existing?.hasDraft ?: false,
+                            draftText = existing?.draftText ?: "",
+                            isOnline = existing?.isOnline ?: false,
+                            lastMessageStatus = existing?.lastMessageStatus ?: MessageStatus.SENT.name,
+                            lastMessageIsOutgoing = !isIncoming,
+                            participants = Converters().listStringToDb(participants) ?: "",
+                            timestampMillis = ts
+                        )
+                        chatDao.insertChat(entity)
+                    }
+                }
+            }
     }
 
-    fun getNonArchivedChats(): Flow<List<Chat>> = chatDao.getNonArchivedChats().map { entities ->
-        entities.map { toChat(it) }
+    private fun parseOtherUidFromDmId(chatId: String, myUid: String): String {
+        if (!chatId.startsWith("dm_")) return ""
+        val parts = chatId.removePrefix("dm_").split("_", limit = 2)
+        return parts.firstOrNull { it != myUid && it.isNotBlank() } ?: ""
+    }
+
+    fun ensureRealtimeChatSync() {
+        val db = firestore ?: return
+        val uid = auth?.currentUser?.uid ?: return
+        if (chatSyncUid == uid && chatSyncListener != null) return
+        chatSyncUid = uid
+        chatSyncListener?.remove()
+        chatSyncListener = db.collection("chats")
+            .whereArrayContains("participants", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+                scope.launch(Dispatchers.IO) {
+                    for (doc in snapshot.documents) {
+                        val data = doc.data ?: continue
+                        val isGroup = data["isGroup"] as? Boolean ?: false
+                        val participants = (data["participants"] as? List<*>)
+                            ?.filterIsInstance<String>() ?: emptyList()
+                        val otherId = if (isGroup) {
+                            data["otherUserId"] as? String ?: ""
+                        } else {
+                            participants.firstOrNull { it != uid }
+                                ?: parseOtherUidFromDmId(doc.id, uid)
+                        }
+                        val profiles = data["participantProfiles"] as? Map<*, *>
+                        val otherProfile = profiles?.get(otherId) as? Map<*, *>
+                        val otherName = (otherProfile?.get("name") as? String)
+                            ?.ifBlank { otherProfile["username"] as? String ?: "" }
+                            ?.ifBlank { data["otherUserName"] as? String ?: data["name"] as? String ?: "" }
+                            ?: (data["name"] as? String ?: otherId)
+                        val avatar = (otherProfile?.get("avatarUrl") as? String)
+                            ?: (data["avatarUrl"] as? String ?: "")
+                        val ts = (data["lastMessageTime"] as? Number)?.toLong()
+                            ?: (data["timestampMillis"] as? Number)?.toLong()
+                            ?: System.currentTimeMillis()
+                        val existing = chatDao.getChat(doc.id).firstOrNull()
+                        val lastSender = data["lastSenderId"] as? String ?: ""
+                        val isIncoming = lastSender.isNotBlank() && lastSender != uid
+                        val lastMsgText = (data["lastMessage"] as? String)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: existing?.lastMessage.orEmpty()
+                        val unread = if (existing == null && isIncoming) 1 else (existing?.unreadCount ?: 0)
+                        val entity = ChatEntity(
+                            chatId = doc.id,
+                            otherUserId = otherId,
+                            otherUserName = otherName,
+                            avatarUrl = avatar,
+                            lastMessage = lastMsgText,
+                            lastMessageTime = ts,
+                            unreadCount = unread,
+                            isPinned = existing?.isPinned ?: false,
+                            isMuted = existing?.isMuted ?: false,
+                            isRead = existing?.isRead ?: !isIncoming,
+                            isGroup = isGroup,
+                            hasTopics = data["hasTopics"] as? Boolean ?: false,
+                            isChannel = data["isChannel"] as? Boolean ?: false,
+                            isArchived = existing?.isArchived ?: false,
+                            isFavorite = existing?.isFavorite ?: false,
+                            hasDraft = existing?.hasDraft ?: false,
+                            draftText = existing?.draftText ?: "",
+                            isOnline = existing?.isOnline ?: false,
+                            lastMessageStatus = existing?.lastMessageStatus ?: MessageStatus.SENT.name,
+                            lastMessageIsOutgoing = !isIncoming,
+                            participants = Converters().listStringToDb(participants) ?: "",
+                            timestampMillis = ts
+                        )
+                        chatDao.insertChat(entity)
+                    }
+                }
+            }
+    }
+
+    @Volatile private var chatSyncUid: String? = null
+    private var chatSyncListener: com.google.firebase.firestore.ListenerRegistration? = null
+
+    private fun parseOtherUidFromDmId(chatId: String, myUid: String): String {
+        if (!chatId.startsWith("dm_")) return ""
+        val parts = chatId.removePrefix("dm_").split("_", limit = 2)
+        return parts.firstOrNull { it != myUid && it.isNotBlank() } ?: ""
+    }
+
+    fun getChats(): Flow<List<Chat>> {
+        ensureRealtimeChatSync()
+        return chatDao.getAllChats().map { entities -> entities.map { toChat(it) } }
+    }
+
+    fun getNonArchivedChats(): Flow<List<Chat>> {
+        ensureRealtimeChatSync()
+        return chatDao.getNonArchivedChats().map { entities -> entities.map { toChat(it) } }
     }
 
     suspend fun getChatSnapshotByIdSuspend(chatId: String): Chat? =
@@ -300,9 +468,26 @@ class ChatRepository(
         return try {
             // 2. Kirim ke Firestore.
             if (firestore != null && auth?.currentUser != null) {
-                val (cipherText, iv) = EncryptionHelper.encrypt(trimmed)
+                val appCtx = JayraApp.appContextOrNull()
+                val (cipherText, iv) = if (appCtx != null && receiverId.isNotBlank() && receiverId != uid) {
+                    try {
+                        val (sigCipher, sigType) = JayraSignalManager.encryptForUser(
+                            context = appCtx,
+                            myUid = uid,
+                            targetUid = receiverId,
+                            plainText = trimmed,
+                            firestore = firestore
+                        )
+                        sigCipher to "signal:$sigType"
+                    } catch (_: Exception) {
+                        EncryptionHelper.encrypt(trimmed)
+                    }
+                } else {
+                    EncryptionHelper.encrypt(trimmed)
+                }
                 val data = buildMessagePayload(
-                    senderId = uid, senderName = "Me", cipherText = cipherText, iv = iv,
+                    senderId = uid, senderName = "Me", receiverId = receiverId, receiverId = receiverId,
+                    cipherText = cipherText, iv = iv,
                     timeString = timeString, topicId = topicId,
                     replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
                 )
@@ -311,6 +496,32 @@ class ChatRepository(
                     .collection("messages")
                     .document(msgId)
                     .set(data)
+                    .let { Tasks.await(it) }
+                val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct()
+                val chatMeta = mapOf(
+                    "participants" to participants,
+                    "lastSenderId" to uid,
+                    "lastMessage" to "Pesan baru",
+                    "lastMessageTime" to now,
+                    "timestampMillis" to now,
+                    "isGroup" to false,
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+                firestore.collection("chats").document(chatId)
+                    .set(chatMeta, SetOptions.merge())
+                    .let { Tasks.await(it) }
+                val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct()
+                val chatMeta = mapOf(
+                    "participants" to participants,
+                    "lastSenderId" to uid,
+                    "lastMessage" to "Pesan baru",
+                    "lastMessageTime" to now,
+                    "timestampMillis" to now,
+                    "isGroup" to false,
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+                firestore.collection("chats").document(chatId)
+                    .set(chatMeta, SetOptions.merge())
                     .let { Tasks.await(it) }
             }
             // 3. Sukses → status SENT → DELIVERED (terkirim ke server).
@@ -357,7 +568,8 @@ class ChatRepository(
 
     private suspend fun otherUserIdFor(chatId: String): String {
         return withContext(Dispatchers.IO) {
-            chatDao.getChat(chatId).firstOrNull()?.otherUserId ?: ""
+            val fromDb = chatDao.getChat(chatId).firstOrNull()?.otherUserId.orEmpty()
+            fromDb.ifBlank { parseOtherUidFromDmId(chatId, currentUserId) }
         }
     }
 
@@ -512,19 +724,22 @@ class ChatRepository(
     // -------------------------------------------------------------------------
 
     private fun buildMessagePayload(
-        senderId: String, senderName: String, cipherText: String, iv: String,
+        senderId: String, senderName: String, receiverId: String = "",
+        cipherText: String, iv: String,
         timeString: String, topicId: String,
         replyToId: String?, replyToText: String?, replyToSender: String?
     ): Map<String, Any?> {
+        val participants = listOf(senderId, receiverId).filter { it.isNotBlank() }.distinct()
         val data = mutableMapOf<String, Any?>(
             "senderId" to senderId,
             "senderName" to senderName,
+            "receiverId" to receiverId,
             "cipherText" to cipherText,
             "iv" to iv,
             "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
             "timestampFormatted" to timeString.take(64),
             "topicId" to topicId.take(64),
-            "participants" to listOf(senderId).take(50)
+            "participants" to participants.take(50)
         )
         if (!replyToId.isNullOrBlank()) {
             data["replyToId"] = replyToId
@@ -603,28 +818,56 @@ class ChatRepository(
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
-                val msgs = docs.mapNotNull { parseMessageDocument(chatId, it) }
-                val entities = msgs.map { toMessageEntity(it) }
-                scope.launch {
+                scope.launch(Dispatchers.IO) {
                     try {
-                        withContext(Dispatchers.IO) {
-                            messageDao.insertMessages(entities)
-                            // Update ChatList entry saat pesan MASUK (lawanc chat), biar lastMessage + unreadCount ter-update.
-                            val incoming = msgs.filter { it.senderId != currentUserId }
-                            if (incoming.isNotEmpty()) {
-                                val latest = incoming.maxByOrNull { it.timestampMillis }
-                                if (latest != null) {
-                                    chatDao.onNewMessage(
-                                        chatId = chatId,
-                                        lastMessage = latest.text,
-                                        lastMessageTime = latest.timestampMillis
-                                    )
+                        val msgs = docs.mapNotNull { doc ->
+                            val parsed = parseMessageDocument(chatId, doc) ?: return@mapNotNull null
+                            val ivRaw = doc.getString("iv").orEmpty()
+                            val cipherRaw = doc.getString("cipherText") ?: doc.getString("text").orEmpty()
+                            val existingLocal = messageDao.getMessageById(chatId, doc.id)
+                            val finalText = when {
+                                existingLocal != null && existingLocal.text.isNotBlank() &&
+                                    (parsed.senderId == currentUserId || ivRaw.startsWith("signal:")) -> existingLocal.text
+                                parsed.senderId == currentUserId -> parsed.text
+                                ivRaw.startsWith("signal:") -> {
+                                    val sigType = ivRaw.removePrefix("signal:").toIntOrNull() ?: 2
+                                    val appCtx = JayraApp.appContextOrNull()
+                                    if (appCtx != null && parsed.senderId.isNotBlank()) {
+                                        try {
+                                            JayraSignalManager.decryptFromUser(
+                                                context = appCtx,
+                                                myUid = currentUserId,
+                                                senderUid = parsed.senderId,
+                                                cipherBase64 = cipherRaw,
+                                                signalType = sigType
+                                            )
+                                        } catch (_: Exception) {
+                                            "[Pesan terenkripsi]"
+                                        }
+                                    } else {
+                                        "[Pesan terenkripsi]"
+                                    }
                                 }
+                                else -> parsed.text
+                            }
+                            parsed.copy(text = finalText)
+                        }
+                        val entities = msgs.map { toMessageEntity(it) }
+                        messageDao.insertMessages(entities)
+                        val incoming = msgs.filter { it.senderId != currentUserId }
+                        if (incoming.isNotEmpty()) {
+                            val latest = incoming.maxByOrNull { it.timestampMillis }
+                            if (latest != null) {
+                                chatDao.onNewMessage(
+                                    chatId = chatId,
+                                    lastMessage = latest.text,
+                                    lastMessageTime = latest.timestampMillis
+                                )
                             }
                         }
+                        trySend(msgs)
                     } catch (_: Exception) {}
                 }
-                trySend(msgs)
             }
     }
 
@@ -813,6 +1056,58 @@ class ChatRepository(
                 chatDao.markAllMessagesStatus(chatId, uid, MessageStatus.READ.name)
             } catch (_: Exception) {} 
         }
+    }
+
+    fun privateChatId(uidA: String, uidB: String): String {
+        val sorted = listOf(uidA.trim(), uidB.trim()).sorted()
+        return "dm_${sorted[0]}_${sorted[1]}"
+    }
+
+    suspend fun getOrCreatePrivateChat(otherUser: User, myName: String = "", myAvatar: String = ""): String {
+        val myUid = currentUserId
+        require(otherUser.id.isNotBlank()) { "ID target tidak boleh kosong." }
+        if (otherUser.id == myUid) return ensureSavedMessagesChat()
+        val chatId = privateChatId(myUid, otherUser.id)
+        val now = System.currentTimeMillis()
+        val existing = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
+        val displayName = otherUser.name.ifBlank { otherUser.username }.ifBlank { otherUser.telegramId.ifBlank { otherUser.id } }
+        val participants = listOf(myUid, otherUser.id).distinct()
+        if (existing == null) {
+            val newChat = Chat(
+                id = chatId,
+                name = displayName,
+                avatarUrl = otherUser.avatarUrl,
+                otherUserId = otherUser.id,
+                otherUserName = displayName,
+                lastMessage = "",
+                timestamp = "Baru saja",
+                lastMessageTime = now,
+                unreadCount = 0,
+                isGroup = false,
+                participants = participants,
+                timestampMillis = now
+            )
+            withContext(Dispatchers.IO) { chatDao.insertChat(toChatEntity(newChat)) }
+        }
+        val db = firestore
+        if (db != null && auth?.currentUser != null) {
+            try {
+                val payload = mapOf(
+                    "id" to chatId,
+                    "isGroup" to false,
+                    "participants" to participants,
+                    "participantProfiles" to mapOf(
+                        myUid to mapOf("name" to myName, "avatarUrl" to myAvatar),
+                        otherUser.id to mapOf("name" to displayName, "username" to otherUser.username, "avatarUrl" to otherUser.avatarUrl)
+                    ),
+                    "lastMessageTime" to now,
+                    "timestampMillis" to now,
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+                Tasks.await(db.collection("chats").document(chatId).set(payload, SetOptions.merge()))
+            } catch (_: Exception) {}
+        }
+        return chatId
     }
 
     suspend fun createGroupChat(

@@ -510,7 +510,8 @@ class AuthViewModel(
                 }
                 val resolvedPhone = existing.phoneNumber.ifBlank { bgPhone }
                 val resolvedCountry = existing.country.ifBlank { bgCountry.name }
-                if (missingUsername || missingName || missingPhone) {
+                val missingJayraId = existing.telegramId.length != 8
+                if (missingUsername || missingName || missingPhone || missingJayraId) {
                     authRepository.updateProfileIdentity(
                         username = resolvedUsername,
                         name = resolvedName,

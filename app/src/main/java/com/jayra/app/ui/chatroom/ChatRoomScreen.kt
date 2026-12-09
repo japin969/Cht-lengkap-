@@ -576,6 +576,10 @@ fun ChatRoomContent(
                     }
                 }
                 is ChatRoomUiState.Success -> {
+                    var showE2EESheet by remember { mutableStateOf(false) }
+                    if (showE2EESheet) {
+                        E2EESecuritySheet(chatId = chatId, onDismiss = { showE2EESheet = false })
+                    }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -585,6 +589,34 @@ fun ChatRoomContent(
                     ) {
                         item {
                             Spacer(modifier = Modifier.height(8.dp))
+                            androidx.compose.material3.Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = com.jayra.app.ui.theme.IOSGray6Dark.copy(alpha = 0.92f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .clickable { showE2EESheet = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = com.jayra.app.ui.theme.IOSYellow,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Pesan dan panggilan terenkripsi secara end-to-end. Tidak seorang pun di luar chat ini, termasuk Jayra, yang dapat membaca atau mendengarkannya. Ketuk untuk pelajari selengkapnya.",
+                                        fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                        fontSize = 12.sp,
+                                        color = com.jayra.app.ui.theme.IOSSecondaryLabelDark
+                                    )
+                                }
+                            }
                             DateSeparator(dateText = "Today")
                         }
 

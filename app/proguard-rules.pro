@@ -46,3 +46,7 @@
 # 7. Kotlin Metadata & Coroutines
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlinx.coroutines.**
+
+# Signal Protocol (libsignal-android)
+-keep class org.signal.libsignal.** { *; }
+-dontwarn org.signal.libsignal.**

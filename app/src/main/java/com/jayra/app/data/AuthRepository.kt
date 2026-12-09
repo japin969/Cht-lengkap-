@@ -89,11 +89,12 @@ class AuthRepository(
         val docRef = firestore.collection("users").document(uid)
         val cleanUsername = username.trim().removePrefix("@").lowercase()
         val cleanName = name.trim().ifBlank { cleanUsername }
+        val jayraId = UserRepository.deriveJayraId(uid)
         val payload = buildMap<String, Any> {
+            put("id", uid)
             put("userId", uid)
-            put("email", email)
-            put("phoneNumber", phoneNumber)
-            put("country", countryName)
+            put("telegramId", jayraId)
+            put("contacts", emptyList<String>())
             put("createdAt", FieldValue.serverTimestamp())
             if (cleanUsername.isNotEmpty()) {
                 put("username", cleanUsername.take(64))
@@ -102,8 +103,18 @@ class AuthRepository(
                 put("name", cleanName.take(100))
             }
         }
+        val privatePayload = buildMap<String, Any> {
+            put("email", email)
+            put("country", countryName)
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
         return try {
             docRef.set(payload).await()
+            docRef.collection("private").document("account").set(privatePayload).await()
+            if (jayraId.isNotBlank()) {
+                firestore.collection("jayra_ids").document(jayraId)
+                    .set(mapOf("uid" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+            }
             if (cleanName.isNotEmpty()) {
                 updateAuthDisplayName(cleanName)
             }

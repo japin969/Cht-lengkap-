@@ -31,13 +31,24 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
     }
 
-    // 1. UserAccount Validation (/users/{userId}) - Strictly Owner-Isolated PII
+    // 0. 8-Digit Jayra ID Lookup (/jayra_ids/{jayraId}) - Anti-Scraping (get only, no list)
+    match /jayra_ids/{jayraId} {
+      allow get: if isSignedIn() && jayraId.matches('^[0-9]{8}$');
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+                               jayraId.matches('^[0-9]{8}$') &&
+                               incoming().uid is string &&
+                               incoming().uid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // 1. Public User Profile (/users/{userId}) - Zero Email/Phone Exposure
     function isValidUserAccount(data) {
       return data.userId is string && data.userId == request.auth.uid && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
-             data.phoneNumber is string && data.phoneNumber.size() >= 5 && data.phoneNumber.size() <= 24 &&
-             data.country is string && data.country.size() >= 2 && data.country.size() <= 100 &&
-             isValidServerTimestamp(data.createdAt) &&
+             (!('id' in data) || (data.id is string && data.id == request.auth.uid)) &&
+             (!('telegramId' in data) || (data.telegramId is string && data.telegramId.matches('^[0-9]{8}$'))) &&
+             (!('contacts' in data) || isValidBoundedStringList(data.contacts, 500)) &&
+             (!('createdAt' in data) || isValidServerTimestamp(data.createdAt)) &&
              (!('updatedAt' in data) || isValidServerTimestamp(data.updatedAt)) &&
              (!('name' in data) || (data.name is string && data.name.size() <= 100)) &&
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
@@ -55,15 +66,15 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow get: if isSignedIn() && isValidId(userId);
       allow list: if isSignedIn() && existing().userId == request.auth.uid;
 
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
                        request.auth.uid == userId &&
-                       incoming().keys().hasAll(['userId', 'email', 'phoneNumber', 'country', 'createdAt']) &&
+                       incoming().keys().hasAll(['userId', 'createdAt']) &&
                        incoming().keys().hasOnly([
-                         'userId', 'email', 'phoneNumber', 'country', 'name', 'bio', 'username',
+                         'id', 'userId', 'telegramId', 'contacts', 'name', 'bio', 'username',
                          'avatarUrl', 'disappearingDuration', 'two_step_email', 'biometric_enabled',
                          'two_step_enabled', 'isMuted', 'muted', 'blocked', 'saveToCamera',
                          'fcmToken', 'createdAt', 'updatedAt'
@@ -75,9 +86,8 @@ service cloud.firestore {
                        isValidUserAccount(incoming()) &&
                        request.auth.uid == userId &&
                        incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'email', 'phoneNumber', 'country', 'name', 'bio', 'username',
+                         'id', 'telegramId', 'contacts', 'name', 'bio', 'username',
                          'avatarUrl', 'disappearingDuration', 'two_step_email', 'biometric_enabled',
                          'two_step_enabled', 'isMuted', 'muted', 'blocked', 'saveToCamera',
                          'fcmToken', 'updatedAt'
@@ -85,7 +95,24 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
 
-      // 1b. Private Contact Notes & Birthdays (/users/{userId}/notes/{contactId})
+      // 1a. Private Account PII (/users/{userId}/private/{docId}) - Strictly Owner Only
+      match /private/{docId} {
+        allow read, write: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      }
+
+      // 1b. Private Contacts List (/users/{userId}/contacts/{contactId}) - Strictly Owner Only
+      match /contacts/{contactId} {
+        allow read, write: if isSignedIn() && isValidId(userId) && isValidId(contactId) && request.auth.uid == userId;
+      }
+
+      // 1c. Signal Public PreKey Bundle (/users/{userId}/signal_keys/{keyDoc})
+      match /signal_keys/{keyDoc} {
+        allow get: if isSignedIn() && isValidId(userId);
+        allow list: if false;
+        allow create, update, delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      }
+
+      // 1d. Private Contact Notes & Birthdays (/users/{userId}/notes/{contactId})
       function isValidContactNote(data, expectedContactId) {
         return data.contactId is string && data.contactId == expectedContactId && data.contactId.size() >= 1 && data.contactId.size() <= 128 &&
                data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
@@ -126,18 +153,23 @@ service cloud.firestore {
 
     // 2. Chats Collection (/chats/{chatId})
     function isValidChatRoom(data) {
-      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
-             isValidBoundedStringList(data.participants, 50) &&
+      return isValidBoundedStringList(data.participants, 50) &&
              request.auth.uid in data.participants &&
+             (!('name' in data) || (data.name is string && data.name.size() <= 120)) &&
              (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
              (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
              (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 2000)) &&
+             (!('lastSenderId' in data) || (data.lastSenderId is string && data.lastSenderId.size() <= 128)) &&
+             (!('lastMessageTime' in data) || data.lastMessageTime is int) &&
+             (!('timestampMillis' in data) || data.timestampMillis is int) &&
+             (!('updatedAt' in data) || isValidServerTimestamp(data.updatedAt)) &&
+             (!('participantProfiles' in data) || data.participantProfiles is map) &&
              (!('timestamp' in data) || (data.timestamp is string && data.timestamp.size() <= 64)) &&
              (!('unreadCount' in data) || data.unreadCount is int) &&
              (!('isPinned' in data) || data.isPinned is bool) &&
              (!('isMuted' in data) || data.isMuted is bool) &&
              (!('isRead' in data) || data.isRead is bool) &&
-              (!('isGroup' in data) || data.isGroup is bool) &&
+             (!('isGroup' in data) || data.isGroup is bool) &&
              (!('hasTopics' in data) || data.hasTopics is bool) &&
              (!('isChannel' in data) || data.isChannel is bool) &&
              (!('isArchived' in data) || data.isArchived is bool) &&
@@ -150,11 +182,12 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(chatId) &&
-                       incoming().keys().hasAll(['name', 'participants']) &&
+                       incoming().keys().hasAll(['participants']) &&
                        incoming().keys().hasOnly([
-                         'id', 'name', 'avatarUrl', 'lastMessage', 'timestamp', 'unreadCount',
-                         'isPinned', 'isMuted', 'isRead', 'isGroup', 'hasTopics', 'isChannel',
-                         'participants', 'isArchived', 'archived'
+                         'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
+                         'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
+                         'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
+                         'hasTopics', 'isChannel', 'participants', 'isArchived', 'archived'
                        ]) &&
                        isValidChatRoom(incoming());
 
@@ -163,8 +196,10 @@ service cloud.firestore {
                        isValidChatRoom(incoming()) &&
                        request.auth.uid in existing().participants &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'name', 'avatarUrl', 'lastMessage', 'timestamp', 'unreadCount',
-                         'isPinned', 'isMuted', 'isRead', 'hasTopics', 'isArchived', 'archived', 'participants'
+                         'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
+                         'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
+                         'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead',
+                         'hasTopics', 'isArchived', 'archived', 'participants'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().participants;
@@ -192,6 +227,7 @@ service cloud.firestore {
                isValidServerTimestamp(data.timestamp) &&
                isValidBoundedStringList(data.participants, 50) &&
                request.auth.uid in data.participants &&
+               (!('receiverId' in data) || (data.receiverId is string && data.receiverId.size() <= 128)) &&
                (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
                (!('iv' in data) || (data.iv is string && data.iv.size() <= 256)) &&
                (!('timestampFormatted' in data) || (data.timestampFormatted is string && data.timestampFormatted.size() <= 64)) &&
@@ -220,7 +256,7 @@ service cloud.firestore {
                          isValidId(messageId) &&
                          incoming().keys().hasAll(['senderId', 'cipherText', 'timestamp', 'participants']) &&
                          incoming().keys().hasOnly([
-                           'senderId', 'senderName', 'cipherText', 'iv', 'timestamp',
+                           'senderId', 'receiverId', 'senderName', 'cipherText', 'iv', 'timestamp',
                            'timestampFormatted', 'topicId', 'replyToId', 'replyToText',
                            'replyToSender', 'forwardedFrom', 'checklistTitle',
                            'checklistItems', 'allowOthersToToggle',

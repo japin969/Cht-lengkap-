@@ -72,20 +72,42 @@ class ContactsViewModel(
         }
     }
 
-    fun addContact(name: String, phone: String, username: String, context: Context) {
-        if (name.isBlank()) return
-        val newContact = User(
-            id = "user_${UUID.randomUUID()}",
-            name = name.trim(),
-            phoneNumber = phone.trim(),
-            username = username.trim().removePrefix("@"),
-            avatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=400",
-            isOnline = false,
-            lastSeenFormatted = "terlihat baru saja"
-        )
-        viewModelScope.launch {
-            contactRepository.addContact(newContact, context)
+    val myJayraId: String
+        get() = com.jayra.app.data.UserRepository.deriveJayraId(contactRepository.currentUserId)
+
+    fun addContactById(
+        jayraId: String,
+        context: Context,
+        onResult: (Boolean, String?) -> Unit = { _, _ -> }
+    ) {
+        val cleanId = jayraId.trim()
+        if (cleanId.length != 8 || !cleanId.all { it.isDigit() }) {
+            onResult(false, "Masukkan 8 digit angka Jayra ID yang valid.")
+            return
         }
+        viewModelScope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                contactRepository.addContactById(cleanId, context)
+            }
+            res.fold(
+                onSuccess = { onResult(true, null) },
+                onFailure = { err -> onResult(false, err.message ?: "ID tidak ditemukan.") }
+            )
+        }
+    }
+
+    fun openPrivateChat(user: User, onChatReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val me = com.jayra.app.di.AppModule.userRepository.currentUserId
+            val chatId = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.jayra.app.di.AppModule.chatRepository.getOrCreatePrivateChat(user)
+            }
+            onChatReady(chatId)
+        }
+    }
+
+    fun addContact(name: String, phone: String, username: String, context: Context) {
+        addContactById(phone.ifBlank { username }.ifBlank { name }, context)
     }
 
     fun deleteContact(userId: String, context: Context) {

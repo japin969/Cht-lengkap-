@@ -168,22 +168,21 @@ class ContactRepository(
     )
 
     fun getContacts(): Flow<List<User>> = callbackFlow {
-        if (firestore != null) {
+        val uid = auth?.currentUser?.uid
+        if (firestore != null && !uid.isNullOrBlank()) {
             val listener = firestore.collection("users")
-                .whereArrayContains("contacts", currentUserId)
+                .document(uid)
+                .collection("contacts")
                 .addSnapshotListener { snapshot, error ->
-                    if (error != null || snapshot == null || snapshot.isEmpty) {
+                    if (error != null || snapshot == null) {
                         trySend(_userContacts.value)
                         return@addSnapshotListener
                     }
                     val remote = snapshot.documents.mapNotNull { doc ->
                         doc.toObject(User::class.java)?.copy(id = doc.id)
                     }
-                    if (remote.isNotEmpty()) {
-                        trySend(remote)
-                    } else {
-                        trySend(_userContacts.value)
-                    }
+                    _userContacts.value = remote
+                    trySend(remote)
                 }
             awaitClose { listener.remove() }
         } else {
@@ -194,25 +193,93 @@ class ContactRepository(
         }
     }
 
+    suspend fun findUserByJayraId(rawId: String): Result<User> {
+        val cleanId = rawId.trim()
+        if (cleanId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Masukkan 8 digit Jayra ID."))
+        }
+        val db = firestore ?: return Result.failure(IllegalStateException("Firestore tidak tersedia."))
+        val myUid = currentUserId
+        return try {
+            val idDoc = com.google.android.gms.tasks.Tasks.await(
+                db.collection("jayra_ids").document(cleanId).get()
+            )
+            val targetUid = if (idDoc.exists()) {
+                idDoc.getString("uid").orEmpty()
+            } else {
+                val byTelegramId = com.google.android.gms.tasks.Tasks.await(
+                    db.collection("users").whereEqualTo("telegramId", cleanId).limit(1).get()
+                )
+                byTelegramId.documents.firstOrNull()?.id ?: cleanId
+            }
+            if (targetUid.isBlank()) {
+                return Result.failure(IllegalStateException("ID $cleanId tidak ditemukan."))
+            }
+            if (targetUid == myUid) {
+                return Result.failure(IllegalArgumentException("Tidak bisa menambahkan ID kamu sendiri."))
+            }
+            val userDoc = com.google.android.gms.tasks.Tasks.await(
+                db.collection("users").document(targetUid).get()
+            )
+            if (!userDoc.exists()) {
+                return Result.failure(IllegalStateException("Pengguna dengan ID $cleanId tidak ditemukan."))
+            }
+            val user = userDoc.toObject(User::class.java)?.copy(
+                id = userDoc.id,
+                phoneNumber = "",
+                telegramId = userDoc.getString("telegramId").orEmpty().ifBlank { cleanId }
+            ) ?: return Result.failure(IllegalStateException("Data profil pengguna tidak valid."))
+            Result.success(user)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addContactById(jayraId: String, context: Context? = null): Result<User> {
+        val found = findUserByJayraId(jayraId)
+        val user = found.getOrElse { err ->
+            context?.let {
+                Toast.makeText(it, err.message ?: "ID tidak ditemukan", Toast.LENGTH_SHORT).show()
+            }
+            return Result.failure(err)
+        }
+        addContact(user, context)
+        return Result.success(user)
+    }
+
     suspend fun addContact(user: User, context: Context? = null) {
+        val sanitized = user.copy(phoneNumber = "")
         _userContacts.update { list ->
-            listOf(user) + list.filter { it.id != user.id }
+            listOf(sanitized) + list.filter { it.id != sanitized.id }
         }
         _contacts.update { map ->
-            map + (user.id to Contact(
-                id = user.id,
-                name = user.name,
-                phone = user.phoneNumber,
-                avatarUrl = user.avatarUrl,
-                status = user.lastSeenFormatted,
-                isOnline = user.isOnline
+            map + (sanitized.id to Contact(
+                id = sanitized.id,
+                name = sanitized.name.ifBlank { sanitized.username }.ifBlank { sanitized.telegramId },
+                phone = "",
+                avatarUrl = sanitized.avatarUrl,
+                status = sanitized.lastSeenFormatted,
+                isOnline = sanitized.isOnline
             ))
         }
         context?.let {
-            Toast.makeText(it, "Kontak ${user.name} berhasil ditambahkan", Toast.LENGTH_SHORT).show()
+            Toast.makeText(it, "Kontak ${sanitized.name.ifBlank { sanitized.telegramId }} ditambahkan", Toast.LENGTH_SHORT).show()
         }
+        val uid = auth?.currentUser?.uid ?: return
         try {
-            firestore?.collection("users")?.document(user.id)?.set(user)
+            val payload = mapOf(
+                "id" to sanitized.id,
+                "name" to sanitized.name,
+                "username" to sanitized.username,
+                "telegramId" to sanitized.telegramId,
+                "avatarUrl" to sanitized.avatarUrl,
+                "bio" to sanitized.bio,
+                "isMuted" to sanitized.isMuted,
+                "blocked" to sanitized.blocked
+            )
+            firestore?.collection("users")?.document(uid)
+                ?.collection("contacts")?.document(sanitized.id)
+                ?.set(payload)
         } catch (_: Exception) {}
     }
 
@@ -223,8 +290,10 @@ class ContactRepository(
         context?.let {
             Toast.makeText(it, "$contactName telah dihapus", Toast.LENGTH_SHORT).show()
         }
+        val uid = auth?.currentUser?.uid ?: return
         try {
-            firestore?.collection("users")?.document(userId)?.delete()
+            firestore?.collection("users")?.document(uid)
+                ?.collection("contacts")?.document(userId)?.delete()
         } catch (_: Exception) {}
     }
 
@@ -236,8 +305,11 @@ class ContactRepository(
         }
         val isMuted = _userContacts.value.find { it.id == userId }?.isMuted ?: false
         toggleMute(userId, isMuted)
+        val uid = auth?.currentUser?.uid ?: return
         try {
-            firestore?.collection("users")?.document(userId)?.update("isMuted", isMuted)
+            firestore?.collection("users")?.document(uid)
+                ?.collection("contacts")?.document(userId)
+                ?.update("isMuted", isMuted)
         } catch (_: Exception) {}
     }
 
@@ -250,8 +322,11 @@ class ContactRepository(
         context?.let {
             Toast.makeText(it, "Kontak telah diblokir", Toast.LENGTH_SHORT).show()
         }
+        val uid = auth?.currentUser?.uid ?: return
         try {
-            firestore?.collection("users")?.document(userId)?.update("blocked", true)
+            firestore?.collection("users")?.document(uid)
+                ?.collection("contacts")?.document(userId)
+                ?.update("blocked", true)
         } catch (_: Exception) {}
     }
 

@@ -117,7 +117,14 @@ fun ContactsScreen(
         onSearchQueryChange = viewModel::onSearchQueryChanged,
         onToggleSearch = viewModel::toggleSearch,
         onBackClick = onBackClick,
-        onContactClick = onContactClick,
+        onContactClick = { contactId ->
+            val selectedUser = (uiState as? ContactsUiState.Success)?.contacts?.find { it.id == contactId }
+            if (selectedUser != null) {
+                viewModel.openPrivateChat(selectedUser, onContactClick)
+            } else {
+                onContactClick(contactId)
+            }
+        },
         onVoiceCall = { user -> viewModel.startVoiceCall(context, user) },
         onVideoCall = { user -> viewModel.startVideoCall(context, user) },
         onDeleteContact = { id -> viewModel.deleteContact(id, context) },
@@ -127,11 +134,24 @@ fun ContactsScreen(
     )
 
     if (showAddDialog) {
+        var addError by remember { mutableStateOf<String?>(null) }
+        var isSubmitting by remember { mutableStateOf(false) }
         AddContactDialog(
-            onDismiss = { showAddDialog = false },
-            onAdd = { name, phone, username ->
-                showAddDialog = false
-                viewModel.addContact(name, phone, username, context)
+            myJayraId = viewModel.myJayraId,
+            errorText = addError,
+            isLoading = isSubmitting,
+            onDismiss = { if (!isSubmitting) showAddDialog = false },
+            onAddById = { targetId ->
+                isSubmitting = true
+                addError = null
+                viewModel.addContactById(targetId, context) { ok, err ->
+                    isSubmitting = false
+                    if (ok) {
+                        showAddDialog = false
+                    } else {
+                        addError = err ?: "ID tidak ditemukan."
+                    }
+                }
             }
         )
     }
@@ -801,94 +821,246 @@ fun ContactsErrorState(message: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddContactDialog(
+    myJayraId: String = "",
+    errorText: String? = null,
+    isLoading: Boolean = false,
     onDismiss: () -> Unit,
-    onAdd: (String, String, String) -> Unit
+    onAddById: (String) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var hasError by remember { mutableStateOf(false) }
+    var jayraId by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val displayError = errorText ?: localError
 
-    AlertDialog(
+    androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Tambah Kontak Baru",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        if (it.isNotBlank()) hasError = false
-                    },
-                    label = { Text("Nama Lengkap *") },
-                    isError = hasError,
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_contact_name_input")
-                )
-                if (hasError) {
-                    Text(
-                        text = "Nama tidak boleh kosong",
-                        color = JayraDangerRed,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+        sheetState = sheetState,
+        containerColor = com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark,
+        contentColor = com.jayra.app.ui.theme.IOSLabelDark,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .background(
+                        com.jayra.app.ui.theme.IOSGray3Dark,
+                        androidx.compose.foundation.shape.RoundedCornerShape(50)
                     )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it },
-                    label = { Text("Nomor Telepon") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_contact_phone_input")
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Batal",
+                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                    fontSize = 16.sp,
+                    color = com.jayra.app.ui.theme.IOSBlueDark,
+                    modifier = Modifier.clickable(enabled = !isLoading) { onDismiss() }
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Username Jayra (@)") },
-                    singleLine = true,
+                Text(
+                    text = "Tambah Kontak",
+                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = com.jayra.app.ui.theme.IOSLabelDark
+                )
+                Text(
+                    text = if (isLoading) "..." else "Tambah",
+                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (jayraId.length == 8 && !isLoading) {
+                        com.jayra.app.ui.theme.IOSBlueDark
+                    } else {
+                        com.jayra.app.ui.theme.IOSGray2Dark
+                    },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_contact_username_input")
+                        .testTag("btn_save_new_contact")
+                        .clickable(enabled = !isLoading) {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            if (jayraId.length != 8) {
+                                localError = "Masukkan tepat 8 digit angka Jayra ID."
+                            } else {
+                                onAddById(jayraId)
+                            }
+                        }
                 )
             }
-        },
-        confirmButton = {
-            TextButton(
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            if (myJayraId.isNotBlank()) {
+                androidx.compose.material3.Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    color = com.jayra.app.ui.theme.IOSGray5Dark,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(myJayraId))
+                            android.widget.Toast.makeText(context, "ID $myJayraId disalin", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "ID JAYRA KAMU",
+                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = com.jayra.app.ui.theme.IOSSecondaryLabelDark,
+                                letterSpacing = 0.6.sp
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = myJayraId,
+                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = com.jayra.app.ui.theme.IOSLabelDark,
+                                letterSpacing = 1.5.sp
+                            )
+                        }
+                        androidx.compose.material3.Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                            color = com.jayra.app.ui.theme.IOSBlueDark.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "Salin",
+                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = com.jayra.app.ui.theme.IOSBlueDark,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            Text(
+                text = "MASUKKAN 8 DIGIT ID TEMAN",
+                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = com.jayra.app.ui.theme.IOSSecondaryLabelDark,
+                letterSpacing = 0.6.sp,
+                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+            )
+
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                color = com.jayra.app.ui.theme.IOSGray5Dark,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = jayraId,
+                    onValueChange = { input ->
+                        jayraId = input.filter { it.isDigit() }.take(8)
+                        localError = null
+                    },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = com.jayra.app.ui.theme.IOSLabelDark,
+                        letterSpacing = 1.5.sp
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(com.jayra.app.ui.theme.IOSBlueDark),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.foundation.text.KeyboardType.Number
+                    ),
+                    decorationBox = { innerTextField ->
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            if (jayraId.isEmpty()) {
+                                Text(
+                                    text = "Contoh: 48291047",
+                                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                    fontSize = 16.sp,
+                                    color = com.jayra.app.ui.theme.IOSGray2Dark
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_contact_id_input")
+                )
+            }
+
+            if (!displayError.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = displayError,
+                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                    fontSize = 13.sp,
+                    color = com.jayra.app.ui.theme.IOSRedDark,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            androidx.compose.material3.Button(
                 onClick = {
-                    if (name.isBlank()) {
-                        hasError = true
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    if (jayraId.length != 8) {
+                        localError = "Masukkan tepat 8 digit angka Jayra ID."
                     } else {
-                        onAdd(name, phone, username)
+                        onAddById(jayraId)
                     }
                 },
-                modifier = Modifier.testTag("btn_save_new_contact")
+                enabled = !isLoading,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = com.jayra.app.ui.theme.IOSBlueDark,
+                    contentColor = com.jayra.app.ui.theme.IOSLabelDark,
+                    disabledContainerColor = com.jayra.app.ui.theme.IOSGray4Dark
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
             ) {
-                Text("Simpan", color = JayraBlue, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = JayraSubtext)
+                Text(
+                    text = if (isLoading) "Menghubungkan..." else "Mulai Chat Terenkripsi",
+                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
-    )
+    }
 }
 
 // ==========================================
