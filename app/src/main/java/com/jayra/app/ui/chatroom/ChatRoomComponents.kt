@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
@@ -90,6 +92,8 @@ import com.jayra.app.ui.theme.JayraReplyLight
 import com.jayra.app.ui.theme.JayraSubtext
 import com.jayra.app.ui.theme.JayraTheme
 import com.jayra.app.util.MarkdownParser
+import com.jayra.app.security.EncryptedMediaHelper
+import com.jayra.app.security.EncryptedMediaPayload
 import androidx.compose.ui.text.style.TextAlign
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
@@ -342,10 +346,15 @@ fun MessageBubble(
                             Text("Dokumen", fontSize = 12.sp, color = secondary)
                         }
                     }
+                    EncryptedMediaHelper.parseMediaPayload(message.text) != null -> {
+                        val mediaPayload = remember(message.text) {
+                            EncryptedMediaHelper.parseMediaPayload(message.text)!!
+                        }
+                        EncryptedMediaBubble(payload = mediaPayload, isDark = isDark)
+                    }
                     else -> Text(
                         text = remember(message.text) {
-                            val md = MarkdownParser.parse(message.text)
-                            if (EmojiParser.hasEmoji(md)) EmojiParser.parse(md.text) else md
+                            MarkdownParser.parse(message.text)
                         },
                         fontSize = 17.sp,
                         lineHeight = 22.sp,
@@ -681,6 +690,174 @@ private fun MessageBubbleMarkdownDarkPreview() {
                     onCopyClick = {}
                 )
                 TypingIndicatorBubble()
+            }
+        }
+    }
+}
+
+
+@Composable
+fun EncryptedMediaBubble(
+    payload: EncryptedMediaPayload,
+    isDark: Boolean
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var decryptedFile by androidx.compose.runtime.remember(payload.url) {
+        androidx.compose.runtime.mutableStateOf<java.io.File?>(null)
+    }
+    var loadFailed by androidx.compose.runtime.remember(payload.url) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    var showFullScreen by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(payload.url) {
+        val file = EncryptedMediaHelper.downloadAndDecrypt(context, payload)
+        if (file != null) {
+            decryptedFile = file
+        } else {
+            loadFailed = true
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .widthIn(min = 190.dp, max = 250.dp)
+            .height(210.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA))
+            .clickable(enabled = decryptedFile != null) { showFullScreen = true },
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            decryptedFile != null && payload.type == "image" -> {
+                AsyncImage(
+                    model = decryptedFile,
+                    contentDescription = "Foto terenkripsi",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            decryptedFile != null && payload.type == "video" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0A0A0C)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Putar video",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Text(
+                        text = "Video E2EE",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                    )
+                }
+            }
+            loadFailed -> {
+                Text(
+                    text = "Media kedaluwarsa / gagal didekripsi",
+                    color = if (isDark) Color(0xFF8E8E93) else Color(0xFF636366),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            else -> {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = Color(0xFF0A84FF),
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+
+        // Badge kunci E2EE di pojok kanan atas
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = "E2EE",
+                color = Color(0xFF30D158),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+
+    if (showFullScreen && decryptedFile != null) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showFullScreen = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                if (payload.type == "image") {
+                    AsyncImage(
+                        model = decryptedFile,
+                        contentDescription = "Preview Foto",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            android.widget.VideoView(ctx).apply {
+                                setVideoPath(decryptedFile!!.absolutePath)
+                                val mc = android.widget.MediaController(ctx)
+                                mc.setAnchorView(this)
+                                setMediaController(mc)
+                                start()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 42.dp, end = 20.dp)
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1C1C1E).copy(alpha = 0.85f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                        .clickable { showFullScreen = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Tutup",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.foundation.horizontalScroll
@@ -38,7 +38,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.Videocam
@@ -105,6 +105,7 @@ import com.jayra.app.ui.theme.JayraSubtext
 import com.jayra.app.ui.theme.JayraSuccessGreen
 import com.jayra.app.ui.theme.JayraTheme
 import com.jayra.app.ui.viewmodel.ChatRoomViewModel
+import com.jayra.app.security.EncryptedMediaHelper
 import com.jayra.app.util.MarkdownParser
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
@@ -207,7 +208,7 @@ fun ChatRoomContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val topBarBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF7F7FA)
+    val topBarBg = if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA)
     val headerForeground = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
     val chatBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
     val chatGlassTier = remember(GlassEffectPrefs.enabledState.value) {
@@ -228,6 +229,25 @@ fun ChatRoomContent(
 
     var showTopMenu by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
+    var isUploadingMedia by remember { mutableStateOf(false) }
+    val mediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isUploadingMedia = true
+                val mime = context.contentResolver.getType(uri) ?: ""
+                val isVideo = mime.startsWith("video/")
+                val payloadJson = EncryptedMediaHelper.encryptAndUpload(context, uri, isVideo)
+                isUploadingMedia = false
+                if (!payloadJson.isNullOrBlank()) {
+                    onSendMessage(payloadJson)
+                } else {
+                    android.widget.Toast.makeText(context, "Gagal mengenkripsi/mengirim media", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     var reactionDetail by remember { mutableStateOf<Pair<Message, String>?>(null) }
     val listState = rememberLazyListState()
     var initialPositioned by remember(chatId) { mutableStateOf(false) }
@@ -322,6 +342,7 @@ fun ChatRoomContent(
     val showTopicTabs = currentChat?.isGroup == true && currentChat.hasTopics
 
     Scaffold(
+        containerColor = chatBg,
         topBar = {
             Column(
                 modifier = Modifier
@@ -343,7 +364,7 @@ fun ChatRoomContent(
                         .testTag("chat_room_back")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = Icons.Rounded.ArrowBackIosNew,
                         contentDescription = "Back",
                         tint = headerForeground,
                         modifier = Modifier.size(24.dp)
@@ -426,34 +447,31 @@ fun ChatRoomContent(
                 Box {
                     IconButton(onClick = { showTopMenu = true }) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
+                            imageVector = Icons.Rounded.MoreHoriz,
                             contentDescription = "Menu",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                            tint = headerForeground,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     DropdownMenu(
                         expanded = showTopMenu,
-                        onDismissRequest = { showTopMenu = false }
+                        onDismissRequest = { showTopMenu = false },
+                        containerColor = if (isDark) Color(0xFF1C1C1E) else Color.White
                     ) {
+                        val crMenuColor = if (isDark) Color.White else Color.Black
                         DropdownMenuItem(
-                            text = { Text("Clear History") },
+                            text = { Text("Bersihkan Riwayat", color = crMenuColor) },
                             onClick = { showTopMenu = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Mute Notifications") },
+                            text = { Text("Bisukan Notifikasi", color = crMenuColor) },
                             onClick = { showTopMenu = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Search in Chat") },
+                            text = { Text("Cari di Chat", color = crMenuColor) },
                             onClick = { showTopMenu = false }
                         )
-                        DropdownMenuItem(
-                            text = { Text("🧪 Seed Demo Messages (DEV)") },
-                            onClick = {
-                                showTopMenu = false
-                                onSeedDemo()
-                            }
+                    }
                         )
                     }
                 }
@@ -713,7 +731,7 @@ fun ChatRoomContent(
         ModalBottomSheet(
             onDismissRequest = { showAttachmentSheet = false },
             sheetState = sheetState,
-            containerColor = if (isDark) Color(0xFF242F3D) else Color.White
+            containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
         ) {
             Column(
                 modifier = Modifier
@@ -734,6 +752,17 @@ fun ChatRoomContent(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    AttachmentOptionItem(
+                        icon = Icons.Rounded.PhotoLibrary,
+                        label = "Foto & Video",
+                        backgroundColor = Color(0xFF0A84FF),
+                        onClick = {
+                            showAttachmentSheet = false
+                            mediaPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        }
+                    )
                     AttachmentOptionItem(
                         icon = Icons.Rounded.Poll,
                         label = "Poling",

@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MarkChatRead
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -235,62 +235,97 @@ fun ChatListScreen(
                             selectedChats.addAll((uiState as? ChatListUiState.Success)?.chats?.map { it.id } ?: emptyList())
                         }
                     )
-                } else Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Jayra AI",
-                        tint = Color(0xFF0A84FF),
-                        modifier = Modifier.size(24.dp).clickable { onAiClick() }
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "New Chat",
-                        tint = Color(0xFF007AFF),
-                        modifier = Modifier.size(26.dp).clickable { onContactsClick() }
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Box {
+                } else Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val pillBg = if (bgDark) Color(0xFF1C1C1E).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.85f)
+                    val pillBorder = if (bgDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                    val iconTint = if (bgDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(pillBg)
+                            .border(0.5.dp, pillBorder, CircleShape)
+                            .clickable { onAiClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Menu",
-                            tint = Color(0xFF007AFF),
-                            modifier = Modifier.size(26.dp).clickable { showMenu = true }
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Jayra AI",
+                            tint = iconTint,
+                            modifier = Modifier.size(18.dp)
                         )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(pillBg)
+                            .border(0.5.dp, pillBorder, CircleShape)
+                            .clickable { onContactsClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New Chat",
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .border(0.5.dp, pillBorder, CircleShape)
+                                .clickable { showMenu = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreHoriz,
+                                contentDescription = "Menu",
+                                tint = iconTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         val menuTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
                         val menuDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
                         val menuSpec = remember(menuTier, menuDark) { LiquidGlassSpecV2.forTier(menuTier, menuDark) }
-                        val menuSolid = if (menuDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
+                        val menuSolid = if (menuDark) Color(0xFF1C1C1E) else IOSSecondarySystemBackground
+                        val menuTextColor = if (menuDark) Color.White else Color.Black
                         DropdownMenu(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false },
+                            containerColor = menuSolid,
                             modifier = Modifier
                                 .glassSurfaceV2(menuSpec.surface, solidColor = menuSolid, cornerRadius = 16.dp)
                         ) {
                             DropdownMenuItem(
-                                text = { AppText("Jayra AI") },
-                                onClick = { showMenu = false },
+                                text = { AppText("Jayra AI", color = menuTextColor) },
+                                onClick = { showMenu = false; onAiClick() },
                                 modifier = Modifier.height(44.dp)
                             )
                             DropdownMenuItem(
-                                text = { AppText("New Group") },
+                                text = { AppText("New Group", color = menuTextColor) },
                                 onClick = { showMenu = false; onCreateGroupClick() },
                                 modifier = Modifier.height(44.dp)
                             )
-                            // Hidden until Broadcast screen exists (Batch future)
-                            // DropdownMenuItem(text = { AppText("New Broadcast") }, onClick = { showMenu = false })
                             DropdownMenuItem(
-                                text = { AppText("Starred Messages") },
+                                text = { AppText("Starred Messages", color = menuTextColor) },
                                 onClick = { showMenu = false; onSavedMessagesClick() },
                                 modifier = Modifier.height(44.dp)
                             )
                             DropdownMenuItem(
-                                text = { AppText("Archived") },
+                                text = { AppText("Archived", color = menuTextColor) },
                                 onClick = { showMenu = false; onArchivedClick() },
                                 modifier = Modifier.height(44.dp)
                             )
                             DropdownMenuItem(
-                                text = { AppText("Settings") },
+                                text = { AppText("Settings", color = menuTextColor) },
                                 onClick = { showMenu = false; onMyProfileClick() },
                                 modifier = Modifier.height(44.dp)
                             )
@@ -330,7 +365,7 @@ fun ChatListScreen(
                 contentAlignment = Alignment.CenterStart
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Search, null, tint = androidx.compose.ui.graphics.Color(0x8A8A8E), modifier = Modifier.size(17.dp))
+                    Icon(Icons.Rounded.Search, null, tint = androidx.compose.ui.graphics.Color(0xFF8E8E93), modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(8.dp))
                     BasicTextField(
                         value = searchQuery,
@@ -374,11 +409,11 @@ fun ChatListScreen(
                 ChatFilter.entries.forEach { filter ->
                     val isSelected = selectedFilter == filter
                     val bg by animateColorAsState(
-                        targetValue = if (isSelected) IOSBlue.copy(alpha = 0.1f) else Color.Transparent,
+                        targetValue = if (isSelected) IOSBlue.copy(alpha = if (chipDark) 0.22f else 0.12f) else Color.Transparent,
                         label = "chip_bg"
                     )
                     val textColor by animateColorAsState(
-                        targetValue = if (isSelected) IOSBlue else IOSSecondaryLabel,
+                        targetValue = if (isSelected) (if (chipDark) Color(0xFF409CFF) else IOSBlue) else if (chipDark) Color(0xFFEBEBF5).copy(alpha = 0.75f) else IOSSecondaryLabel,
                         label = "chip_text"
                     )
                     Box(
@@ -858,7 +893,7 @@ fun ActionBarItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: 
 private fun AppText(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = Color.Unspecified,
+    color: Color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) Color.White else Color.Black,
     fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
     fontWeight: FontWeight? = null,
     fontFamily: androidx.compose.ui.text.font.FontFamily? = com.jayra.app.ui.theme.SFProFontFamily,

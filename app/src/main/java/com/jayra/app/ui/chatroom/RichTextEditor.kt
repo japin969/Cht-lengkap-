@@ -35,8 +35,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -126,10 +136,13 @@ fun RichTextEditor(
     modifier: Modifier = Modifier
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val containerBg = if (isDark) JayraInputDark else JayraInputLight
-    val fieldBg = if (isDark) JayraSearchDark else JayraSearchLight
-    val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
-    val textColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
+    val containerBg = if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA)
+    val pillBg = if (isDark) Color(0xFF1C1C1E) else Color.White
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+    val textColor = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
+    val placeholderColor = if (isDark) Color(0xFF8E8E93) else Color(0xFF8E8E93)
+    val accentBlue = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
 
     val showFormattedPreview = remember(value.text) {
         MarkdownParser.hasMarkdownSyntax(value.text)
@@ -142,34 +155,24 @@ fun RichTextEditor(
         modifier = modifier
             .fillMaxWidth()
             .background(containerBg)
+            .navigationBarsPadding()
+            .imePadding()
             .testTag("rich_text_editor_root")
     ) {
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = dividerColor
-        )
+        HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
 
-        // Bilah alat pemformatan (Bold, Italic, Strikethrough, Code, Link)
-        RichTextFormattingToolbar(
-            formatOptions = config.formatOptions,
-            onFormatClick = onFormatSelected
-        )
-
-        // Pratinjau format langsung saat penanda Markdown terdeteksi
         AnimatedVisibility(
             visible = showFormattedPreview && parsedPreview != null,
-            enter = expandVertically(animationSpec = tween(durationMillis = 180)) +
-                fadeIn(animationSpec = tween(durationMillis = 180)),
-            exit = shrinkVertically(animationSpec = tween(durationMillis = 150)) +
-                fadeOut(animationSpec = tween(durationMillis = 150))
+            enter = expandVertically(animationSpec = tween(durationMillis = 160)) + fadeIn(tween(160)),
+            exit = shrinkVertically(animationSpec = tween(durationMillis = 140)) + fadeOut(tween(140))
         ) {
             if (parsedPreview != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(fieldBg)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pillBg)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -177,7 +180,7 @@ fun RichTextEditor(
                         text = "${config.previewHeaderLabel}:",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = JayraBlue
+                        color = accentBlue
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -193,95 +196,104 @@ fun RichTextEditor(
             }
         }
 
-        // Baris Input Multi-baris + Lampiran + Kirim
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            IconButton(
-                onClick = onAttachClick,
+            // Tombol + bulat iOS
+            Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("attach_button")
+                    .padding(bottom = 2.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(pillBg)
+                    .border(0.5.dp, pillBorder, CircleShape)
+                    .clickable(onClick = onAttachClick)
+                    .testTag("attach_button"),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AttachFile,
+                    imageVector = Icons.Rounded.Add,
                     contentDescription = config.attachContentDescription,
-                    tint = JayraSubtext,
-                    modifier = Modifier.size(24.dp)
+                    tint = accentBlue,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            TextField(
-                value = value,
-                onValueChange = onValueChange,
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Kapsul input iOS auto-melar 1-5 baris
+            Box(
                 modifier = Modifier
                     .weight(1f)
+                    .defaultMinSize(minHeight = 36.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .testTag("chat_input_textfield"),
-                textStyle = TextStyle(
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                    color = textColor
-                ),
-                placeholder = {
-                    Text(
-                        text = config.placeholderText,
+                    .background(pillBg)
+                    .border(0.5.dp, pillBorder, RoundedCornerShape(20.dp))
+                    .animateContentSize()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chat_input_textfield"),
+                    textStyle = TextStyle(
                         fontSize = 16.sp,
-                        color = JayraSubtext
-                    )
-                },
-                singleLine = false,
-                minLines = 1,
-                maxLines = 5,
-                shape = RoundedCornerShape(20.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = fieldBg,
-                    unfocusedContainerColor = fieldBg,
-                    disabledContainerColor = fieldBg,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                    cursorColor = JayraBlue,
-                    focusedTextColor = textColor,
-                    unfocusedTextColor = textColor
+                        lineHeight = 21.sp,
+                        color = textColor,
+                        fontFamily = com.jayra.app.ui.theme.SFProFontFamily
+                    ),
+                    cursorBrush = SolidColor(accentBlue),
+                    singleLine = false,
+                    maxLines = 5,
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (value.text.isEmpty()) {
+                                Text(
+                                    text = config.placeholderText,
+                                    fontSize = 16.sp,
+                                    color = placeholderColor,
+                                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
                 )
-            )
+            }
 
             AnimatedVisibility(
                 visible = value.text.isNotBlank(),
-                enter = scaleIn(animationSpec = tween(durationMillis = 150)) +
-                    fadeIn(animationSpec = tween(durationMillis = 150)),
-                exit = scaleOut(animationSpec = tween(durationMillis = 150)) +
-                    fadeOut(animationSpec = tween(durationMillis = 150))
+                enter = scaleIn(animationSpec = tween(durationMillis = 140)) + fadeIn(tween(140)),
+                exit = scaleOut(animationSpec = tween(durationMillis = 120)) + fadeOut(tween(120))
             ) {
-                IconButton(
-                    onClick = onSend,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("send_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = config.sendContentDescription,
-                        tint = JayraBlue,
-                        modifier = Modifier.size(24.dp)
-                    )
+                Row {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 2.dp)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(accentBlue)
+                            .clickable(onClick = onSend)
+                            .testTag("send_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Kirim",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
         }
-    }
-}
-
-private fun iconForFormatType(type: RichTextFormatType): ImageVector {
-    return when (type) {
-        RichTextFormatType.BOLD -> Icons.Rounded.FormatBold
-        RichTextFormatType.ITALIC -> Icons.Rounded.FormatItalic
-        RichTextFormatType.STRIKETHROUGH -> Icons.Rounded.FormatStrikethrough
-        RichTextFormatType.CODE -> Icons.Rounded.Code
-        RichTextFormatType.LINK -> Icons.Rounded.Link
     }
 }
 

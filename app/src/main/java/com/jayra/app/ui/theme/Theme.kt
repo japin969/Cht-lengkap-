@@ -3,6 +3,8 @@ package com.jayra.app.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -127,6 +129,7 @@ private fun animateJayraColorScheme(targetScheme: ColorScheme): ColorScheme {
 
 val LocalJayraDarkTheme = compositionLocalOf { true }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun JayraTheme(
     darkTheme: Boolean = true,
@@ -148,6 +151,7 @@ fun JayraTheme(
     ) {
         CompositionLocalProvider(
             LocalTextStyle provides TextStyle(fontFamily = SFProFontFamily),
+            LocalOverscrollConfiguration provides null,
             LocalJayraDarkTheme provides darkTheme
         ) {
             content()

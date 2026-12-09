@@ -18,11 +18,6 @@ import com.jayra.app.model.RichTextFormatOption
 import com.jayra.app.model.RichTextFormatType
 import com.jayra.app.ui.theme.JayraBlue
 
-/**
- * Fase 21.1: Parser Markdown pesan Jayra.
- * Mendukung Bold (**teks**), Italic (__teks__), Strikethrough (~~teks~~),
- * Monospace (`teks`), dan Tautan ([label](https://...) maupun https://...).
- */
 object MarkdownParser {
 
     const val URL_ANNOTATION_TAG: String = "URL"
@@ -35,14 +30,14 @@ object MarkdownParser {
         return parse(
             text = text,
             linkColor = JayraBlue,
-            codeBackground = Color(0x248E8E93)
+            codeBackground = Color(0x288E8E93)
         )
     }
 
     fun parse(
         text: String,
         linkColor: Color,
-        codeBackground: Color = Color(0x248E8E93)
+        codeBackground: Color = Color(0x288E8E93)
     ): AnnotatedString {
         if (text.isEmpty()) return AnnotatedString("")
         return buildAnnotatedString {
@@ -57,28 +52,23 @@ object MarkdownParser {
 
     fun hasMarkdownSyntax(text: String): Boolean {
         if (text.isBlank()) return false
-        return text.contains("**") ||
-            text.contains("__") ||
-            text.contains("~~") ||
+        return text.contains("*") ||
+            text.contains("_") ||
+            text.contains("~") ||
+            text.contains("==") ||
+            text.contains("<u>") ||
             text.contains('`') ||
             text.contains("http://") ||
             text.contains("https://")
     }
 
-    /**
-     * Menyisipkan atau membungkus seleksi teks saat ini dengan penanda format Markdown
-     * serta mengatur posisi kursor / rentang seleksi secara presisi.
-     */
     fun applyFormatting(
         currentValue: TextFieldValue,
         option: RichTextFormatOption
     ): TextFieldValue {
         val rawText = currentValue.text
-        val start = minOf(currentValue.selection.start, currentValue.selection.end)
-            .coerceIn(0, rawText.length)
-        val end = maxOf(currentValue.selection.start, currentValue.selection.end)
-            .coerceIn(0, rawText.length)
-
+        val start = minOf(currentValue.selection.start, currentValue.selection.end).coerceIn(0, rawText.length)
+        val end = maxOf(currentValue.selection.start, currentValue.selection.end).coerceIn(0, rawText.length)
         val before = rawText.substring(0, start)
         val selected = rawText.substring(start, end)
         val after = rawText.substring(end)
@@ -88,47 +78,27 @@ object MarkdownParser {
             if (selected.isNotEmpty()) {
                 if (selected.startsWith("http://") || selected.startsWith("https://")) {
                     val inserted = "[$defaultLabel]($selected)"
-                    val newText = before + inserted + after
-                    TextFieldValue(
-                        text = newText,
-                        selection = TextRange(start + 1, start + 1 + defaultLabel.length)
-                    )
+                    TextFieldValue(before + inserted + after, TextRange(start + 1, start + 1 + defaultLabel.length))
                 } else {
                     val inserted = "[$selected](https://)"
-                    val newText = before + inserted + after
                     val urlCursor = start + 1 + selected.length + 2 + "https://".length
-                    TextFieldValue(
-                        text = newText,
-                        selection = TextRange(urlCursor)
-                    )
+                    TextFieldValue(before + inserted + after, TextRange(urlCursor))
                 }
             } else {
                 val inserted = "[$defaultLabel](https://)"
-                val newText = before + inserted + after
-                TextFieldValue(
-                    text = newText,
-                    selection = TextRange(start + 1, start + 1 + defaultLabel.length)
-                )
+                TextFieldValue(before + inserted + after, TextRange(start + 1, start + 1 + defaultLabel.length))
             }
         } else {
             val prefix = option.prefix
             val suffix = option.suffix
             if (selected.isNotEmpty()) {
-                val newText = before + prefix + selected + suffix + after
                 TextFieldValue(
-                    text = newText,
-                    selection = TextRange(
-                        start + prefix.length,
-                        start + prefix.length + selected.length
-                    )
+                    before + prefix + selected + suffix + after,
+                    TextRange(start + prefix.length, start + prefix.length + selected.length)
                 )
             } else {
-                val newText = before + prefix + suffix + after
                 val cursor = start + prefix.length
-                TextFieldValue(
-                    text = newText,
-                    selection = TextRange(cursor)
-                )
+                TextFieldValue(before + prefix + suffix + after, TextRange(cursor))
             }
         }
     }
@@ -149,21 +119,16 @@ object MarkdownParser {
         val length = source.length
 
         while (index < length) {
-            // 1. Inline Monospace: `teks`
+            // 1. Inline Monospace: `kode`
             if (source[index] == '`') {
-                val closingBacktick = source.indexOf('`', startIndex = index + 1)
-                if (closingBacktick > index + 1) {
-                    val codeContent = source.substring(index + 1, closingBacktick)
+                val closing = source.indexOf('`', startIndex = index + 1)
+                if (closing > index + 1) {
+                    val codeContent = source.substring(index + 1, closing)
                     if (!codeContent.contains('\n')) {
-                        withStyle(
-                            SpanStyle(
-                                fontFamily = FontFamily.Monospace,
-                                background = codeBackground
-                            )
-                        ) {
+                        withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground)) {
                             append(codeContent)
                         }
-                        index = closingBacktick + 1
+                        index = closing + 1
                         continue
                     }
                 }
@@ -173,117 +138,142 @@ object MarkdownParser {
             if (source[index] == '[') {
                 val mdMatch = markdownLinkRegex.find(source, startIndex = index)
                 if (mdMatch != null && mdMatch.range.first == index) {
-                    val label = mdMatch.groupValues[1]
-                    val url = mdMatch.groupValues[2]
-                    appendLinkToken(displayText = label, url = url, linkColor = linkColor)
+                    appendLinkToken(mdMatch.groupValues[1], mdMatch.groupValues[2], linkColor)
                     index = mdMatch.range.last + 1
                     continue
                 }
             }
 
-            // 3. Bare URL: https://... atau http://...
-            if (source.startsWith("https://", startIndex = index) ||
-                source.startsWith("http://", startIndex = index)
-            ) {
+            // 3. Bare URL
+            if (source.startsWith("https://", startIndex = index) || source.startsWith("http://", startIndex = index)) {
                 val urlMatch = bareUrlRegex.find(source, startIndex = index)
                 if (urlMatch != null && urlMatch.range.first == index) {
                     val rawUrl = urlMatch.value
                     val cleanUrl = rawUrl.trimEnd(*trailingUrlPunctuation)
                     if (cleanUrl.length > "https://".length || cleanUrl.length > "http://".length) {
-                        appendLinkToken(
-                            displayText = cleanUrl,
-                            url = cleanUrl,
-                            linkColor = linkColor
-                        )
-                        val trailingPart = rawUrl.substring(cleanUrl.length)
-                        if (trailingPart.isNotEmpty()) {
-                            append(trailingPart)
-                        }
+                        appendLinkToken(cleanUrl, cleanUrl, linkColor)
+                        val trailing = rawUrl.substring(cleanUrl.length)
+                        if (trailing.isNotEmpty()) append(trailing)
                         index = urlMatch.range.last + 1
                         continue
                     }
                 }
             }
 
-            // 4. Bold: **teks**
+            // 4. Bold + Italic: ***teks***
+            if (source.startsWith("***", startIndex = index)) {
+                val close = findClosingPair(source, "***", index + 3)
+                if (close != -1) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)) {
+                        appendFormattedSegment(source.substring(index + 3, close), linkColor, codeBackground, depth + 1)
+                    }
+                    index = close + 3
+                    continue
+                }
+            }
+
+            // 5. Bold: **teks** atau __teks__
             if (source.startsWith("**", startIndex = index)) {
-                val closingBold = findClosingPair(source, "**", startIndex = index + 2)
-                if (closingBold != -1) {
-                    val inner = source.substring(index + 2, closingBold)
+                val close = findClosingPair(source, "**", index + 2)
+                if (close != -1) {
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                        appendFormattedSegment(
-                            source = inner,
-                            linkColor = linkColor,
-                            codeBackground = codeBackground,
-                            depth = depth + 1
-                        )
+                        appendFormattedSegment(source.substring(index + 2, close), linkColor, codeBackground, depth + 1)
                     }
-                    index = closingBold + 2
+                    index = close + 2
                     continue
                 }
             }
-
-            // 5. Italic: __teks__
             if (source.startsWith("__", startIndex = index)) {
-                val closingItalic = findClosingPair(source, "__", startIndex = index + 2)
-                if (closingItalic != -1) {
-                    val inner = source.substring(index + 2, closingItalic)
-                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                        appendFormattedSegment(
-                            source = inner,
-                            linkColor = linkColor,
-                            codeBackground = codeBackground,
-                            depth = depth + 1
-                        )
+                val close = findClosingPair(source, "__", index + 2)
+                if (close != -1) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        appendFormattedSegment(source.substring(index + 2, close), linkColor, codeBackground, depth + 1)
                     }
-                    index = closingItalic + 2
+                    index = close + 2
                     continue
                 }
             }
 
-            // 6. Strikethrough: ~~teks~~
+            // 6. Highlight: ==stabilo kuning==
+            if (source.startsWith("==", startIndex = index)) {
+                val close = findClosingPair(source, "==", index + 2)
+                if (close != -1) {
+                    withStyle(SpanStyle(background = Color(0x66FACC15))) {
+                        appendFormattedSegment(source.substring(index + 2, close), linkColor, codeBackground, depth + 1)
+                    }
+                    index = close + 2
+                    continue
+                }
+            }
+
+            // 7. Underline: <u>garis bawah</u>
+            if (source.startsWith("<u>", startIndex = index, ignoreCase = true)) {
+                val close = source.indexOf("</u>", startIndex = index + 3, ignoreCase = true)
+                if (close > index + 3) {
+                    withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
+                        appendFormattedSegment(source.substring(index + 3, close), linkColor, codeBackground, depth + 1)
+                    }
+                    index = close + 4
+                    continue
+                }
+            }
+
+            // 8. Strikethrough: ~~coret~~ atau ~coret WA~
             if (source.startsWith("~~", startIndex = index)) {
-                val closingStrike = findClosingPair(source, "~~", startIndex = index + 2)
-                if (closingStrike != -1) {
-                    val inner = source.substring(index + 2, closingStrike)
+                val close = findClosingPair(source, "~~", index + 2)
+                if (close != -1) {
                     withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
-                        appendFormattedSegment(
-                            source = inner,
-                            linkColor = linkColor,
-                            codeBackground = codeBackground,
-                            depth = depth + 1
-                        )
+                        appendFormattedSegment(source.substring(index + 2, close), linkColor, codeBackground, depth + 1)
                     }
-                    index = closingStrike + 2
+                    index = close + 2
+                    continue
+                }
+            }
+            if (source[index] == '~' && index + 1 < length && !source[index + 1].isWhitespace()) {
+                val close = findSingleDelimiter(source, '~', index + 1)
+                if (close != -1) {
+                    withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
+                        appendFormattedSegment(source.substring(index + 1, close), linkColor, codeBackground, depth + 1)
+                    }
+                    index = close + 1
                     continue
                 }
             }
 
-            // Plain character fallback
+            // 9. Italic: *miring* atau _miring_
+            if (source[index] == '*' && index + 1 < length && !source[index + 1].isWhitespace()) {
+                val close = findSingleDelimiter(source, '*', index + 1)
+                if (close != -1) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                        appendFormattedSegment(source.substring(index + 1, close), linkColor, codeBackground, depth + 1)
+                    }
+                    index = close + 1
+                    continue
+                }
+            }
+            if (source[index] == '_' && index + 1 < length && !source[index + 1].isWhitespace() &&
+                (index == 0 || !source[index - 1].isLetterOrDigit())
+            ) {
+                val close = findSingleDelimiter(source, '_', index + 1)
+                if (close != -1 && (close + 1 >= length || !source[close + 1].isLetterOrDigit())) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                        appendFormattedSegment(source.substring(index + 1, close), linkColor, codeBackground, depth + 1)
+                    }
+                    index = close + 1
+                    continue
+                }
+            }
+
             append(source[index])
             index++
         }
     }
 
-    private fun AnnotatedString.Builder.appendLinkToken(
-        displayText: String,
-        url: String,
-        linkColor: Color
-    ) {
-        val linkSpanStyle = SpanStyle(
-            color = linkColor,
-            textDecoration = TextDecoration.Underline
-        )
+    private fun AnnotatedString.Builder.appendLinkToken(displayText: String, url: String, linkColor: Color) {
+        val linkSpanStyle = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
         pushStringAnnotation(tag = URL_ANNOTATION_TAG, annotation = url)
-        withLink(
-            LinkAnnotation.Url(
-                url = url,
-                styles = TextLinkStyles(style = linkSpanStyle)
-            )
-        ) {
-            withStyle(linkSpanStyle) {
-                append(displayText)
-            }
+        withLink(LinkAnnotation.Url(url = url, styles = TextLinkStyles(style = linkSpanStyle))) {
+            withStyle(linkSpanStyle) { append(displayText) }
         }
         pop()
     }
@@ -293,5 +283,17 @@ object MarkdownParser {
         val found = source.indexOf(marker, startIndex = startIndex)
         if (found <= startIndex) return -1
         return found
+    }
+
+    private fun findSingleDelimiter(source: String, ch: Char, startIndex: Int): Int {
+        var i = startIndex
+        while (i < source.length) {
+            if (source[i] == '\n') return -1
+            if (source[i] == ch && i > startIndex && !source[i - 1].isWhitespace()) {
+                return i
+            }
+            i++
+        }
+        return -1
     }
 }
