@@ -994,7 +994,7 @@ fun AddContactDialog(
                     ),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(com.jayra.app.ui.theme.IOSBlueDark),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.foundation.text.KeyboardType.Number
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
                     ),
                     decorationBox = { innerTextField ->
                         androidx.compose.foundation.layout.Box(

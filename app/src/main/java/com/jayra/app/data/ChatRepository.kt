@@ -269,85 +269,6 @@ class ChatRepository(
         return parts.firstOrNull { it != myUid && it.isNotBlank() } ?: ""
     }
 
-    fun ensureRealtimeChatSync() {
-        val db = firestore ?: return
-        val uid = auth?.currentUser?.uid ?: return
-        if (chatSyncUid == uid && chatSyncListener != null) return
-        chatSyncUid = uid
-        chatSyncListener?.remove()
-        chatSyncListener = db.collection("chats")
-            .whereArrayContains("participants", uid)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null) return@addSnapshotListener
-                scope.launch(Dispatchers.IO) {
-                    for (doc in snapshot.documents) {
-                        val data = doc.data ?: continue
-                        val isGroup = data["isGroup"] as? Boolean ?: false
-                        val participants = (data["participants"] as? List<*>)
-                            ?.filterIsInstance<String>() ?: emptyList()
-                        val otherId = if (isGroup) {
-                            data["otherUserId"] as? String ?: ""
-                        } else {
-                            participants.firstOrNull { it != uid }
-                                ?: parseOtherUidFromDmId(doc.id, uid)
-                        }
-                        val profiles = data["participantProfiles"] as? Map<*, *>
-                        val otherProfile = profiles?.get(otherId) as? Map<*, *>
-                        val otherName = (otherProfile?.get("name") as? String)
-                            ?.ifBlank { otherProfile["username"] as? String ?: "" }
-                            ?.ifBlank { data["otherUserName"] as? String ?: data["name"] as? String ?: "" }
-                            ?: (data["name"] as? String ?: otherId)
-                        val avatar = (otherProfile?.get("avatarUrl") as? String)
-                            ?: (data["avatarUrl"] as? String ?: "")
-                        val ts = (data["lastMessageTime"] as? Number)?.toLong()
-                            ?: (data["timestampMillis"] as? Number)?.toLong()
-                            ?: System.currentTimeMillis()
-                        val existing = chatDao.getChat(doc.id).firstOrNull()
-                        val lastSender = data["lastSenderId"] as? String ?: ""
-                        val isIncoming = lastSender.isNotBlank() && lastSender != uid
-                        val lastMsgText = (data["lastMessage"] as? String)
-                            ?.takeIf { it.isNotBlank() }
-                            ?: existing?.lastMessage.orEmpty()
-                        val unread = if (existing == null && isIncoming) 1 else (existing?.unreadCount ?: 0)
-                        val entity = ChatEntity(
-                            chatId = doc.id,
-                            otherUserId = otherId,
-                            otherUserName = otherName,
-                            avatarUrl = avatar,
-                            lastMessage = lastMsgText,
-                            lastMessageTime = ts,
-                            unreadCount = unread,
-                            isPinned = existing?.isPinned ?: false,
-                            isMuted = existing?.isMuted ?: false,
-                            isRead = existing?.isRead ?: !isIncoming,
-                            isGroup = isGroup,
-                            hasTopics = data["hasTopics"] as? Boolean ?: false,
-                            isChannel = data["isChannel"] as? Boolean ?: false,
-                            isArchived = existing?.isArchived ?: false,
-                            isFavorite = existing?.isFavorite ?: false,
-                            hasDraft = existing?.hasDraft ?: false,
-                            draftText = existing?.draftText ?: "",
-                            isOnline = existing?.isOnline ?: false,
-                            lastMessageStatus = existing?.lastMessageStatus ?: MessageStatus.SENT.name,
-                            lastMessageIsOutgoing = !isIncoming,
-                            participants = Converters().listStringToDb(participants) ?: "",
-                            timestampMillis = ts
-                        )
-                        chatDao.insertChat(entity)
-                    }
-                }
-            }
-    }
-
-    @Volatile private var chatSyncUid: String? = null
-    private var chatSyncListener: com.google.firebase.firestore.ListenerRegistration? = null
-
-    private fun parseOtherUidFromDmId(chatId: String, myUid: String): String {
-        if (!chatId.startsWith("dm_")) return ""
-        val parts = chatId.removePrefix("dm_").split("_", limit = 2)
-        return parts.firstOrNull { it != myUid && it.isNotBlank() } ?: ""
-    }
-
     fun getChats(): Flow<List<Chat>> {
         ensureRealtimeChatSync()
         return chatDao.getAllChats().map { entities -> entities.map { toChat(it) } }
@@ -486,8 +407,7 @@ class ChatRepository(
                     EncryptionHelper.encrypt(trimmed)
                 }
                 val data = buildMessagePayload(
-                    senderId = uid, senderName = "Me", receiverId = receiverId, receiverId = receiverId,
-                    cipherText = cipherText, iv = iv,
+                    senderId = uid, senderName = "Me", receiverId = receiverId, cipherText = cipherText, iv = iv,
                     timeString = timeString, topicId = topicId,
                     replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
                 )
@@ -496,19 +416,6 @@ class ChatRepository(
                     .collection("messages")
                     .document(msgId)
                     .set(data)
-                    .let { Tasks.await(it) }
-                val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct()
-                val chatMeta = mapOf(
-                    "participants" to participants,
-                    "lastSenderId" to uid,
-                    "lastMessage" to "Pesan baru",
-                    "lastMessageTime" to now,
-                    "timestampMillis" to now,
-                    "isGroup" to false,
-                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-                )
-                firestore.collection("chats").document(chatId)
-                    .set(chatMeta, SetOptions.merge())
                     .let { Tasks.await(it) }
                 val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct()
                 val chatMeta = mapOf(
