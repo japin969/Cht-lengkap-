@@ -100,7 +100,7 @@ class ContactRepository(
         val found = findUserByJayraId(jayraId)
         val user = found.getOrElse { err ->
             context?.let {
-                Toast.makeText(it, err.message ?: "ID tidak ditemukan", Toast.LENGTH_SHORT).show()
+                android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(it, err.message ?: "ID tidak ditemukan", Toast.LENGTH_SHORT).show() }
             }
             return Result.failure(err)
         }
@@ -124,7 +124,7 @@ class ContactRepository(
             ))
         }
         context?.let {
-            Toast.makeText(it, "Kontak ${sanitized.name.ifBlank { sanitized.telegramId }} ditambahkan", Toast.LENGTH_SHORT).show()
+            android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(it, "Kontak ${sanitized.name.ifBlank { sanitized.telegramId }} ditambahkan", Toast.LENGTH_SHORT).show() }
         }
         val uid = auth?.currentUser?.uid ?: return
         try {
@@ -149,7 +149,7 @@ class ContactRepository(
         _userContacts.update { list -> list.filter { it.id != userId } }
         _contacts.update { map -> map - userId }
         context?.let {
-            Toast.makeText(it, "$contactName telah dihapus", Toast.LENGTH_SHORT).show()
+            android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(it, "$contactName telah dihapus", Toast.LENGTH_SHORT).show() }
         }
         val uid = auth?.currentUser?.uid ?: return
         try {
@@ -181,7 +181,7 @@ class ContactRepository(
             }
         }
         context?.let {
-            Toast.makeText(it, "Kontak telah diblokir", Toast.LENGTH_SHORT).show()
+            android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(it, "Kontak telah diblokir", Toast.LENGTH_SHORT).show() }
         }
         val uid = auth?.currentUser?.uid ?: return
         try {

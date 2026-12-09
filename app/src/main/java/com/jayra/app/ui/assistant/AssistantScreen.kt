@@ -104,6 +104,7 @@ import com.jayra.app.ui.theme.JayraLightTopBar
 import com.jayra.app.ui.theme.JayraStatusOnline
 import com.jayra.app.ui.theme.JayraSubtext
 import com.jayra.app.util.EmojiParser
+import com.jayra.app.util.MarkdownParser
 
 @Composable
 fun AssistantScreen(
@@ -391,7 +392,7 @@ private fun UserMessageBubble(message: Message, modifier: Modifier = Modifier) {
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             Text(
-                text = remember(message.text) { EmojiParser.parse(message.text) },
+                text = remember(message.text) { MarkdownParser.parse(message.text) },
                 fontSize = 16.sp,
                 lineHeight = 22.sp,
                 color = textColor
@@ -510,7 +511,7 @@ private fun AiMessageBubble(message: Message, modifier: Modifier = Modifier) {
             }
 
             Text(
-                text = remember(message.text) { EmojiParser.parse(message.text) },
+                text = remember(message.text) { MarkdownParser.parse(message.text) },
                 fontSize = 16.sp,
                 lineHeight = 22.sp,
                 color = textColor

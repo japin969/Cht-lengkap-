@@ -317,14 +317,7 @@ fun MyProfileContent(
                                 textAlign = TextAlign.Center
                             )
 
-                            Spacer(modifier = Modifier.height(4.dp))
 
-                            Text(
-                                text = user.phoneNumber,
-                                fontSize = 17.sp,
-                                color = JayraSubtext,
-                                textAlign = TextAlign.Center
-                            )
 
                             if (user.bio.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))

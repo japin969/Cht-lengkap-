@@ -65,6 +65,8 @@ fun RegisterScreen(
             password.length >= 6
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { focusManager.clearFocus(force = true); keyboardController?.hide() }
     val view = LocalView.current
     val dark = true
 

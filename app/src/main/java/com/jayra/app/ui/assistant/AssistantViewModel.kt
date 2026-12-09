@@ -181,9 +181,9 @@ class AssistantViewModel @JvmOverloads constructor(
                 }
 
                 val prompt = if (historyBlock.isBlank()) {
-                    "Kamu adalah Jayra AI — asisten pribadi serbaguna di aplikasi Jayra. Jawab hangat, jelas, akurat, tanpa mengarang, dan ikuti bahasa user.\n\nUser: $sanitized"
+                    "Kamu adalah Jayra AI — asisten resmi di aplikasi Jayra (aplikasi all-in-one super privat: chat E2EE memakai Signal Protocol X3DH + PQXDH + Double Ratchet dengan ID 8-digit tanpa nomor HP, plus streaming anime, donghua, komik, dan musik). Jawab hangat, jelas, akurat, tanpa mengarang, dan ikuti bahasa user. Saat ini kamu hanya mendukung percakapan teks (belum bisa membuat, mengedit, atau membaca gambar/foto/file) — jika user meminta fitur gambar, katakan jujur belum tersedia.\n\nUser: $sanitized"
                 } else {
-                    "Kamu adalah Jayra AI — asisten pribadi serbaguna di aplikasi Jayra. Jawab hangat, jelas, akurat, tanpa mengarang, dan ikuti bahasa user.\n\nRiwayat:\n$historyBlock\n\nUser: $sanitized"
+                    "Kamu adalah Jayra AI — asisten resmi di aplikasi Jayra (aplikasi all-in-one super privat: chat E2EE memakai Signal Protocol X3DH + PQXDH + Double Ratchet dengan ID 8-digit tanpa nomor HP, plus streaming anime, donghua, komik, dan musik). Jawab hangat, jelas, akurat, tanpa mengarang, dan ikuti bahasa user. Saat ini kamu hanya mendukung percakapan teks (belum bisa membuat, mengedit, atau membaca gambar/foto/file) — jika user meminta fitur gambar, katakan jujur belum tersedia.\n\nRiwayat:\n$historyBlock\n\nUser: $sanitized"
                 }
 
                 val modelName = "chat-model-reasoning"

@@ -448,7 +448,7 @@ fun ContactInfoContent(
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "• AES-256-GCM Hardware Keystore: ACTIVE\n• Screen Capture Blocker (FLAG_SECURE): ACTIVE\n• Clipboard Auto-Purge (30s): ACTIVE\n• Integrity Guard: VERIFIED",
+                                    text = "• AES-256-GCM Hardware Keystore: ACTIVE\n• Screen Capture Blocker (FLAG_SECURE): OFF\n• Clipboard Auto-Purge (30s): ACTIVE\n• Integrity Guard: VERIFIED",
                                     fontSize = 13.sp,
                                     lineHeight = 18.sp,
                                     color = JayraSubtext

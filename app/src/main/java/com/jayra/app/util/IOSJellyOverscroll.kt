@@ -1,14 +1,12 @@
 package com.jayra.app.util
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -16,23 +14,28 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sign
 
-fun Modifier.iosJellyOverscroll(
-    maxOffset: Float = 150f,
-    resistance: Float = 0.34f
-): Modifier = composed {
+private fun iosRubberBand(rawDelta: Float, dimension: Float = 520f): Float {
+    val d = abs(rawDelta)
+    val c = 0.55f
+    val result = (1f - (1f / ((d * c / dimension) + 1f))) * dimension
+    return result * sign(rawDelta)
+}
+
+fun Modifier.iosJellyOverscroll(): Modifier = composed {
     val scope = rememberCoroutineScope()
-    val offsetY = remember { Animatable(0f) }
+    val rawPull = remember { Animatable(0f) }
 
     val connection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && offsetY.value != 0f) {
-                    val cur = offsetY.value
-                    val next = cur + available.y * resistance
+                if (source == NestedScrollSource.UserInput && rawPull.value != 0f) {
+                    val cur = rawPull.value
+                    val next = cur + available.y
                     val crossedZero = (cur > 0f && next <= 0f) || (cur < 0f && next >= 0f)
                     scope.launch {
-                        offsetY.snapTo(if (crossedZero) 0f else next.coerceIn(-maxOffset, maxOffset))
+                        rawPull.snapTo(if (crossedZero) 0f else next)
                     }
                     return Offset(0f, available.y)
                 }
@@ -45,38 +48,33 @@ fun Modifier.iosJellyOverscroll(
                 source: NestedScrollSource
             ): Offset {
                 if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f) {
-                    val next = (offsetY.value + available.y * resistance).coerceIn(-maxOffset, maxOffset)
-                    scope.launch { offsetY.snapTo(next) }
+                    scope.launch {
+                        rawPull.snapTo(rawPull.value + available.y)
+                    }
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (offsetY.value != 0f) {
-                    offsetY.animateTo(
+                if (rawPull.value != 0f) {
+                    rawPull.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.48f,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f)
                     )
                 }
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (abs(available.y) > 120f && offsetY.value == 0f) {
-                    val impulse = (available.y * 0.018f).coerceIn(-65f, 65f)
-                    offsetY.snapTo(impulse)
+                if (abs(available.y) > 250f && rawPull.value == 0f) {
+                    val impulse = (available.y * 0.025f).coerceIn(-140f, 140f)
+                    rawPull.snapTo(impulse)
                 }
-                if (offsetY.value != 0f) {
-                    offsetY.animateTo(
+                if (rawPull.value != 0f) {
+                    rawPull.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.48f,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f)
                     )
                 }
                 return Velocity.Zero
@@ -87,12 +85,9 @@ fun Modifier.iosJellyOverscroll(
     this
         .nestedScroll(connection)
         .graphicsLayer {
-            val v = offsetY.value
+            val v = rawPull.value
             if (v != 0f) {
-                translationY = v
-                val stretch = (abs(v) / 2000f).coerceAtMost(0.042f)
-                scaleY = 1f + stretch
-                transformOrigin = TransformOrigin(0.5f, if (v > 0f) 0f else 1f)
+                translationY = iosRubberBand(v)
             }
         }
 }

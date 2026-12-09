@@ -118,13 +118,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        // Screen Security: Prevent screenshots and recents screen sniffing in release builds
-        if (!BuildConfig.DEBUG) {
-            window.setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE
-            )
-        }
+        // FLAG_SECURE dinonaktifkan agar screenshot diizinkan di semua layar
 
         setContent {
             JayraTheme {
