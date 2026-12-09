@@ -24,7 +24,7 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     ndk {
-      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+      abiFilters += listOf("arm64-v8a")
     }
   }
 
@@ -44,7 +44,7 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig = if (System.getenv("STORE_PASSWORD").isNullOrBlank()) signingConfigs.getByName("debug") else signingConfigs.getByName("release")
     }
   }
   compileOptions {
@@ -53,8 +53,16 @@ android {
     targetCompatibility = JavaVersion.VERSION_11
   }
   packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
     resources {
-      excludes += setOf("libsignal_jni*.dylib", "signal_jni*.dll", "libsignal_jni*.so", "**/libsignal_jni_amd64.so", "**/libsignal_jni_aarch64.so")
+      excludes += setOf(
+        "**/*.dylib",
+        "**/*.dll",
+        "**/libsignal_jni*.so",
+        "**/signal_jni*.so"
+      )
     }
   }
   buildFeatures {
