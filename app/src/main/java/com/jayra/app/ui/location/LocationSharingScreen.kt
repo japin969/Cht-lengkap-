@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,7 +81,7 @@ fun LocationSharingScreen(
     val locationTitle by viewModel.locationTitle.collectAsStateWithLifecycle()
     val isSending by viewModel.isSending.collectAsStateWithLifecycle()
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val cardBg = if (isDark) Color(0xFF242F3D) else Color.White

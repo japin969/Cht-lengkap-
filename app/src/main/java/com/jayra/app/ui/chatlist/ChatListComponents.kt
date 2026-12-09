@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,7 +77,7 @@ fun JayraSearchBar(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bgColor = if (isDark) JayraSearchDark else JayraSearchLight
 
     Box(
@@ -135,7 +134,7 @@ fun FilterChipRow(
     onFilterSelected: (ChatFilter) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val inactiveBg = if (isDark) JayraSearchDark else JayraSearchLight
 
     LazyRow(
@@ -182,7 +181,7 @@ fun ChatItemRow(
     onOpenInfo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val nameColor = if (isDark) Color.White else Color.Black
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
     var showMenu by remember { mutableStateOf(false) }

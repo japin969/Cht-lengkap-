@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,7 +82,7 @@ fun CreatePollScreen(
     val correctIndex by viewModel.correctOptionIndex.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val cardBg = if (isDark) Color(0xFF242F3D) else Color.White

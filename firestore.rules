@@ -458,7 +458,8 @@ service cloud.firestore {
              (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
              (!('timeFormatted' in data) || (data.timeFormatted is string && data.timeFormatted.size() <= 64)) &&
              (!('timestamp' in data) || data.timestamp is int || isValidServerTimestamp(data.timestamp)) &&
-             (!('status' in data) || (data.status is string && data.status.size() <= 32));
+             (!('status' in data) || (data.status is string && data.status.size() <= 32)) &&
+             (!('thinkText' in data) || (data.thinkText is string && data.thinkText.size() <= 16384));
     }
 
     match /assistant_chats/{userId}/messages/{messageId} {
@@ -470,7 +471,7 @@ service cloud.firestore {
                        isValidId(messageId) &&
                        request.auth.uid == userId &&
                        incoming().keys().hasAll(['senderId', 'text']) &&
-                       incoming().keys().hasOnly(['id', 'senderId', 'senderName', 'text', 'timeFormatted', 'timestamp', 'status']) &&
+                       incoming().keys().hasOnly(['id', 'senderId', 'senderName', 'text', 'timeFormatted', 'timestamp', 'status', 'thinkText']) &&
                        isValidAssistantMessage(incoming());
 
       allow update: if false;

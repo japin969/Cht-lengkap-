@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -131,7 +130,7 @@ fun AddMemberContent(
     onBack: () -> Unit,
     onRetry: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val selectedCount = selectedUserIds.size
@@ -418,7 +417,7 @@ private fun AvailableContactsList(
     selectedUserIds: Set<String>,
     onToggleUser: (String) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val dividerColor = if (isDark) Color(0xFF1E2732) else Color(0xFFE8E8E8)
 
     LazyColumn(
@@ -450,7 +449,7 @@ private fun ContactSelectableRow(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val textColor = if (isDark) Color.White else Color(0xFF1F1F1F)
     val selectedBg = if (isDark) Color(0xFF1A3A5C) else Color(0xFFE3F2FD)
     val defaultBg = if (isDark) JayraDarkChatBg else JayraLightChatBg

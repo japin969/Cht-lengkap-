@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -126,7 +125,7 @@ fun RichTextEditor(
     config: RichTextEditorConfig = RichTextEditorConfig(),
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val containerBg = if (isDark) JayraInputDark else JayraInputLight
     val fieldBg = if (isDark) JayraSearchDark else JayraSearchLight
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight

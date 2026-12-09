@@ -2,7 +2,6 @@ package com.jayra.app.ui.auth
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +55,7 @@ fun CountryPickerDialog(
     onCountrySelected: (Country) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val containerColor = if (isDark) JayraCardDark else JayraCardLight
     val textColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight

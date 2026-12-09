@@ -11,7 +11,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -207,7 +206,7 @@ fun ChatRoomContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF7F7FA)
     val headerForeground = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
     val chatBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)

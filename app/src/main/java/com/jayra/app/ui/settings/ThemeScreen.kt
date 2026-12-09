@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,7 +91,7 @@ fun ThemeContent(
     onDynamicColorToggle: (Boolean) -> Unit,
     onAccentColorSelect: (Long) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val cardBg = if (isDark) JayraCardDark else JayraCardLight

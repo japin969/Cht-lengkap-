@@ -11,7 +11,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -141,7 +140,7 @@ fun ForwardContent(
     onCommentChange: (String) -> Unit,
     onConfirmForward: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val cardBg = if (isDark) JayraCardDark else JayraCardLight
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
@@ -280,7 +279,7 @@ fun ForwardTopBar(
     onClearSelection: () -> Unit,
     onSearchQueryChange: (String) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val searchBg = if (isDark) JayraSearchDark else JayraSearchLight
     val searchTextColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
@@ -400,7 +399,7 @@ fun ForwardTopBar(
 
 @Composable
 fun ForwardSourcePreviewBanner(sourceMessage: Message) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bannerBg = if (isDark) JayraInputDark else JayraCardLight
     val textColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
     val authorLabel = sourceMessage.forwardedFrom?.takeIf { it.isNotBlank() }
@@ -456,7 +455,7 @@ fun ForwardChatItemRow(
     onToggle: () -> Unit
 ) {
     val context = LocalContext.current
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val baseBg = if (isDark) JayraCardDark else JayraCardLight
     val rowBg by animateColorAsState(
         targetValue = if (isSelected) JayraBlue.copy(alpha = 0.10f) else baseBg,
@@ -578,7 +577,7 @@ fun ForwardBottomActionBar(
     onCommentChange: (String) -> Unit,
     onConfirmForward: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val barBg = if (isDark) JayraInputDark else JayraInputLight
     val fieldBg = if (isDark) JayraSearchDark else JayraSearchLight
     val textColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)

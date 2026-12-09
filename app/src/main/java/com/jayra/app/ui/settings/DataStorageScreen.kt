@@ -3,7 +3,6 @@ package com.jayra.app.ui.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,7 +98,7 @@ fun DataStorageContent(
     onToggle: (String, Boolean) -> Unit,
     onRetry: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val cardBg = if (isDark) JayraCardDark else JayraCardLight
@@ -350,7 +349,7 @@ private fun StorageCategoryItem(
     onClick: () -> Unit,
     showSeparator: Boolean = true
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color.White else Color.Black
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
 
@@ -411,7 +410,7 @@ private fun StorageToggleItem(
     onCheckedChange: (Boolean) -> Unit,
     showSeparator: Boolean = true
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color.White else Color.Black
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
 

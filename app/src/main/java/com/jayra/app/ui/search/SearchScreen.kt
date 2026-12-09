@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -131,7 +130,7 @@ fun SearchContent(
     onBack: () -> Unit,
     onResultClick: (SearchResult) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val focusRequester = remember { FocusRequester() }
@@ -308,7 +307,7 @@ private fun SearchResultsList(
     searchQuery: String,
     onResultClick: (SearchResult) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val dividerColor = if (isDark) Color(0xFF1E2732) else Color(0xFFE8E8E8)
 
     LazyColumn(
@@ -339,7 +338,7 @@ private fun SearchResultRow(
     searchQuery: String,
     onClick: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val textColor = if (isDark) Color.White else Color(0xFF1F1F1F)
     val highlightBg = if (isDark) Color(0xFF34495E) else Color(0xFFFFF9C4)
     val highlightColor = if (isDark) JayraBlue else Color(0xFF1A73E8)

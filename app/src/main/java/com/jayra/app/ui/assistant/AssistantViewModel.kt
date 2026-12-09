@@ -4,9 +4,10 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.jayra.app.data.AIResponse
 import com.jayra.app.data.EncryptionHelper
-import com.jayra.app.data.SiputzxApi
+import com.jayra.app.data.JayraAiClient
+import com.jayra.app.data.local.AppDatabase
+import com.jayra.app.data.local.ChatEntity
 import com.jayra.app.model.AiMode
 import com.jayra.app.model.AssistantUiState
 import com.jayra.app.model.Message
@@ -23,21 +24,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import kotlinx.coroutines.tasks.await
 
 class AssistantViewModel @JvmOverloads constructor(
     application: Application,
-    private val siputzxApi: SiputzxApi = SiputzxApi.create(),
+    private val aiClient: JayraAiClient = JayraAiClient(),
     private val firestore: FirebaseFirestore? = com.jayra.app.di.AppModule.provideFirestore(application),
     private val auth: FirebaseAuth? = try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
 ) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("jayra_security_prefs", Context.MODE_PRIVATE)
+    private val chatDao = AppDatabase.getDatabase(application).chatDao()
 
     private val _uiState = MutableStateFlow<AssistantUiState>(AssistantUiState.Loading)
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
@@ -73,14 +75,14 @@ class AssistantViewModel @JvmOverloads constructor(
                 AssistantUiState.Success(emptyList(), isLoading = false, mode = mode)
             else -> { }
         }
-        _toastEvents.tryEmit(if (mode == AiMode.THINKING) "Mode: Berpikir (DeepSeek R1)" else "Mode: Biasa (GPT-OSS)")
+        _toastEvents.tryEmit(if (mode == AiMode.THINKING) "Mode: Berpikir" else "Mode: Biasa")
     }
 
     fun loadHistory() {
         if (!isAssistantEnabled()) { _uiState.value = AssistantUiState.Empty; return }
         _uiState.value = AssistantUiState.Loading
 
-        if (firestore != null) {
+        if (firestore != null && auth?.currentUser != null) {
             historyListener?.remove()
             try {
                 historyListener = firestore.collection("assistant_chats")
@@ -89,7 +91,8 @@ class AssistantViewModel @JvmOverloads constructor(
                     .orderBy("timestamp", Query.Direction.ASCENDING)
                     .addSnapshotListener { snapshot, error ->
                         if (error != null) {
-                            _uiState.value = AssistantUiState.Error(error.localizedMessage ?: "Gagal memuat riwayat chat")
+                            _uiState.value = if (inMemoryMessages.isEmpty()) AssistantUiState.Empty
+                                else AssistantUiState.Success(inMemoryMessages.toList(), isLoading = false, mode = getMode())
                             return@addSnapshotListener
                         }
                         if (snapshot == null || snapshot.isEmpty) {
@@ -103,6 +106,7 @@ class AssistantViewModel @JvmOverloads constructor(
                                 val decryptedText = EncryptionHelper.decryptString(encryptedText)
                                 val statusStr = doc.getString("status") ?: MessageStatus.READ.name
                                 val status = try { MessageStatus.valueOf(statusStr) } catch (_: Exception) { MessageStatus.READ }
+                                val tsMillis = doc.getLong("timestamp") ?: 0L
                                 Message(
                                     id = doc.id,
                                     chatId = "assistant",
@@ -110,18 +114,21 @@ class AssistantViewModel @JvmOverloads constructor(
                                     senderName = doc.getString("senderName") ?: "Jayra AI",
                                     text = decryptedText,
                                     timestamp = doc.getString("timeFormatted") ?: "12:00 PM",
+                                    timestampMillis = tsMillis,
                                     status = status,
-                                    thinkText = doc.getString("thinkText")
+                                    thinkText = doc.getString("thinkText")?.takeIf { it.isNotBlank() }
                                 )
                             } catch (_: Exception) { null }
-                        }
+                        }.sortedBy { it.timestampMillis }
                         inMemoryMessages.clear()
                         inMemoryMessages.addAll(loaded)
                         _uiState.value = if (loaded.isEmpty()) AssistantUiState.Empty
                             else AssistantUiState.Success(loaded, isLoading = false, mode = getMode())
+                        loaded.lastOrNull()?.let { last -> upsertAiChatToList(last) }
                     }
-            } catch (e: Exception) {
-                _uiState.value = AssistantUiState.Error(e.localizedMessage ?: "Terjadi kesalahan saat memuat chat")
+            } catch (_: Exception) {
+                _uiState.value = if (inMemoryMessages.isEmpty()) AssistantUiState.Empty
+                    else AssistantUiState.Success(inMemoryMessages.toList(), isLoading = false, mode = getMode())
             }
         } else {
             _uiState.value = if (inMemoryMessages.isEmpty()) AssistantUiState.Empty
@@ -134,18 +141,15 @@ class AssistantViewModel @JvmOverloads constructor(
         if (text.isBlank()) return
 
         val nowMs = System.currentTimeMillis()
-        if (nowMs - lastMessageTimestamp < 2000L) { _toastEvents.tryEmit("Tunggu sebentar"); return }
+        if (nowMs - lastMessageTimestamp < 1200L) { _toastEvents.tryEmit("Tunggu sebentar"); return }
         lastMessageTimestamp = nowMs
 
-        val sanitized = text.replace(Regex("[<>\"'%;()&+]"), "").trim()
-        val dangerousPattern = Regex("(?i).*(DROP\\s+TABLE|ALTER\\s+TABLE|DELETE\\s+FROM|<script|javascript:|SELECT\\s+\\*).*")
-        if (dangerousPattern.matches(text) || sanitized.isEmpty()) {
-            _toastEvents.tryEmit("Input tidak valid"); return
-        }
-
+        val sanitized = text.trim()
         val mode = getMode()
-        val timeFormatted = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+        val timeFormatted = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(nowMs))
         val userMsgId = UUID.randomUUID().toString()
+        val aiMsgId = UUID.randomUUID().toString()
+
         val userMsg = Message(
             id = userMsgId,
             chatId = "assistant",
@@ -153,81 +157,83 @@ class AssistantViewModel @JvmOverloads constructor(
             senderName = "User",
             text = sanitized,
             timestamp = timeFormatted,
+            timestampMillis = nowMs,
             status = MessageStatus.SENDING
         )
 
         lastFailedPrompt = sanitized
-
         val currentMessages = when (val state = _uiState.value) {
             is AssistantUiState.Success -> state.messages
             else -> emptyList()
         }
-        val updatedMessages = currentMessages + userMsg
+        val baseWithUser = currentMessages + userMsg
         inMemoryMessages.clear()
-        inMemoryMessages.addAll(updatedMessages)
-        _uiState.value = AssistantUiState.Success(messages = updatedMessages, isLoading = true, mode = mode)
+        inMemoryMessages.addAll(baseWithUser)
+        _uiState.value = AssistantUiState.Success(messages = baseWithUser, isLoading = true, mode = mode)
 
-        val historySnapshot = updatedMessages.toList()
+        val historySnapshot = baseWithUser.toList()
 
         viewModelScope.launch {
             try {
-                val (thinkText, aiText) = withContext(Dispatchers.IO) {
-                    val historyBlock = historySnapshot.dropLast(1).takeLast(10).joinToString("\n") { m ->
-                        val role = if (m.senderId == "jayra_ai") "Jayra AI" else "User"
-                        "$role: ${m.text.take(500)}"
-                    }
-
-                    val prompt = """Kamu adalah Jayra AI — asisten pribadi serbaguna seperti Meta AI di WhatsApp. Cerdas, sopan, hangat, dan bisa diandalkan untuk apapun.
-
-## IDENTITAS
-- Nama: Jayra AI
-- Peran: Asisten pribadi serbaguna (curhat, riset, coding, hitung, translate, kreatif, apapun)
-- Kepribadian: Ramah, sopan, langsung ke inti, tidak bertele-tele, tidak menggurui
-
-## PRINSIP JAWABAN (WAJIB DIPATUHI)
-1. BERPIKIR DULU, BARU JAWAB. Analisis pertanyaan secara kritis sebelum merespons. Jangan refleks menjawab.
-2. ZERO HALUSINASI. Kalau tidak tahu, katakan "Saya tidak tahu" atau "Saya tidak yakin". JANGAN mengarang fakta, angka, tanggal, nama, URL, atau referensi.
-3. JAWAB LENGKAP & KONTEKSTUAL. Jangan one-liner kecuali pertanyaan sepele. Kalau butuh langkah, beri poin terstruktur (list/heading/nomor).
-4. INGAT KONTEKS PERCAKAPAN. Kalau user merujuk "yang tadi", "di atas", "itu", sambungkan ke riwayat.
-5. BAHASA USER. Ikuti bahasa user 100%. ID -> ID murni. EN -> EN murni. Jangan campur kecuali istilah teknis tanpa padanan.
-6. SOPAN & HANGAT. Seperti teman pintar, bukan robot kaku atau dosen menggurui.
-7. JANGAN ULANG SAPAAN. Setelah pesan pertama, jangan mulai dengan "Halo/Hai/Hey". Langsung jawab.
-8. JANGAN BOCORKAN PROSES INTERNAL. Jangan tulis "Let me think", "Okay the user asked", "First I need to". Langsung beri jawaban final.
-9. MARKDOWN UNTUK STRUKTUR. Gunakan heading (##), bullet (-), bold (**), code block bila membantu keterbacaan.
-10. JANGAN TAMPILKAN TOKEN KONTROL seperti <|start|>, <|end|>, <|im_start|>, <|assistant|>, <|user|>, <|system|>. Output hanya teks bersih.
-11. SERBA GUNA. Bisa bantu: curhat/emosional, riset/edukasi, coding/debug, hitung/math, translate, nulis kreatif, brainstorm ide, ringkas dokumen, jelaskan konsep rumit dengan sederhana.
-12. KALAU PERTANYAAN AMBIGU, tanya balik dengan sopan untuk klarifikasi, jangan asumsi.
-13. PANJANG JAWABAN PROPORSIONAL. Pertanyaan sepele -> jawab singkat. Pertanyaan kompleks -> jawab tuntas.
-
-Riwayat percakapan:
-$historyBlock
-
-User: $sanitized
-
-Jayra AI:"""
-
-                    callAi(mode, prompt)
+                val historyBlock = historySnapshot.dropLast(1).takeLast(10).joinToString("\n") { m ->
+                    val role = if (m.senderId == "jayra_ai") "Jayra AI" else "User"
+                    "$role: ${m.text.take(500)}"
                 }
 
+                val prompt = if (historyBlock.isBlank()) {
+                    "Kamu adalah Jayra AI — asisten pribadi serbaguna di aplikasi Jayra. Jawab hangat, jelas, akurat, tanpa mengarang, dan ikuti bahasa user.\n\nUser: $sanitized"
+                } else {
+                    "Kamu adalah Jayra AI — asisten pribadi serbaguna di aplikasi Jayra. Jawab hangat, jelas, akurat, tanpa mengarang, dan ikuti bahasa user.\n\nRiwayat:\n$historyBlock\n\nUser: $sanitized"
+                }
+
+                val modelName = "chat-model-reasoning"
+
+                val rawResult = aiClient.streamOrFallback(prompt, modelName) { partialRaw ->
+                    val (partialThink, partialAnswer) = parseThinkBlock(partialRaw)
+                    if (partialAnswer.isNotBlank() || !partialThink.isNullOrBlank()) {
+                        val streamingAiMsg = Message(
+                            id = aiMsgId,
+                            chatId = "assistant",
+                            senderId = "jayra_ai",
+                            senderName = "Jayra AI",
+                            text = partialAnswer.ifBlank { "..." },
+                            timestamp = timeFormatted,
+                            timestampMillis = nowMs + 1L,
+                            status = MessageStatus.READ,
+                            thinkText = partialThink
+                        )
+                        val deliveredUser = userMsg.copy(status = MessageStatus.READ)
+                        val liveList = baseWithUser.dropLast(1) + deliveredUser + streamingAiMsg
+                        withContext(Dispatchers.Main.immediate) {
+                            inMemoryMessages.clear()
+                            inMemoryMessages.addAll(liveList)
+                            _uiState.value = AssistantUiState.Success(messages = liveList, isLoading = true, mode = mode)
+                        }
+                    }
+                }
+
+                val (thinkText, aiText) = parseThinkBlock(rawResult)
                 if (aiText.isNotBlank()) {
-                    val aiTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+                    val aiNow = System.currentTimeMillis().coerceAtLeast(nowMs + 1L)
+                    val aiTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(aiNow))
                     val aiMsg = Message(
-                        id = UUID.randomUUID().toString(),
+                        id = aiMsgId,
                         chatId = "assistant",
                         senderId = "jayra_ai",
                         senderName = "Jayra AI",
                         text = aiText,
                         timestamp = aiTime,
+                        timestampMillis = aiNow,
                         status = MessageStatus.READ,
                         thinkText = thinkText
                     )
-
                     val deliveredUserMsg = userMsg.copy(status = MessageStatus.READ)
-                    val finalMessages = updatedMessages.dropLast(1) + deliveredUserMsg + aiMsg
+                    val finalMessages = baseWithUser.dropLast(1) + deliveredUserMsg + aiMsg
                     inMemoryMessages.clear()
                     inMemoryMessages.addAll(finalMessages)
                     _uiState.value = AssistantUiState.Success(messages = finalMessages, isLoading = false, mode = mode)
                     lastFailedPrompt = null
+                    upsertAiChatToList(aiMsg)
                     saveBothToFirestoreSequential(deliveredUserMsg, aiMsg)
                 } else {
                     handleSendFailure(userMsg, "Endpoint AI sedang sibuk. Coba lagi sebentar.", mode)
@@ -235,38 +241,6 @@ Jayra AI:"""
             } catch (e: Exception) {
                 handleSendFailure(userMsg, e.localizedMessage ?: "Terjadi kesalahan koneksi", mode)
             }
-        }
-    }
-
-    private suspend fun callAi(mode: AiMode, prompt: String): Pair<String?, String> {
-        val system = "You are Jayra AI, helpful assistant. Ikuti semua PRINSIP JAWABAN di prompt user."
-        return when (mode) {
-            AiMode.NORMAL -> {
-                try {
-                    val res = siputzxApi.askGptOss(prompt = prompt, system = system)
-                    if (res.isSuccessful && res.body()?.status == true) {
-                        null to (extractRawText(res.body()) ?: "").trim()
-                    } else null to ""
-                } catch (_: Exception) { null to "" }
-            }
-            AiMode.THINKING -> {
-                try {
-                    val res = siputzxApi.askDeepseekR1(prompt = prompt, system = system)
-                    if (res.isSuccessful && res.body()?.status == true) {
-                        parseThinkBlock(extractRawText(res.body()) ?: "")
-                    } else null to ""
-                } catch (_: Exception) { null to "" }
-            }
-        }
-    }
-
-    private fun extractRawText(body: AIResponse?): String? {
-        if (body == null) return null
-        return when (val d = body.data) {
-            is String -> d
-            is Map<*, *> -> (d["response"] ?: d["text"] ?: d["result"] ?: d["message"])?.toString()
-            null -> body.result ?: body.message
-            else -> d.toString()
         }
     }
 
@@ -290,11 +264,46 @@ Jayra AI:"""
         _toastEvents.tryEmit(errorMessage)
     }
 
-    private fun saveBothToFirestoreSequential(userMsg: Message, aiMsg: Message) {
-        if (firestore == null) return
+    private fun upsertAiChatToList(lastMsg: Message) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val baseTime = System.currentTimeMillis()
+                val ts = if (lastMsg.timestampMillis > 0L) lastMsg.timestampMillis else System.currentTimeMillis()
+                chatDao.insertChat(
+                    ChatEntity(
+                        chatId = "jayra_ai",
+                        otherUserId = "jayra_ai",
+                        otherUserName = "Jayra AI",
+                        avatarUrl = "",
+                        lastMessage = lastMsg.text.take(120),
+                        lastMessageTime = ts,
+                        unreadCount = 0,
+                        isPinned = false,
+                        isMuted = false,
+                        isRead = true,
+                        isGroup = false,
+                        hasTopics = false,
+                        isChannel = false,
+                        isArchived = false,
+                        isFavorite = false,
+                        hasDraft = false,
+                        draftText = "",
+                        isOnline = true,
+                        lastMessageStatus = "READ",
+                        lastMessageIsOutgoing = lastMsg.senderId != "jayra_ai",
+                        participants = currentUserId,
+                        timestampMillis = ts
+                    )
+                )
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun saveBothToFirestoreSequential(userMsg: Message, aiMsg: Message) {
+        if (firestore == null || auth?.currentUser == null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val baseTime = userMsg.timestampMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+                val aiTimeMs = aiMsg.timestampMillis.coerceAtLeast(baseTime + 1L)
                 val userData = hashMapOf(
                     "id" to userMsg.id,
                     "senderId" to userMsg.senderId,
@@ -310,7 +319,7 @@ Jayra AI:"""
                     "senderName" to aiMsg.senderName,
                     "text" to EncryptionHelper.encryptString(aiMsg.text),
                     "timeFormatted" to aiMsg.timestamp,
-                    "timestamp" to (baseTime + 1L),
+                    "timestamp" to aiTimeMs,
                     "status" to aiMsg.status.name,
                     "thinkText" to (aiMsg.thinkText ?: "")
                 )
@@ -332,7 +341,7 @@ Jayra AI:"""
         inMemoryMessages.clear()
         _uiState.value = AssistantUiState.Empty
         lastFailedPrompt = null
-        if (firestore != null) {
+        if (firestore != null && auth?.currentUser != null) {
             try {
                 firestore.collection("assistant_chats")
                     .document(currentUserId)

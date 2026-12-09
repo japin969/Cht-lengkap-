@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +62,7 @@ fun InfoProfileHeader(
     onAvatarClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val headerBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val nameColor = Color.White
 
@@ -143,7 +142,7 @@ fun InfoActionGrid(
     onAction3Click: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val cardBg = if (isDark) JayraCardDark else JayraCardLight
 
     Row(
@@ -216,7 +215,7 @@ fun InfoSettingRow(
     titleColor: Color? = null,
     testTag: String = ""
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val defaultTitleColor = if (isDark) Color.White else Color.Black
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
 
@@ -285,7 +284,7 @@ fun InfoSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     showSeparator: Boolean = true
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color.White else Color.Black
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
 
@@ -349,7 +348,7 @@ fun ShimmerCardList(cardCount: Int = 5) {
         label = "shimmer_anim"
     )
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val shimmerColors = if (isDark) {
         listOf(Color(0xFF232E3C), Color(0xFF2E3D4F), Color(0xFF232E3C))
     } else {

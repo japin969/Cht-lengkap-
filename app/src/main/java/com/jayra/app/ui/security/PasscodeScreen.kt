@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,7 +72,7 @@ fun PasscodeScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
 
@@ -175,7 +174,7 @@ fun PasscodeContent(
     onBiometricClick: () -> Unit,
     onForgotPasswordClick: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val numberPadBg = if (isDark) JayraCardDark else JayraCardLight
     val numberTextColor = if (isDark) Color.White else Color(0xFF222222)
 

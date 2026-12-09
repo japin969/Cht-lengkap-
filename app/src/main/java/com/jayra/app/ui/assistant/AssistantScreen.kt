@@ -17,7 +17,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -145,7 +144,7 @@ fun AssistantScreenContent(
     onClearHistory: () -> Unit,
     onModeChange: (AiMode) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     var showMenu by remember { mutableStateOf(false) }
@@ -379,7 +378,7 @@ fun AssistantScreenContent(
 
 @Composable
 private fun UserMessageBubble(message: Message, modifier: Modifier = Modifier) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bubbleBg = if (isDark) JayraBubbleOutDark else JayraBubbleOutLight
     val textColor = if (isDark) Color.White else Color.Black
 
@@ -421,7 +420,7 @@ private fun UserMessageBubble(message: Message, modifier: Modifier = Modifier) {
 
 @Composable
 private fun AiMessageBubble(message: Message, modifier: Modifier = Modifier) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bubbleBg = if (isDark) JayraBubbleInDark else JayraBubbleInLight
     val textColor = if (isDark) Color.White else Color.Black
     var thinkExpanded by remember(message.id) { mutableStateOf(false) }
@@ -529,7 +528,7 @@ private fun AiMessageBubble(message: Message, modifier: Modifier = Modifier) {
 
 @Composable
 private fun TypingIndicatorBubble(modifier: Modifier = Modifier) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bubbleBg = if (isDark) JayraBubbleInDark else JayraBubbleInLight
 
     Row(
@@ -595,7 +594,7 @@ private fun AssistantInputBar(
     onSend: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val inputBarBg = if (isDark) JayraInputDark else JayraInputLight
     val textColor = if (isDark) Color.White else Color.Black
 
@@ -734,7 +733,7 @@ private fun AssistantErrorState(
 
 @Composable
 private fun AssistantShimmerLoading(modifier: Modifier = Modifier) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val baseColor = if (isDark) Color(0xFF233040) else Color(0xFFD8DFE5)
     val highlightColor = if (isDark) Color(0xFF324357) else Color(0xFFE8EEF3)
 

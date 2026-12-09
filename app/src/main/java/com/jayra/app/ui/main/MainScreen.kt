@@ -48,7 +48,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import com.jayra.app.util.glassSurfaceV2
 import com.jayra.app.ui.theme.LiquidGlassSpecV2
 import com.jayra.app.util.GlassEffectPrefs
@@ -356,7 +355,7 @@ fun MainScreen(
         }
     }
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val showBottomBar = currentRoute in MainViewModel.BOTTOM_BAR_ROUTES && currentUser != null
     val navCoroutineScope = rememberCoroutineScope()
@@ -569,7 +568,7 @@ fun JayraBottomNavigationBar(
     onItemClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val barBgColor = if (isDark) androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.9f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f)
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
 
@@ -582,7 +581,7 @@ fun JayraBottomNavigationBar(
             .navigationBarsPadding()
             .testTag("jayra_bottom_navigation_bar")
     ) {
-        val navBgDark = isSystemInDarkTheme()
+        val navBgDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
         val navBgTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
         val navBgSpec = remember(navBgTier, navBgDark) { LiquidGlassSpecV2.forTier(navBgTier, navBgDark) }
         val navBgSolid = if (navBgDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
@@ -728,7 +727,7 @@ private fun MainNavigationGraph(
         navController = navController,
         startDestination = MainViewModel.ROUTE_SPLASH,
         modifier = modifier.background(
-            if (isSystemInDarkTheme()) JayraDarkChatBg else JayraLightChatBg
+            if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) JayraDarkChatBg else JayraLightChatBg
         ),
         enterTransition = {
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
@@ -833,7 +832,11 @@ private fun MainNavigationGraph(
                 ChatListScreen(
                     onArchivedClick = { navController.navigate("archived_chats") },
                     onChatClick = { chatId ->
-                        navController.navigate("chat/$chatId")
+                        if (chatId == "jayra_ai" || chatId == "assistant") {
+                            navController.navigate("assistant")
+                        } else {
+                            navController.navigate("chat/$chatId")
+                        }
                     },
                     onContactInfoClick = { targetId ->
                         navigateToInfo(targetId)
@@ -1462,7 +1465,7 @@ private fun MainScreenPreviewContent(
     selectedRoute: String,
     unreadCount: Int
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val textColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
     val previewTabs = listOf(

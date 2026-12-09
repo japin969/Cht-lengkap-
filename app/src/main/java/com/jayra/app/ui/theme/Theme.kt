@@ -22,6 +22,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,9 +125,11 @@ private fun animateJayraColorScheme(targetScheme: ColorScheme): ColorScheme {
     )
 }
 
+val LocalJayraDarkTheme = compositionLocalOf { true }
+
 @Composable
 fun JayraTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     primaryColorOverride: Color? = null,
     content: @Composable () -> Unit
 ) {
@@ -144,7 +147,8 @@ fun JayraTheme(
         shapes = JayraShapes
     ) {
         CompositionLocalProvider(
-            LocalTextStyle provides TextStyle(fontFamily = SFProFontFamily)
+            LocalTextStyle provides TextStyle(fontFamily = SFProFontFamily),
+            LocalJayraDarkTheme provides darkTheme
         ) {
             content()
         }
@@ -154,7 +158,7 @@ fun JayraTheme(
 // Backward compatibility alias
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {

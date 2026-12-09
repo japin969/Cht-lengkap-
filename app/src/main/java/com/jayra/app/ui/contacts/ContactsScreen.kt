@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -173,7 +172,7 @@ fun ContactsScreenContent(
     onBlockContact: (String) -> Unit,
     onFabClick: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraCardDark else JayraCardLight
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -413,7 +412,7 @@ fun ContactsScreenContent(
 
 @Composable
 fun SectionHeader(title: String, isPrimary: Boolean) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val textColor = if (isPrimary) JayraBlue else JayraSubtext
     val bg = if (isDark) JayraCardDark else JayraCardLight
 
@@ -443,7 +442,7 @@ fun ContactItemRow(
     onToggleMute: () -> Unit,
     onBlockUser: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val itemBg = if (isDark) JayraCardDark else JayraCardLight
     val textColor = if (isDark) Color.White else Color.Black
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
@@ -699,7 +698,7 @@ fun ContactsShimmerList() {
         label = "contacts_shimmer_alpha"
     )
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val shimmerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -770,7 +769,7 @@ fun ContactsEmptyState(onAddClick: () -> Unit) {
             text = "Belum Ada Kontak",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = if (isSystemInDarkTheme()) Color.White else Color.Black
+            color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) Color.White else Color.Black
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -906,62 +905,6 @@ fun AddContactDialog(
             }
 
             Spacer(modifier = Modifier.height(20.dp))
-
-            if (myJayraId.isNotBlank()) {
-                androidx.compose.material3.Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    color = com.jayra.app.ui.theme.IOSGray5Dark,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(myJayraId))
-                            android.widget.Toast.makeText(context, "ID $myJayraId disalin", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "ID JAYRA KAMU",
-                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = com.jayra.app.ui.theme.IOSSecondaryLabelDark,
-                                letterSpacing = 0.6.sp
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = myJayraId,
-                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = com.jayra.app.ui.theme.IOSLabelDark,
-                                letterSpacing = 1.5.sp
-                            )
-                        }
-                        androidx.compose.material3.Surface(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                            color = com.jayra.app.ui.theme.IOSBlueDark.copy(alpha = 0.16f)
-                        ) {
-                            Text(
-                                text = "Salin",
-                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = com.jayra.app.ui.theme.IOSBlueDark,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
 
             Text(
                 text = "MASUKKAN 8 DIGIT ID TEMAN",

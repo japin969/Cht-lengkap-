@@ -43,7 +43,6 @@ import com.jayra.app.ui.theme.IOSSystemGroupedBackground
 import com.jayra.app.ui.theme.IOSSystemGroupedBackgroundDark
 import com.jayra.app.ui.theme.IOSSecondaryLabel
 import com.jayra.app.ui.theme.IOSSecondaryLabelDark
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.remember
 import androidx.compose.material.icons.rounded.Archive
 import com.jayra.app.ui.viewmodel.ChatListViewModel
@@ -56,7 +55,7 @@ fun ArchivedChatsScreen(
 ) {
     BackHandler { onBack() }
     val archived by viewModel.archivedChats.collectAsStateWithLifecycle()
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val tier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
     val spec = remember(tier, isDark) { LiquidGlassSpecV2.forTier(tier, isDark) }
     val navBg = if (isDark) IOSNavBarDark else IOSNavBarLightOpaque

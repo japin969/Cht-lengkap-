@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -223,7 +222,7 @@ fun CreateGroupContent(
     onRemoveMember: (String) -> Unit,
     onCreateGroup: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val tint = if (isDark) IOS_BLUE_DARK else IOS_BLUE_LIGHT
     val bg = if (isDark) IOS_BG_DARK else IOS_BG_LIGHT
     val cardBg = if (isDark) IOS_GROUPED_DARK else IOS_GROUPED_LIGHT

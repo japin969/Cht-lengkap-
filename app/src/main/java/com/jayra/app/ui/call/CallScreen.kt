@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -165,7 +164,7 @@ fun CallScreenContent(
     onEndCall: () -> Unit,
     onRetry: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     var showAddParticipantDialog by remember { mutableStateOf(false) }
 
     val availableContacts = when (uiState) {
@@ -825,7 +824,7 @@ private fun VoiceCallLayout(
     onOpenAddParticipant: () -> Unit,
     onEndCall: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bg = if (isDark) JayraDarkTopBar else JayraLightTopBar
 
     val transition = rememberInfiniteTransition(label = "pulse_connecting_voice")
@@ -1128,7 +1127,7 @@ private fun AddCallParticipantDialog(
     onSelectContact: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val containerColor = if (isDark) JayraCardDark else JayraCardLight
     val textColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight

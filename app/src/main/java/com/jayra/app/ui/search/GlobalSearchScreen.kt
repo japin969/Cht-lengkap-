@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalDensity
 import com.jayra.app.ui.theme.SFProFontFamily
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -199,7 +198,7 @@ fun GlobalSearchContent(
     onBackClick: () -> Unit,
     onResultClick: (SearchResultType, String) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val listSurfaceBg = if (isDark) JayraCardDark else JayraCardLight
 
@@ -311,7 +310,7 @@ fun GlobalSearchTopBar(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarColor = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val searchFieldBg = if (isDark) JayraSearchDark else JayraSearchLight
     val inputTextColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
@@ -435,7 +434,7 @@ fun GlobalSearchFilterRow(
     onResetFilter: () -> Unit = { onFilterSelected(SearchFilter.ALL) },
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val spec = LiquidGlassSpecV2.forTier(GlassEffectPrefs.resolveTier(), isDark)
     val unselectedSolid = if (isDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
 
@@ -528,7 +527,7 @@ fun GlobalSearchResultsList(
     onResultClick: (SearchResultType, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
     val density = LocalDensity.current
     var populatedVisible by remember { mutableStateOf(false) }
@@ -620,7 +619,7 @@ fun GlobalSearchChatItemRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val primaryTextColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
 
     Row(
@@ -697,7 +696,7 @@ fun GlobalSearchMessageItemRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val primaryTextColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
 
     Row(
@@ -775,7 +774,7 @@ fun GlobalSearchContactItemRow(
     onMessageIconClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val primaryTextColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
     val isOnlineStatus = result.isOnline || result.subtitle.equals("online", ignoreCase = true)
     val statusColor = if (isOnlineStatus) JayraBlue else JayraSubtext
@@ -862,7 +861,7 @@ fun GlobalSearchFileItemRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val primaryTextColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
 
     Row(
@@ -988,7 +987,7 @@ fun GlobalSearchIdleView(
     onClearRecentSearches: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
 
     if (recentSearches.isNotEmpty()) {
@@ -1044,7 +1043,7 @@ private fun RecentSearchesSection(
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
     LazyColumn(
         modifier = modifier
@@ -1106,7 +1105,7 @@ private fun RecentSearchItemRow(
     onSelect: () -> Unit,
     onRemove: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
     Row(
         modifier = Modifier
@@ -1153,7 +1152,7 @@ fun GlobalSearchEmptyView(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
     val sanitizedDisplay = query.trim()
 
@@ -1198,7 +1197,7 @@ fun GlobalSearchShimmerList(
     itemCount: Int = 8,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val baseColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE6E8EC)
     val highlightColor = if (isDark) Color(0xFF3E3E42) else Color(0xFFF7F8FA)
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
@@ -1296,7 +1295,7 @@ fun GlobalSearchErrorView(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
 
     Column(

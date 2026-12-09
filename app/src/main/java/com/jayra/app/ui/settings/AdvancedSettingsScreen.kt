@@ -12,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -135,7 +134,7 @@ fun AdvancedSettingsContent(
     onClearCache: () -> Unit,
     onRetry: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val cardBg = if (isDark) JayraCardDark else JayraCardLight
@@ -403,7 +402,7 @@ private fun SettingToggleItem(
     onCheckedChange: (Boolean) -> Unit,
     showSeparator: Boolean = true
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color.White else Color.Black
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
 
@@ -463,7 +462,7 @@ private fun SettingValueItem(
     onClick: () -> Unit,
     showSeparator: Boolean = true
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDark) Color.White else Color.Black
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
 
@@ -562,7 +561,7 @@ private fun OptionSelectionDialog(
 
 @Composable
 private fun AdvancedSettingsShimmer() {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val baseColor = if (isDark) Color(0xFF233040) else Color(0xFFD8DFE5)
     val highlightColor = if (isDark) Color(0xFF324357) else Color(0xFFE8EEF3)
 

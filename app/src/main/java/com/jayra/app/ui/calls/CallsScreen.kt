@@ -16,7 +16,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -174,7 +173,7 @@ fun CallsScreenContent(
     onContactInfo: (String) -> Unit,
     onFabClick: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraCardDark else JayraCardLight
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -389,7 +388,7 @@ fun CallsTabBar(
     selectedFilter: CallFilter,
     onFilterSelected: (CallFilter) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val barBg = if (isDark) JayraCardDark else JayraCardLight
     val activeColor = JayraBlue
     val inactiveColor = JayraSubtext
@@ -474,7 +473,7 @@ fun CallItemRow(
     onBlockUser: () -> Unit,
     onContactInfo: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val itemBg = if (isDark) JayraCardDark else JayraCardLight
     val textColor = if (isDark) Color.White else Color.Black
     val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
@@ -718,7 +717,7 @@ fun CallsShimmerList() {
         label = "calls_shimmer_alpha"
     )
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val shimmerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -795,7 +794,7 @@ fun CallsEmptyState() {
             text = "Tidak Ada Panggilan Terkini",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = if (isSystemInDarkTheme()) Color.White else Color.Black
+            color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) Color.White else Color.Black
         )
 
         Spacer(modifier = Modifier.height(8.dp))

@@ -7,7 +7,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -153,7 +152,7 @@ fun GroupInfoContent(
     onDeleteGroup: () -> Unit,
     onRetry: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
     val topBarTint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
     val topBarTitle = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)

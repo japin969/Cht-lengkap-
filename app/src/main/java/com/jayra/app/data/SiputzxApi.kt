@@ -23,19 +23,7 @@ interface SiputzxApi {
         @Query("query") query: String
     ): Response<PinterestResponse>
 
-    @GET("api/ai/gptoss120b")
-    suspend fun askGptOss(
-        @Query("prompt") prompt: String,
-        @Query("system") system: String = "You are a helpful assistant.",
-        @Query("temperature") temperature: Float = 0.7f
-    ): Response<AIResponse>
 
-    @GET("api/ai/deepseekr1")
-    suspend fun askDeepseekR1(
-        @Query("prompt") prompt: String,
-        @Query("system") system: String = "You are a helpful assistant.",
-        @Query("temperature") temperature: Float = 0.7f
-    ): Response<AIResponse>
 
     companion object {
         private const val AI_BASE_URL = "https://api.siputzx.my.id/"

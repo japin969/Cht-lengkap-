@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,7 +102,7 @@ fun CallHistoryContent(
     onCallClick: (participantId: String, type: String) -> Unit,
     onRetry: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarColor = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val backgroundColor = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val contentTextColor = if (isDark) Color.White else Color(0xFF222222)

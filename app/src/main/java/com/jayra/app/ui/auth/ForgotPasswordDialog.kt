@@ -1,6 +1,5 @@
 package com.jayra.app.ui.auth
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
@@ -48,7 +47,7 @@ fun ForgotPasswordDialog(
     onDismiss: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val dark = isSystemInDarkTheme()
+    val dark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     var email by rememberSaveable { mutableStateOf(initialEmail) }
     var successMessage by rememberSaveable { mutableStateOf<String?>(null) }
 

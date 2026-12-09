@@ -759,7 +759,8 @@ class ChatRepository(
                             }
                             parsed.copy(text = finalText)
                         }
-                        val entities = msgs.map { toMessageEntity(it) }
+                        val sortedMsgs = msgs.sortedBy { it.timestampMillis }
+                        val entities = sortedMsgs.map { toMessageEntity(it) }
                         messageDao.insertMessages(entities)
                         val incoming = msgs.filter { it.senderId != currentUserId }
                         if (incoming.isNotEmpty()) {
@@ -772,7 +773,7 @@ class ChatRepository(
                                 )
                             }
                         }
-                        trySend(msgs)
+                        trySend(sortedMsgs)
                     } catch (_: Exception) {}
                 }
             }

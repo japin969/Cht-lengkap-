@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,7 +91,7 @@ fun TwoStepVerificationScreen(
     var showEmailDialog by remember { mutableStateOf(false) }
     var errorMessageDialog by remember { mutableStateOf<String?>(null) }
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
 
@@ -218,7 +217,7 @@ fun TwoStepVerificationContent(
     onBiometricToggle: (Boolean) -> Unit,
     onToggle2FA: (Boolean) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val cardBg = if (isDark) JayraCardDark else JayraCardLight
     val textColor = if (isDark) Color.White else Color(0xFF222222)
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight

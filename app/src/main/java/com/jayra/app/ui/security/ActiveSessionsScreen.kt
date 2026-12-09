@@ -3,7 +3,6 @@ package com.jayra.app.ui.security
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,7 +79,7 @@ fun ActiveSessionsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showTerminateAllDialog by remember { mutableStateOf(false) }
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
 
@@ -206,7 +205,7 @@ fun ActiveSessionsContent(
     onEndSession: (String) -> Unit,
     onTerminateAllClick: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val cardBg = if (isDark) JayraCardDark else JayraCardLight
     val separatorColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
 
@@ -273,7 +272,7 @@ fun SessionItemRow(
     onEndSession: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val textColor = if (isDark) Color.White else Color(0xFF222222)
 
     Column(

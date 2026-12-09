@@ -17,7 +17,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -101,7 +100,7 @@ import com.jayra.app.ui.theme.LiquidGlassSpecV2
 
 @Composable
 fun DateSeparator(dateText: String) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bg = if (isDark) Color(0xFF2C2C2E).copy(alpha = 0.88f) else Color(0xFFE5E5EA).copy(alpha = 0.92f)
 
     Box(
@@ -139,7 +138,7 @@ fun MessageBubble(
     onToggleChecklistItem: (String) -> Unit = {},
     onReactionLongClick: (String) -> Unit = {}
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     var showMenu by remember { mutableStateOf(false) }
     val bubbleInteraction = remember { MutableInteractionSource() }
     val bubblePressed by bubbleInteraction.collectIsPressedAsState()
@@ -434,7 +433,7 @@ fun MessageBubble(
 
 @Composable
 fun TypingIndicatorBubble() {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bg = if (isDark) JayraBubbleInDark else JayraBubbleInLight
 
     val infiniteTransition = rememberInfiniteTransition(label = "typing_dots")
@@ -508,7 +507,7 @@ fun ChatInputBar(
     config: RichTextEditorConfig = RichTextEditorConfig(),
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF7F7F9)
     val glassTier = remember(GlassEffectPrefs.enabledState.value) {
         GlassEffectPrefs.resolveTier()

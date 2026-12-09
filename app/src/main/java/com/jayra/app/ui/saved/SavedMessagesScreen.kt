@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -148,7 +147,7 @@ fun SavedMessagesContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val chatBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
     val listState = rememberLazyListState()
     var noteInput by remember { mutableStateOf("") }
@@ -325,7 +324,7 @@ fun SavedMessagesTopBar(
     onToggleSearch: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
     val searchFieldBg = if (isDark) JayraSearchDark else JayraSearchLight
     val searchTextColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
@@ -468,7 +467,7 @@ fun SavedMessagesEmptyCard(
     title: String,
     highlights: List<String>
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val cardBg = if (isDark) JayraCardDark else JayraCardLight
     val titleColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
     val bodyColor = if (isDark) Color(0xFFD1D1D6) else Color(0xFF3A3A3C)

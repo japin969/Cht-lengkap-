@@ -100,7 +100,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import android.view.HapticFeedbackConstants
-import androidx.compose.foundation.isSystemInDarkTheme
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -171,7 +170,7 @@ fun ChatListScreen(
         }
     }
 
-    val bgDark = isSystemInDarkTheme()
+    val bgDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bgTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
     val bgSpec = remember(bgTier, bgDark) { LiquidGlassSpecV2.forTier(bgTier, bgDark) }
     val bgGradient = androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -238,6 +237,13 @@ fun ChatListScreen(
                     )
                 } else Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Jayra AI",
+                        tint = Color(0xFF0A84FF),
+                        modifier = Modifier.size(24.dp).clickable { onAiClick() }
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "New Chat",
                         tint = Color(0xFF007AFF),
@@ -252,7 +258,7 @@ fun ChatListScreen(
                             modifier = Modifier.size(26.dp).clickable { showMenu = true }
                         )
                         val menuTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
-                        val menuDark = isSystemInDarkTheme()
+                        val menuDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
                         val menuSpec = remember(menuTier, menuDark) { LiquidGlassSpecV2.forTier(menuTier, menuDark) }
                         val menuSolid = if (menuDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
                         DropdownMenu(
@@ -300,14 +306,14 @@ fun ChatListScreen(
                 fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.04).sp,
-                color = if (androidx.compose.foundation.isSystemInDarkTheme()) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel,
+                color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 0.dp)
                     .iosGlassEntrance(delayMillis = 45)
             )
             // ========== SEARCH BAR (A3 Glass) ==========
-            val searchIsDark = isSystemInDarkTheme()
+            val searchIsDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
             val searchTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
             val searchSpec = remember(searchTier, searchIsDark) { LiquidGlassSpecV2.forTier(searchTier, searchIsDark) }
             val searchBg = androidx.compose.ui.graphics.Color(0x1F767680)
@@ -331,7 +337,7 @@ fun ChatListScreen(
                         onValueChange = viewModel::onSearchQueryChange,
                         enabled = searchActive,
                         modifier = Modifier.weight(1f).focusRequester(searchFocus),
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = if (androidx.compose.foundation.isSystemInDarkTheme()) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel, fontFamily = com.jayra.app.ui.theme.SFProFontFamily),
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel, fontFamily = com.jayra.app.ui.theme.SFProFontFamily),
                         singleLine = true,
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(IOSBlue),
                         decorationBox = { innerTextField ->
@@ -362,7 +368,7 @@ fun ChatListScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val chipTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
-                val chipDark = isSystemInDarkTheme()
+                val chipDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
                 val chipSpec = remember(chipTier, chipDark) { LiquidGlassSpecV2.forTier(chipTier, chipDark) }
                 val chipSolid = if (chipDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
                 ChatFilter.entries.forEach { filter ->
@@ -419,7 +425,7 @@ fun ChatListScreen(
                                                 text = "Diarsipkan",
                                                 fontSize = 17.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isSystemInDarkTheme()) {
+                                                color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) {
                                                     com.jayra.app.ui.theme.IOSLabelDark
                                                 } else {
                                                     com.jayra.app.ui.theme.IOSLabel
@@ -428,7 +434,7 @@ fun ChatListScreen(
                                             AppText(
                                                 text = "${archivedChats.size} chat",
                                                 fontSize = 14.sp,
-                                                color = if (isSystemInDarkTheme()) {
+                                                color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) {
                                                     IOSSecondaryLabelDark
                                                 } else {
                                                     IOSSecondaryLabel
@@ -491,7 +497,7 @@ fun ChatListScreen(
             ) + fadeOut(tween(200))
         ) {
             val barTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
-            val barDark = isSystemInDarkTheme()
+            val barDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
             val barSpec = remember(barTier, barDark) { LiquidGlassSpecV2.forTier(barTier, barDark) }
             val barBg = if (barDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
             Row(
@@ -528,7 +534,7 @@ fun ChatListScreen(
 @Composable
 @Suppress("UNUSED_PARAMETER")
 fun EmptyState(onStartChat: () -> Unit) {
-    val isDarkEmpty = androidx.compose.foundation.isSystemInDarkTheme()
+    val isDarkEmpty = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val titleColor = if (isDarkEmpty) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel
     val subtitleColor = if (isDarkEmpty) com.jayra.app.ui.theme.IOSSecondaryLabelDark else IOSSecondaryLabel
     Column(
@@ -643,8 +649,8 @@ fun SwipeableChatRow(
                 contentPadding = PaddingValues(0.dp)
             ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                AppText(chat.name, fontSize = 13.sp, color = if (isSystemInDarkTheme()) com.jayra.app.ui.theme.IOSSecondaryLabelDark else IOSSecondaryLabel, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (isSystemInDarkTheme()) com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark else com.jayra.app.ui.theme.IOSSecondarySystemBackground)) {
+                AppText(chat.name, fontSize = 13.sp, color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) com.jayra.app.ui.theme.IOSSecondaryLabelDark else IOSSecondaryLabel, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark else com.jayra.app.ui.theme.IOSSecondarySystemBackground)) {
                 ActionSheetItem(
                     Icons.Rounded.Star,
                     if (chat.isFavorite) "Hapus dari Favorit" else "Favorit",
@@ -657,7 +663,7 @@ fun SwipeableChatRow(
                 ActionSheetItem(Icons.Rounded.Delete, "Hapus", isDestructive = true, showDivider = true) { onDelete(); showMenu = false }
                 }
                 Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (isSystemInDarkTheme()) com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark else com.jayra.app.ui.theme.IOSSecondarySystemBackground).clickable { showMenu = false }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark else com.jayra.app.ui.theme.IOSSecondarySystemBackground).clickable { showMenu = false }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
                     AppText("Batal", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = IOSBlue)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -687,7 +693,7 @@ fun ChatRowContent(
         animationSpec = androidx.compose.animation.core.tween(0),
         label = "row_bg"
     )
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val view = LocalView.current
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.98f else 1f,
@@ -746,7 +752,7 @@ fun ChatRowContent(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    AppText(chat.name, fontWeight = if (chat.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold, fontSize = 17.sp, letterSpacing = (-0.02).sp, color = if (androidx.compose.foundation.isSystemInDarkTheme()) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    AppText(chat.name, fontWeight = if (chat.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold, fontSize = 17.sp, letterSpacing = (-0.02).sp, color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (chat.isPinned) {
                             Icon(Icons.Rounded.PushPin, null, tint = IOSGray2, modifier = Modifier.size(12.dp))
@@ -756,7 +762,7 @@ fun ChatRowContent(
                             Icon(Icons.Rounded.NotificationsOff, null, tint = IOSGray2, modifier = Modifier.size(12.dp))
                             Spacer(Modifier.width(4.dp))
                         }
-                        AppText(chat.timestamp, fontSize = 13.sp, color = if (androidx.compose.foundation.isSystemInDarkTheme()) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.4f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
+                        AppText(chat.timestamp, fontSize = 13.sp, color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.4f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
                     }
                 }
                 Spacer(Modifier.height(2.dp))
@@ -765,12 +771,12 @@ fun ChatRowContent(
                         AppText("Draf: ", fontSize = 15.sp, color = IOSRed, fontWeight = FontWeight.SemiBold)
                     }
                     if (chat.lastMessageIsOutgoing && !chat.hasDraft) {
-                        AppText("Anda: ", fontSize = 15.sp, color = if (androidx.compose.foundation.isSystemInDarkTheme()) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f))
+                        AppText("Anda: ", fontSize = 15.sp, color = if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f))
                     }
                     AppText(
                         text = if (chat.hasDraft) chat.draftText else chat.lastMessage,
                         fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                        color = if (chat.hasDraft) IOSRed else if (androidx.compose.foundation.isSystemInDarkTheme()) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f)
+                        color = if (chat.hasDraft) IOSRed else if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f)
                     )
                     when (chat.lastMessageStatus) {
                         MessageStatus.SENT -> Icon(Icons.Rounded.Check, null, tint = IOSGray2, modifier = Modifier.size(14.dp))
@@ -823,7 +829,7 @@ fun ActionSheetItem(
     showDivider: Boolean = false,
     onClick: () -> Unit
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     Column {
         if (showDivider) {
             Box(Modifier.fillMaxWidth().padding(start = 62.dp).height(0.5.dp).background(com.jayra.app.ui.theme.IOSSeparator.copy(alpha = 0.36f)))
@@ -871,7 +877,7 @@ private fun AppText(
 // ========== Shimmer skeleton untuk loading state ChatList (iOS style, tanpa blur) ==========
 @Composable
 fun ShimmerChatList() {
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val shimmerBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     val shimmerHighlight = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA)
     val corner = RoundedCornerShape(12.dp)
