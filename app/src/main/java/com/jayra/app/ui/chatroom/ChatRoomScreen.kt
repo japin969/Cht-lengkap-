@@ -2,6 +2,10 @@ package com.jayra.app.ui.chatroom
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -471,7 +475,6 @@ fun ChatRoomContent(
                             text = { Text("Cari di Chat", color = crMenuColor) },
                             onClick = { showTopMenu = false }
                         )
-                    }
                     }
                 }
                 }
