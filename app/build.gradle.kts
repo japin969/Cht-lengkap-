@@ -22,6 +22,10 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    ndk {
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
   }
 
   signingConfigs {
@@ -50,7 +54,7 @@ android {
   }
   packaging {
     resources {
-      excludes += setOf("libsignal_jni*.dylib", "signal_jni*.dll")
+      excludes += setOf("libsignal_jni*.dylib", "signal_jni*.dll", "libsignal_jni*.so", "**/libsignal_jni_amd64.so", "**/libsignal_jni_aarch64.so")
     }
   }
   buildFeatures {
