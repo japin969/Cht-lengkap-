@@ -526,10 +526,14 @@ fun ChatInputBar(
         LiquidGlassSpecV2.forTier(glassTier, isDark)
     }
 
+    val hairlineColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFD1D1D6)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .glassSurfaceV2(glassSpec.surface, solidColor = bg, cornerRadius = 28.dp)
+            .background(if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA))
+            .border(width = 0.5.dp, color = hairlineColor, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .padding(top = 4.dp, bottom = 6.dp)
     ) {
         // Reply bar banner
         if (replyTo != null) {

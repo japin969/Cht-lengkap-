@@ -386,15 +386,18 @@ class ChatRepository(
 
         // 1. Simpan ke Room dengan status SENDING agar UI segera menampilkan bubble.
         messageDao.insertMessage(toMessageEntity(sendingMsg))
-        updateChatOnSend(chatId, trimmed, now)
 
         return try {
-            // 2. Kirim ke Firestore.
+            // 2. Kirim ke Firestore (v2 Signal PQXDH jika penerima sudah update, fallback v1 E2EE jika penerima masih APK lama).
             if (firestore != null && auth?.currentUser != null) {
                 val appCtx = JayraApp.appContextOrNull()
-                val (cipherText, iv) = if (appCtx != null && receiverId.isNotBlank() && receiverId != uid) {
+                val canUseSignalV2 = appCtx != null &&
+                    receiverId.isNotBlank() &&
+                    receiverId != uid &&
+                    JayraSignalManager.hasRemoteBundle(receiverId, firestore)
+                val (cipherText, iv) = if (canUseSignalV2) {
                     val (sigCipher, sigType) = JayraSignalManager.encryptForUser(
-                        context = appCtx,
+                        context = appCtx!!,
                         myUid = uid,
                         targetUid = receiverId,
                         plainText = trimmed,
@@ -429,7 +432,8 @@ class ChatRepository(
                     .set(data)
                     .let { Tasks.await(it) }
             }
-            // 3. Sukses → status SENT → DELIVERED (terkirim ke server).
+            // 3. Sukses → sinkronkan ChatList & status SENT → DELIVERED (terkirim ke server).
+            updateChatOnSend(chatId, trimmed, now)
             val sentMsg = sendingMsg.copy(status = MessageStatus.SENT)
             messageDao.insertMessage(toMessageEntity(sentMsg))
             val deliveredMsg = sentMsg.copy(status = MessageStatus.DELIVERED)

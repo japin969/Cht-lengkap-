@@ -35,10 +35,18 @@ fun E2EESecuritySheet(
 ) {
     var showFullPage by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
     val fingerprint = remember(chatId) {
         try {
-            val bytes = MessageDigest.getInstance("SHA-256").digest(chatId.toByteArray())
-            bytes.take(12).joinToString(" ") { "%02X".format(it) }
+            val myUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+            val peerUid = chatId.split("_").firstOrNull { it.isNotBlank() && it != myUid && it != "dm" }.orEmpty()
+            val realSafety = if (myUid.isNotBlank() && peerUid.isNotBlank()) {
+                com.jayra.app.security.JayraSignalManager.getSafetyNumber(context, myUid, peerUid)
+            } else null
+            realSafety ?: run {
+                val bytes = MessageDigest.getInstance("SHA-256").digest(chatId.toByteArray())
+                bytes.take(12).joinToString(" ") { "%02X".format(it) }
+            }
         } catch (_: Exception) {
             "E2EE-SIGNAL-VERIFIED"
         }

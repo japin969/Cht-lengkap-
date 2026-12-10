@@ -95,6 +95,12 @@ object JayraSignalManager {
         val spkTs = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_TS}_$uid")?.toLongOrNull() ?: 0L
         val spkStr = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_PREFIX}${uid}_$spkId")
         val now = System.currentTimeMillis()
+        if (spkId > 1) {
+            val prevSpkStr = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_PREFIX}${uid}_${spkId - 1}")
+            if (prevSpkStr != null) {
+                runCatching { s.storeSignedPreKey(spkId - 1, SignedPreKeyRecord(unb64(prevSpkStr))) }
+            }
+        }
         if (spkStr != null && (now - spkTs) < SPK_ROTATE_MILLIS) {
             val spk = SignedPreKeyRecord(unb64(spkStr))
             s.storeSignedPreKey(spk.id, spk)
@@ -216,6 +222,40 @@ object JayraSignalManager {
         EncryptionHelper.removeEncryptedPref(context.applicationContext, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
     }
 
+    suspend fun trustLatestIdentity(
+        context: Context,
+        myUid: String,
+        targetUid: String,
+        firestore: FirebaseFirestore?
+    ): Boolean = mutex.withLock {
+        val appCtx = context.applicationContext
+        val s = getOrCreateStore(appCtx, myUid)
+        if (firestore != null) {
+            val snap = runCatching {
+                Tasks.await(
+                    firestore.collection("users").document(targetUid)
+                        .collection("signal_keys").document("bundle").get()
+                )
+            }.getOrNull()
+            val latestIdB64 = snap?.getString("identityKey")
+            val latestDevId = (snap?.getLong("deviceId") ?: 1L).toInt()
+            if (!latestIdB64.isNullOrBlank()) {
+                val oldDevId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$targetUid")?.toIntOrNull()
+                if (oldDevId != null) {
+                    val oldAddr = SignalProtocolAddress(targetUid, oldDevId)
+                    if (s.containsSession(oldAddr)) s.deleteSession(oldAddr)
+                }
+                val newAddr = SignalProtocolAddress(targetUid, latestDevId)
+                if (s.containsSession(newAddr)) s.deleteSession(newAddr)
+                s.saveIdentity(newAddr, IdentityKey(unb64(latestIdB64)))
+                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$targetUid", latestIdB64)
+                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$targetUid", latestDevId.toString())
+            }
+        }
+        EncryptionHelper.removeEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
+        true
+    }
+
     fun getSafetyNumber(context: Context, myUid: String, targetUid: String): String? {
         val appCtx = context.applicationContext
         val myIdB64 = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_IDENTITY}_$myUid") ?: return null
@@ -269,6 +309,15 @@ object JayraSignalManager {
         )
     }
 
+    fun hasRemoteBundle(targetUid: String, firestore: FirebaseFirestore): Boolean {
+        return runCatching {
+            Tasks.await(
+                firestore.collection("users").document(targetUid)
+                    .collection("signal_keys").document("bundle").get()
+            ).exists()
+        }.getOrDefault(false)
+    }
+
     suspend fun encryptForUser(
         context: Context,
         myUid: String,
@@ -300,6 +349,7 @@ object JayraSignalManager {
         if (savedTrustedId != null && savedTrustedId != targetIdentityB64) {
             EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid", "1")
             if (s.containsSession(addr)) s.deleteSession(addr)
+            throw UntrustedIdentityException(targetUid, targetIdentity)
         }
         if (savedPeerDev != null && savedPeerDev != targetDevId) {
             val oldAddr = SignalProtocolAddress(targetUid, savedPeerDev)

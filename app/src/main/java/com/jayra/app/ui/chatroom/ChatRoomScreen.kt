@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -363,8 +365,8 @@ fun ChatRoomContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
-                        .padding(end = 6.dp),
+                        .height(54.dp)
+                        .padding(start = 2.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                 // Back Button (tap target 48dp)
@@ -535,7 +537,14 @@ fun ChatRoomContent(
         },
         bottomBar = {
             val replyToMsg = (uiState as? ChatRoomUiState.Success)?.replyTo
-            ChatInputBar(
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA))
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                ChatInputBar(
                 editorValue = activeEditorValue,
                 onEditorValueChange = handleEditorChange,
                 onApplyFormat = handleApplyFormat,
@@ -554,6 +563,7 @@ fun ChatRoomContent(
                 onAttachClick = { showAttachmentSheet = true },
                 config = editorConfig
             )
+            }
         }
     ) { innerPadding ->
         Box(
@@ -604,6 +614,19 @@ fun ChatRoomContent(
                 }
                 is ChatRoomUiState.Success -> {
                     var showE2EESheet by remember { mutableStateOf(false) }
+                    val myUid = remember { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+                    val peerUid = remember(chatId, currentChat, myUid) {
+                        currentChat?.otherUserId?.takeIf { it.isNotBlank() }
+                            ?: currentChat?.participants?.firstOrNull { it.isNotBlank() && it != myUid }
+                            ?: chatId.split("_").firstOrNull { it.isNotBlank() && it != myUid && it != "dm" }.orEmpty()
+                    }
+                    var identityChanged by remember(chatId, peerUid, uiState.messages.size) {
+                        mutableStateOf(
+                            myUid.isNotBlank() && peerUid.isNotBlank() &&
+                                com.jayra.app.security.JayraSignalManager.hasIdentityChanged(context, myUid, peerUid)
+                        )
+                    }
+                    var isTrustingKey by remember { mutableStateOf(false) }
                     if (showE2EESheet) {
                         E2EESecuritySheet(chatId = chatId, onDismiss = { showE2EESheet = false })
                     }
@@ -642,6 +665,97 @@ fun ChatRoomContent(
                                         fontSize = 12.sp,
                                         color = com.jayra.app.ui.theme.IOSSecondaryLabelDark
                                     )
+                                }
+                            }
+                            if (identityChanged) {
+                                androidx.compose.material3.Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isDark) Color(0xFF2C2208) else Color(0xFFFFF8E1),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        0.75.dp,
+                                        com.jayra.app.ui.theme.IOSYellow.copy(alpha = 0.65f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = com.jayra.app.ui.theme.IOSYellow,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Kode keamanan Anda dengan $contactName telah berubah.",
+                                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isDark) Color(0xFFFFF3CD) else Color(0xFF3A2E00),
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Ini mungkin terjadi karena $contactName menginstal ulang Jayra atau mengganti perangkat. Verifikasi atau percayai kunci baru untuk melanjutkan chat.",
+                                            fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            color = if (isDark) Color(0xFFE5D4A1) else Color(0xFF5C4B12)
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                                        ) {
+                                            androidx.compose.material3.OutlinedButton(
+                                                onClick = { showE2EESheet = true },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Lihat Kode",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+                                                )
+                                            }
+                                            androidx.compose.material3.Button(
+                                                enabled = !isTrustingKey,
+                                                onClick = {
+                                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                                        isTrustingKey = true
+                                                        val fs = runCatching { com.google.firebase.firestore.FirebaseFirestore.getInstance() }.getOrNull()
+                                                        com.jayra.app.security.JayraSignalManager.trustLatestIdentity(context, myUid, peerUid, fs)
+                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                            identityChanged = false
+                                                            isTrustingKey = false
+                                                            val failedText = uiState.messages.lastOrNull {
+                                                                it.isMine && it.status == MessageStatus.FAILED
+                                                            }?.text
+                                                            if (!failedText.isNullOrBlank()) {
+                                                                onSendMessage(failedText)
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                                    containerColor = Color(0xFF34C759),
+                                                    contentColor = Color.White
+                                                ),
+                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isTrustingKey) "Memproses..." else "Percayai",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             DateSeparator(dateText = "Today")
