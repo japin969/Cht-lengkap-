@@ -68,6 +68,14 @@ object AppModule {
     val database: AppDatabase
         get() = appDatabase ?: throw IllegalStateException("AppDatabase not initialized. Call AppModule.init(context) first.")
 
+    fun switchDatabaseForUser(context: Context, uid: String) {
+        synchronized(this) {
+            val db = AppDatabase.getDatabase(context.applicationContext)
+            runCatching { db.clearAllTables() }
+            appDatabase = db
+        }
+    }
+
     fun provideAuthRepository(context: Context): AuthRepository {
         val dbId = context.applicationContext.getString(R.string.firestore_database_id)
         return AuthRepository(FirebaseFirestore.getInstance(dbId))

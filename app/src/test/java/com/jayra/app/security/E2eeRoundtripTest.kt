@@ -4,6 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
@@ -20,6 +23,8 @@ import org.signal.libsignal.protocol.state.PreKeyRecord
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import org.signal.libsignal.protocol.state.impl.InMemorySignalProtocolStore
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class E2eeRoundtripTest {
 
     private fun newStoreWithKeys(): Triple<InMemorySignalProtocolStore, SignedPreKeyRecord, Pair<PreKeyRecord, KyberPreKeyRecord>> {
@@ -120,6 +125,38 @@ class E2eeRoundtripTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             com.jayra.app.data.EncryptionHelper.decryptString("plain-without-iv-colon")
+        }
+    }
+
+    @Test
+    fun `sender copy and cross-device vault key recovery decrypts after reinstall`() {
+        val uidAlice = "uid_alice_001"
+        val secretMsg = "Pesan rahasia lintas HP & reinstall APK"
+
+        val (senderCipher, senderIv) = JayraSignalManager.encryptSenderCopy(uidAlice, secretMsg)
+        assertEquals(secretMsg, JayraSignalManager.decryptSenderCopy(uidAlice, senderCipher, senderIv))
+
+        val originalPair = IdentityKeyPair.generate()
+        val (vaultBlob, vaultIv) = JayraSignalManager.encryptWithAccountKey(uidAlice, originalPair.serialize())
+
+        JayraSignalManager.resetMemoryCache()
+        val restoredBytes = JayraSignalManager.decryptWithAccountKey(uidAlice, vaultBlob, vaultIv)
+        val restoredPair = IdentityKeyPair(restoredBytes)
+        assertEquals(originalPair.publicKey, restoredPair.publicKey)
+        assertEquals(secretMsg, JayraSignalManager.decryptSenderCopy(uidAlice, senderCipher, senderIv))
+    }
+
+    @Test
+    fun `multi account cryptographic isolation prevents cross-account decryption`() {
+        val uidAccount1 = "uid_account_1"
+        val uidAccount2 = "uid_account_2"
+        val privateNote = "Rahasia Akun Pertama"
+
+        val (cipher1, iv1) = JayraSignalManager.encryptSenderCopy(uidAccount1, privateNote)
+        assertEquals(privateNote, JayraSignalManager.decryptSenderCopy(uidAccount1, cipher1, iv1))
+
+        assertThrows(Exception::class.java) {
+            JayraSignalManager.decryptSenderCopy(uidAccount2, cipher1, iv1)
         }
     }
 }

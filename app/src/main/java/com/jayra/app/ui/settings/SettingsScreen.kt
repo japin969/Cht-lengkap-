@@ -88,6 +88,12 @@ import com.jayra.app.ui.theme.JayraOrange
 import com.jayra.app.ui.theme.JayraSubtext
 import com.jayra.app.ui.theme.JayraSuccessGreen
 import com.jayra.app.ui.theme.JayraTheme
+import com.jayra.app.ui.theme.SFProFontFamily
+import com.jayra.app.security.AccountSessionManager
+import com.jayra.app.data.UserRepository
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.jayra.app.ui.viewmodel.SettingsViewModel
 
 @Composable
@@ -238,12 +244,220 @@ fun SettingsContent(
                 }
                 is SettingsUiState.Success -> {
                     val user = uiState.user
+                    val ctx = LocalContext.current
+                    val scope = rememberCoroutineScope()
+                    val savedAccounts by AccountSessionManager.accounts.collectAsStateWithLifecycle()
+                    var showAddAccountDialog by remember { mutableStateOf(false) }
+                    var newAcctEmail by remember { mutableStateOf("") }
+                    var newAcctPass by remember { mutableStateOf("") }
+                    var switchingAccount by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(user.id) {
+                        val fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                        if (fbUser != null) {
+                            AccountSessionManager.registerCurrentAccount(
+                                context = ctx,
+                                uid = fbUser.uid,
+                                email = fbUser.email.orEmpty(),
+                                displayName = user.name.ifBlank { fbUser.displayName.orEmpty() },
+                                jayraId = UserRepository.deriveJayraId(fbUser.uid),
+                                avatarUrl = user.avatarUrl.orEmpty()
+                            )
+                        } else {
+                            AccountSessionManager.loadAccounts(ctx)
+                        }
+                    }
+
+                    if (showAddAccountDialog) {
+                        AlertDialog(
+                            onDismissRequest = { if (!switchingAccount) showAddAccountDialog = false },
+                            title = { Text("Tambah Akun Jayra", fontFamily = SFProFontFamily, fontWeight = FontWeight.Bold) },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        "Masuk ke akun kedua di perangkat ini. Kunci E2EE Signal dan riwayat tiap akun terisolasi sepenuhnya.",
+                                        fontFamily = SFProFontFamily,
+                                        fontSize = 13.sp,
+                                        color = JayraSubtext
+                                    )
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = newAcctEmail,
+                                        onValueChange = { newAcctEmail = it },
+                                        label = { Text("Email Akun", fontFamily = SFProFontFamily) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = newAcctPass,
+                                        onValueChange = { newAcctPass = it },
+                                        label = { Text("Kata Sandi", fontFamily = SFProFontFamily) },
+                                        singleLine = true,
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    enabled = !switchingAccount && newAcctEmail.isNotBlank() && newAcctPass.isNotBlank(),
+                                    onClick = {
+                                        scope.launch {
+                                            switchingAccount = true
+                                            val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
+                                            val res = runCatching {
+                                                com.google.android.gms.tasks.Tasks.await(
+                                                    auth.signInWithEmailAndPassword(newAcctEmail.trim(), newAcctPass)
+                                                )
+                                            }
+                                            res.onSuccess { authRes ->
+                                                val newUser = authRes.user
+                                                if (newUser != null) {
+                                                    com.jayra.app.security.JayraSignalManager.resetMemoryCache()
+                                                    com.jayra.app.di.AppModule.firestore?.let { fs ->
+                                                        com.jayra.app.security.JayraSignalManager.restoreOrPublishKeys(ctx, newUser.uid, fs)
+                                                    }
+                                                    AccountSessionManager.registerCurrentAccount(
+                                                        context = ctx,
+                                                        uid = newUser.uid,
+                                                        email = newUser.email.orEmpty(),
+                                                        displayName = newUser.displayName.orEmpty(),
+                                                        jayraId = UserRepository.deriveJayraId(newUser.uid),
+                                                        passwordForQuickSwitch = newAcctPass
+                                                    )
+                                                    Toast.makeText(ctx, "Berhasil beralih ke ${newUser.email}", Toast.LENGTH_SHORT).show()
+                                                    showAddAccountDialog = false
+                                                    newAcctEmail = ""
+                                                    newAcctPass = ""
+                                                    onBack()
+                                                }
+                                            }.onFailure { err ->
+                                                Toast.makeText(ctx, err.localizedMessage ?: "Gagal masuk akun", Toast.LENGTH_SHORT).show()
+                                            }
+                                            switchingAccount = false
+                                        }
+                                    }
+                                ) {
+                                    Text(if (switchingAccount) "Memproses..." else "Masuk & Simpan", fontFamily = SFProFontFamily)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showAddAccountDialog = false }) {
+                                    Text("Batal", fontFamily = SFProFontFamily)
+                                }
+                            }
+                        )
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(vertical = 16.dp)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = JayraCardDark,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "AKUN DI PERANGKAT INI (${savedAccounts.size}/3)",
+                                    fontFamily = SFProFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = JayraSubtext
+                                )
+                                val activeUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+                                savedAccounts.forEach { slot ->
+                                    val isCurrent = slot.uid == activeUid
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable(enabled = !isCurrent && !switchingAccount) {
+                                                scope.launch {
+                                                    switchingAccount = true
+                                                    val sw = AccountSessionManager.switchToAccount(ctx, slot.uid)
+                                                    switchingAccount = false
+                                                    sw.onSuccess {
+                                                        Toast.makeText(ctx, "Aktif: ${slot.displayName}", Toast.LENGTH_SHORT).show()
+                                                        onBack()
+                                                    }.onFailure { e ->
+                                                        Toast.makeText(ctx, e.localizedMessage ?: "Masuk ulang diperlukan", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isCurrent) JayraBlue else Color(0xFF2C2C2E)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = slot.displayName.take(1).uppercase(),
+                                                fontFamily = SFProFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                fontSize = 15.sp
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = slot.displayName,
+                                                fontFamily = SFProFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 15.sp,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = "${slot.email} • ID ${slot.jayraId}",
+                                                fontFamily = SFProFontFamily,
+                                                fontSize = 12.sp,
+                                                color = JayraSubtext
+                                            )
+                                        }
+                                        if (isCurrent) {
+                                            Text(
+                                                text = "Aktif",
+                                                fontFamily = SFProFontFamily,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = JayraSuccessGreen
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "Beralih",
+                                                fontFamily = SFProFontFamily,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = JayraBlue
+                                            )
+                                        }
+                                    }
+                                }
+                                if (savedAccounts.size < 3) {
+                                    TextButton(
+                                        onClick = { showAddAccountDialog = true },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "+ Tambah Akun Kedua",
+                                            fontFamily = SFProFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            color = JayraBlue
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         AnimatedVisibility(
                             visible = true,
                             enter = fadeIn(tween(200)) + slideInVertically(tween(200))

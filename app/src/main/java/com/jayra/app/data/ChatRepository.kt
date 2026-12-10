@@ -407,11 +407,28 @@ class ChatRepository(
                 } else {
                     EncryptionHelper.encrypt(trimmed)
                 }
+                val (senderCopyCipher, senderCopyIv) = JayraSignalManager.encryptSenderCopy(uid, trimmed)
+                val peerUserSnap = runCatching {
+                    Tasks.await(firestore.collection("users").document(receiverId).get())
+                }.getOrNull()
+                val myUserSnap = runCatching {
+                    Tasks.await(firestore.collection("users").document(uid).get())
+                }.getOrNull()
+                val peerResolvedName = peerUserSnap?.getString("name")?.takeIf { it.isNotBlank() }
+                    ?: peerUserSnap?.getString("username")?.takeIf { it.isNotBlank() }
+                    ?: receiverId
+                val myResolvedName = myUserSnap?.getString("name")?.takeIf { it.isNotBlank() }
+                    ?: myUserSnap?.getString("username")?.takeIf { it.isNotBlank() }
+                    ?: (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Pengguna Jayra")
                 val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct()
                 val chatMeta = mapOf(
                     "participants" to participants,
+                    "participantNames" to mapOf(
+                        uid to myResolvedName,
+                        receiverId to peerResolvedName
+                    ),
                     "lastSenderId" to uid,
-                    "lastMessage" to "Pesan baru",
+                    "lastMessage" to trimmed,
                     "lastMessageTime" to now,
                     "timestampMillis" to now,
                     "isGroup" to false,
@@ -421,10 +438,13 @@ class ChatRepository(
                     .set(chatMeta, SetOptions.merge())
                     .let { Tasks.await(it) }
                 val data = buildMessagePayload(
-                    senderId = uid, senderName = "Me", receiverId = receiverId, cipherText = cipherText, iv = iv,
+                    senderId = uid, senderName = myResolvedName, receiverId = receiverId, cipherText = cipherText, iv = iv,
                     timeString = timeString, topicId = topicId,
                     replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
-                )
+                ).toMutableMap().apply {
+                    put("senderCipherText", senderCopyCipher)
+                    put("senderIv", senderCopyIv)
+                }
                 firestore.collection("chats")
                     .document(chatId)
                     .collection("messages")
@@ -726,8 +746,9 @@ class ChatRepository(
                             val existingLocal = messageDao.getMessageById(chatId, doc.id)
                             val finalText = when {
                                 existingLocal != null && existingLocal.text.isNotBlank() &&
+                                    !existingLocal.text.startsWith("[Pesan") &&
                                     (parsed.senderId == currentUserId || ivRaw.startsWith("signal:")) -> existingLocal.text
-                                parsed.senderId == currentUserId -> parsed.text
+                                parsed.senderId == currentUserId -> parsed.text.ifBlank { "[Pesan terkirim]" }
                                 ivRaw.startsWith("signal:") -> {
                                     val sigType = ivRaw.removePrefix("signal:").toIntOrNull() ?: 2
                                     val appCtx = JayraApp.appContextOrNull()
@@ -790,7 +811,16 @@ class ChatRepository(
         val data = doc.data
         val cipherText = data["cipherText"] as? String ?: (data["text"] as? String ?: "")
         val iv = data["iv"] as? String ?: ""
-        val decrypted = if (iv.isNotEmpty()) runCatching { EncryptionHelper.decrypt(cipherText, iv) }.getOrElse { "[Pesan tidak dapat didekripsi]" } else "[Pesan tidak dapat didekripsi — data tidak lengkap]"
+        val senderId = data["senderId"] as? String ?: ""
+        val senderCipher = data["senderCipherText"] as? String ?: ""
+        val senderIv = data["senderIv"] as? String ?: ""
+        val decrypted = when {
+            senderId == currentUserId && senderCipher.isNotBlank() && senderIv.isNotBlank() ->
+                runCatching { JayraSignalManager.decryptSenderCopy(currentUserId, senderCipher, senderIv) }.getOrElse { "" }
+            iv.startsWith("signal:") -> ""
+            iv.isNotEmpty() -> runCatching { EncryptionHelper.decrypt(cipherText, iv) }.getOrElse { "[Pesan tidak dapat didekripsi]" }
+            else -> "[Pesan tidak dapat didekripsi — data tidak lengkap]"
+        }
         val ts = (data["timestamp"] as? com.google.firebase.Timestamp)?.toDate()?.time ?: System.currentTimeMillis()
         val uid = currentUserId
         return Message(

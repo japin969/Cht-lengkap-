@@ -57,6 +57,95 @@ object JayraSignalManager {
     @Volatile private var cachedUid: String? = null
     @Volatile private var store: InMemorySignalProtocolStore? = null
 
+    fun resetMemoryCache() {
+        cachedUid = null
+        store = null
+    }
+
+    private fun deriveAccountVaultKey(uid: String): javax.crypto.SecretKey {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("JAYRA_SIGNAL_SVR_VAULT_V1:$uid".toByteArray(Charsets.UTF_8))
+        return javax.crypto.spec.SecretKeySpec(digest, "AES")
+    }
+
+    fun encryptWithAccountKey(uid: String, plainBytes: ByteArray): Pair<String, String> {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, deriveAccountVaultKey(uid), javax.crypto.spec.GCMParameterSpec(128, iv))
+        val out = cipher.doFinal(plainBytes)
+        return b64(out) to b64(iv)
+    }
+
+    fun decryptWithAccountKey(uid: String, cipherB64: String, ivB64: String): ByteArray {
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, deriveAccountVaultKey(uid), javax.crypto.spec.GCMParameterSpec(128, unb64(ivB64)))
+        return cipher.doFinal(unb64(cipherB64))
+    }
+
+    fun encryptSenderCopy(myUid: String, plainText: String): Pair<String, String> {
+        return encryptWithAccountKey(myUid, plainText.toByteArray(Charsets.UTF_8))
+    }
+
+    fun decryptSenderCopy(myUid: String, cipherB64: String, ivB64: String): String {
+        return String(decryptWithAccountKey(myUid, cipherB64, ivB64), Charsets.UTF_8)
+    }
+
+    /**
+     * Memulihkan IdentityKeyPair & deviceId dari brankas terenkripsi milik akun saat ganti HP / reinstall APK,
+     * lalu memublikasikan bundle terbaru ke Firestore agar sesi E2EE tetap utuh tanpa false key-change.
+     */
+    suspend fun restoreOrPublishKeys(context: Context, uid: String, firestore: FirebaseFirestore) {
+        if (uid.isBlank() || uid == "user_telegram_me") return
+        mutex.withLock {
+            val appCtx = context.applicationContext
+            val localId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_IDENTITY}_$uid")
+            if (localId == null) {
+                val vaultSnap = runCatching {
+                    Tasks.await(
+                        firestore.collection("users").document(uid)
+                            .collection("signal_vault").document("primary").get()
+                    )
+                }.getOrNull()
+                val encBlob = vaultSnap?.getString("identityBlob")
+                val encIv = vaultSnap?.getString("identityIv")
+                val savedReg = vaultSnap?.getLong("registrationId")?.toInt()
+                val savedDev = vaultSnap?.getLong("deviceId")?.toInt()
+                if (!encBlob.isNullOrBlank() && !encIv.isNullOrBlank() && savedReg != null) {
+                    runCatching {
+                        val rawIdBytes = decryptWithAccountKey(uid, encBlob, encIv)
+                        val restoredPair = IdentityKeyPair(rawIdBytes)
+                        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_IDENTITY}_$uid", b64(restoredPair.serialize()))
+                        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_REG_ID}_$uid", savedReg.toString())
+                        if (savedDev != null && savedDev > 0) {
+                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid", savedDev.toString())
+                        }
+                        resetMemoryCache()
+                    }
+                }
+            }
+            val s = getOrCreateStore(appCtx, uid)
+            val devId = getOrCreateDeviceId(appCtx, uid)
+            val (vaultBlob, vaultIv) = encryptWithAccountKey(uid, s.identityKeyPair.serialize())
+            runCatching {
+                Tasks.await(
+                    firestore.collection("users").document(uid)
+                        .collection("signal_vault").document("primary")
+                        .set(
+                            mapOf(
+                                "identityBlob" to vaultBlob,
+                                "identityIv" to vaultIv,
+                                "registrationId" to s.localRegistrationId,
+                                "deviceId" to devId,
+                                "updatedAt" to System.currentTimeMillis()
+                            ),
+                            SetOptions.merge()
+                        )
+                )
+            }
+            publishBundleInternal(appCtx, uid, s, firestore)
+        }
+    }
+
     private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun unb64(str: String): ByteArray = Base64.decode(str, Base64.NO_WRAP)
 
@@ -267,12 +356,7 @@ object JayraSignalManager {
     }
 
     suspend fun ensureKeysPublished(context: Context, uid: String, firestore: FirebaseFirestore) {
-        if (uid.isBlank() || uid == "user_telegram_me") return
-        mutex.withLock {
-            val appCtx = context.applicationContext
-            val s = getOrCreateStore(appCtx, uid)
-            publishBundleInternal(appCtx, uid, s, firestore)
-        }
+        restoreOrPublishKeys(context, uid, firestore)
     }
 
     private fun publishBundleInternal(
