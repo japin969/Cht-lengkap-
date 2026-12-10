@@ -2,6 +2,7 @@ package com.jayra.app.security
 
 import android.content.Context
 import android.util.Base64
+import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -12,6 +13,7 @@ import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.UntrustedIdentityException
 import org.signal.libsignal.protocol.ecc.ECKeyPair
 import org.signal.libsignal.protocol.ecc.ECPublicKey
 import org.signal.libsignal.protocol.kem.KEMKeyPair
@@ -26,16 +28,30 @@ import org.signal.libsignal.protocol.state.PreKeyRecord
 import org.signal.libsignal.protocol.state.SessionRecord
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import org.signal.libsignal.protocol.state.impl.InMemorySignalProtocolStore
+import org.signal.libsignal.protocol.util.Medium
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
 
 object JayraSignalManager {
-    private const val DEVICE_ID = 1
+    private const val PREF_DEVICE_ID = "sig_dev_id_v2"
     private const val PREF_IDENTITY = "sig_identity_v1"
     private const val PREF_REG_ID = "sig_reg_id_v1"
-    private const val PREF_SIGNED_PREKEY = "sig_signed_pk_v1"
-    private const val PREF_KYBER_PREKEY = "sig_kyber_pk_v1"
-    private const val PREF_PREKEY_PREFIX = "sig_opk_v1_"
-    private const val PREF_SESSION_PREFIX = "sig_sess_v1_"
+    private const val PREF_SPK_ID = "sig_spk_id_v2"
+    private const val PREF_SPK_TS = "sig_spk_ts_v2"
+    private const val PREF_SPK_PREFIX = "sig_spk_rec_v2_"
+    private const val PREF_KYBER_ID = "sig_kpk_id_v2"
+    private const val PREF_KYBER_PREFIX = "sig_kpk_rec_v2_"
+    private const val PREF_OPK_IDS = "sig_opk_ids_v2"
+    private const val PREF_OPK_NEXT_ID = "sig_opk_next_v2"
+    private const val PREF_PREKEY_PREFIX = "sig_opk_v2_"
+    private const val PREF_SESSION_PREFIX = "sig_sess_v2_"
+    private const val PREF_TRUSTED_ID_PREFIX = "sig_trust_v2_"
+    private const val PREF_PEER_DEVID_PREFIX = "sig_peer_dev_v2_"
+    private const val PREF_ID_CHANGED_PREFIX = "sig_id_chg_v2_"
+
+    private const val OPK_BATCH_SIZE = 25
+    private const val SPK_ROTATE_MILLIS = 7L * 24L * 60L * 60L * 1000L
 
     private val mutex = Mutex()
     @Volatile private var cachedUid: String? = null
@@ -43,6 +59,14 @@ object JayraSignalManager {
 
     private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun unb64(str: String): ByteArray = Base64.decode(str, Base64.NO_WRAP)
+
+    private fun getOrCreateDeviceId(appCtx: Context, uid: String): Int {
+        val saved = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid")?.toIntOrNull()
+        if (saved != null && saved > 0) return saved
+        val fresh = SecureRandom().nextInt(900_000) + 100
+        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid", fresh.toString())
+        return fresh
+    }
 
     private fun getOrCreateStore(context: Context, uid: String): InMemorySignalProtocolStore {
         val existing = store
@@ -66,42 +90,57 @@ object JayraSignalManager {
 
         val s = InMemorySignalProtocolStore(identityPair, regId)
 
-        // Muat SignedPreKey
-        val spkStr = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SIGNED_PREKEY}_$uid")
-        if (spkStr != null) {
+        // SignedPreKey (rotasi otomatis tiap 7 hari)
+        var spkId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_ID}_$uid")?.toIntOrNull() ?: 1
+        val spkTs = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_TS}_$uid")?.toLongOrNull() ?: 0L
+        val spkStr = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_PREFIX}${uid}_$spkId")
+        val now = System.currentTimeMillis()
+        if (spkStr != null && (now - spkTs) < SPK_ROTATE_MILLIS) {
             val spk = SignedPreKeyRecord(unb64(spkStr))
             s.storeSignedPreKey(spk.id, spk)
         } else {
+            if (spkStr != null) {
+                s.storeSignedPreKey(spkId, SignedPreKeyRecord(unb64(spkStr)))
+                spkId += 1
+            }
             val ecPair = ECKeyPair.generate()
             val sig = identityPair.privateKey.calculateSignature(ecPair.publicKey.serialize())
-            val spk = SignedPreKeyRecord(1, System.currentTimeMillis(), ecPair, sig)
-            s.storeSignedPreKey(1, spk)
-            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_SIGNED_PREKEY}_$uid", b64(spk.serialize()))
+            val spk = SignedPreKeyRecord(spkId, now, ecPair, sig)
+            s.storeSignedPreKey(spkId, spk)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_SPK_ID}_$uid", spkId.toString())
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_SPK_TS}_$uid", now.toString())
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_SPK_PREFIX}${uid}_$spkId", b64(spk.serialize()))
         }
 
-        // Muat KyberPreKey (PQXDH)
-        val kpkStr = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_KYBER_PREKEY}_$uid")
+        // KyberPreKey (PQXDH)
+        val kpkId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_KYBER_ID}_$uid")?.toIntOrNull() ?: 1
+        val kpkStr = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_KYBER_PREFIX}${uid}_$kpkId")
         if (kpkStr != null) {
             val kpk = KyberPreKeyRecord(unb64(kpkStr))
             s.storeKyberPreKey(kpk.id, kpk)
         } else {
             val kemPair = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
             val sig = identityPair.privateKey.calculateSignature(kemPair.publicKey.serialize())
-            val kpk = KyberPreKeyRecord(1, System.currentTimeMillis(), kemPair, sig)
-            s.storeKyberPreKey(1, kpk)
-            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_KYBER_PREKEY}_$uid", b64(kpk.serialize()))
+            val kpk = KyberPreKeyRecord(kpkId, now, kemPair, sig)
+            s.storeKyberPreKey(kpkId, kpk)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_KYBER_ID}_$uid", kpkId.toString())
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_KYBER_PREFIX}${uid}_$kpkId", b64(kpk.serialize()))
         }
 
-        // Muat One-Time PreKey #1..20
-        for (id in 1..20) {
+        // One-Time PreKey batch (persist semua ID aktif)
+        val activeIds = loadActiveOpkIds(appCtx, uid).toMutableList()
+        for (id in activeIds.toList()) {
             val raw = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PREKEY_PREFIX}${uid}_$id")
             if (raw != null) {
                 s.storePreKey(id, PreKeyRecord(unb64(raw)))
-            } else if (spkStr == null) {
-                val rec = PreKeyRecord(id, ECKeyPair.generate())
-                s.storePreKey(id, rec)
-                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_PREKEY_PREFIX}${uid}_$id", b64(rec.serialize()))
+            } else {
+                activeIds.remove(id)
             }
+        }
+        if (activeIds.isEmpty()) {
+            refillOpks(appCtx, uid, s, activeIds)
+        } else {
+            saveActiveOpkIds(appCtx, uid, activeIds)
         }
 
         cachedUid = uid
@@ -109,9 +148,50 @@ object JayraSignalManager {
         return s
     }
 
+    private fun loadActiveOpkIds(appCtx: Context, uid: String): List<Int> {
+        val raw = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_OPK_IDS}_$uid").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").mapNotNull { it.trim().toIntOrNull() }
+    }
+
+    private fun saveActiveOpkIds(appCtx: Context, uid: String, ids: List<Int>) {
+        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_OPK_IDS}_$uid", ids.joinToString(","))
+    }
+
+    private fun refillOpks(
+        appCtx: Context,
+        uid: String,
+        s: InMemorySignalProtocolStore,
+        activeIds: MutableList<Int>
+    ) {
+        var nextId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_OPK_NEXT_ID}_$uid")?.toIntOrNull() ?: 1
+        while (activeIds.size < OPK_BATCH_SIZE) {
+            val id = nextId++
+            if (nextId >= Medium.MAX_VALUE) nextId = 1
+            val rec = PreKeyRecord(id, ECKeyPair.generate())
+            s.storePreKey(id, rec)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_PREKEY_PREFIX}${uid}_$id", b64(rec.serialize()))
+            activeIds.add(id)
+        }
+        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_OPK_NEXT_ID}_$uid", nextId.toString())
+        saveActiveOpkIds(appCtx, uid, activeIds)
+    }
+
+    private fun rotateKyberKey(appCtx: Context, uid: String, s: InMemorySignalProtocolStore): Int {
+        val oldId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_KYBER_ID}_$uid")?.toIntOrNull() ?: 1
+        val newId = if (oldId + 1 >= Medium.MAX_VALUE) 1 else oldId + 1
+        val kemPair = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
+        val sig = s.identityKeyPair.privateKey.calculateSignature(kemPair.publicKey.serialize())
+        val kpk = KyberPreKeyRecord(newId, System.currentTimeMillis(), kemPair, sig)
+        s.storeKyberPreKey(newId, kpk)
+        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_KYBER_ID}_$uid", newId.toString())
+        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_KYBER_PREFIX}${uid}_$newId", b64(kpk.serialize()))
+        return newId
+    }
+
     private fun loadSessionIfNeeded(context: Context, uid: String, s: InMemorySignalProtocolStore, addr: SignalProtocolAddress) {
         if (s.containsSession(addr)) return
-        val raw = EncryptionHelper.getEncryptedPref(context.applicationContext, "${PREF_SESSION_PREFIX}${uid}_${addr.name}")
+        val raw = EncryptionHelper.getEncryptedPref(context.applicationContext, "${PREF_SESSION_PREFIX}${uid}_${addr.name}_${addr.deviceId}")
         if (raw != null) {
             s.storeSession(addr, SessionRecord(unb64(raw)))
         }
@@ -120,36 +200,73 @@ object JayraSignalManager {
     private fun persistSession(context: Context, uid: String, s: InMemorySignalProtocolStore, addr: SignalProtocolAddress) {
         if (s.containsSession(addr)) {
             val rec = s.loadSession(addr)
-            EncryptionHelper.saveEncryptedPref(context.applicationContext, "${PREF_SESSION_PREFIX}${uid}_${addr.name}", b64(rec.serialize()))
+            EncryptionHelper.saveEncryptedPref(
+                context.applicationContext,
+                "${PREF_SESSION_PREFIX}${uid}_${addr.name}_${addr.deviceId}",
+                b64(rec.serialize())
+            )
         }
+    }
+
+    fun hasIdentityChanged(context: Context, myUid: String, targetUid: String): Boolean {
+        return EncryptionHelper.getEncryptedPref(context.applicationContext, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid") == "1"
+    }
+
+    fun acknowledgeIdentityChange(context: Context, myUid: String, targetUid: String) {
+        EncryptionHelper.removeEncryptedPref(context.applicationContext, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
+    }
+
+    fun getSafetyNumber(context: Context, myUid: String, targetUid: String): String? {
+        val appCtx = context.applicationContext
+        val myIdB64 = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_IDENTITY}_$myUid") ?: return null
+        val peerIdB64 = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$targetUid") ?: return null
+        val pair = listOf(myIdB64, peerIdB64).sorted().joinToString("|")
+        val digest = MessageDigest.getInstance("SHA-256").digest(pair.toByteArray(Charsets.UTF_8))
+        return digest.take(15).joinToString("") { "%02d".format((it.toInt() and 0xFF) % 100) }
+            .chunked(5).joinToString(" ")
     }
 
     suspend fun ensureKeysPublished(context: Context, uid: String, firestore: FirebaseFirestore) {
         if (uid.isBlank() || uid == "user_telegram_me") return
         mutex.withLock {
-            val s = getOrCreateStore(context, uid)
-            val spk = s.loadSignedPreKey(1)
-            val kpk = s.loadKyberPreKey(1)
-            val opk = runCatching { s.loadPreKey(1) }.getOrNull()
-            val bundle = mapOf(
-                "registrationId" to s.localRegistrationId,
-                "deviceId" to DEVICE_ID,
-                "identityKey" to b64(s.identityKeyPair.publicKey.serialize()),
-                "signedPreKeyId" to spk.id,
-                "signedPreKeyPublic" to b64(spk.keyPair.publicKey.serialize()),
-                "signedPreKeySignature" to b64(spk.signature),
-                "kyberPreKeyId" to kpk.id,
-                "kyberPreKeyPublic" to b64(kpk.keyPair.publicKey.serialize()),
-                "kyberPreKeySignature" to b64(kpk.signature),
-                "preKeyId" to (opk?.id ?: 1),
-                "preKeyPublic" to (opk?.let { b64(it.keyPair.publicKey.serialize()) } ?: "")
-            )
-            Tasks.await(
-                firestore.collection("users").document(uid)
-                    .collection("signal_keys").document("bundle")
-                    .set(bundle, SetOptions.merge())
-            )
+            val appCtx = context.applicationContext
+            val s = getOrCreateStore(appCtx, uid)
+            publishBundleInternal(appCtx, uid, s, firestore)
         }
+    }
+
+    private fun publishBundleInternal(
+        appCtx: Context,
+        uid: String,
+        s: InMemorySignalProtocolStore,
+        firestore: FirebaseFirestore
+    ) {
+        val devId = getOrCreateDeviceId(appCtx, uid)
+        val spkId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_ID}_$uid")?.toIntOrNull() ?: 1
+        val kpkId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_KYBER_ID}_$uid")?.toIntOrNull() ?: 1
+        val spk = s.loadSignedPreKey(spkId)
+        val kpk = s.loadKyberPreKey(kpkId)
+        val opkIds = loadActiveOpkIds(appCtx, uid)
+        val opk = opkIds.firstOrNull()?.let { id -> runCatching { s.loadPreKey(id) }.getOrNull() }
+
+        val bundle = mapOf(
+            "registrationId" to s.localRegistrationId,
+            "deviceId" to devId,
+            "identityKey" to b64(s.identityKeyPair.publicKey.serialize()),
+            "signedPreKeyId" to spk.id,
+            "signedPreKeyPublic" to b64(spk.keyPair.publicKey.serialize()),
+            "signedPreKeySignature" to b64(spk.signature),
+            "kyberPreKeyId" to kpk.id,
+            "kyberPreKeyPublic" to b64(kpk.keyPair.publicKey.serialize()),
+            "kyberPreKeySignature" to b64(kpk.signature),
+            "preKeyId" to (opk?.id ?: Medium.MAX_VALUE),
+            "preKeyPublic" to (opk?.let { b64(it.keyPair.publicKey.serialize()) } ?: "")
+        )
+        Tasks.await(
+            firestore.collection("users").document(uid)
+                .collection("signal_keys").document("bundle")
+                .set(bundle, SetOptions.merge())
+        )
     }
 
     suspend fun encryptForUser(
@@ -159,30 +276,53 @@ object JayraSignalManager {
         plainText: String,
         firestore: FirebaseFirestore
     ): Pair<String, Int> = mutex.withLock {
-        val s = getOrCreateStore(context, myUid)
-        val addr = SignalProtocolAddress(targetUid, DEVICE_ID)
-        loadSessionIfNeeded(context, myUid, s, addr)
+        val appCtx = context.applicationContext
+        val s = getOrCreateStore(appCtx, myUid)
+
+        val snap = Tasks.await(
+            firestore.collection("users").document(targetUid)
+                .collection("signal_keys").document("bundle").get()
+        )
+        require(snap.exists()) { "Kunci Signal penerima belum tersedia." }
+
+        val regId = (snap.getLong("registrationId") ?: 1L).toInt()
+        val targetDevId = (snap.getLong("deviceId") ?: 1L).toInt()
+        val targetIdentityB64 = snap.getString("identityKey")
+            ?: throw IllegalStateException("Identity key penerima kosong")
+        val targetIdentity = IdentityKey(unb64(targetIdentityB64))
+
+        val savedPeerDev = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$targetUid")?.toIntOrNull()
+        val savedTrustedId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$targetUid")
+
+        val addr = SignalProtocolAddress(targetUid, targetDevId)
+        loadSessionIfNeeded(appCtx, myUid, s, addr)
+
+        if (savedTrustedId != null && savedTrustedId != targetIdentityB64) {
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid", "1")
+            if (s.containsSession(addr)) s.deleteSession(addr)
+        }
+        if (savedPeerDev != null && savedPeerDev != targetDevId) {
+            val oldAddr = SignalProtocolAddress(targetUid, savedPeerDev)
+            if (s.containsSession(oldAddr)) s.deleteSession(oldAddr)
+        }
+
+        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$targetUid", targetIdentityB64)
+        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$targetUid", targetDevId.toString())
+        s.saveIdentity(addr, targetIdentity)
 
         if (!s.containsSession(addr)) {
-            val snap = Tasks.await(
-                firestore.collection("users").document(targetUid)
-                    .collection("signal_keys").document("bundle").get()
-            )
-            require(snap.exists()) { "Kunci Signal penerima belum tersedia." }
-            val regId = (snap.getLong("registrationId") ?: 1L).toInt()
-            val devId = (snap.getLong("deviceId") ?: DEVICE_ID.toLong()).toInt()
-            val opkId = (snap.getLong("preKeyId") ?: 1L).toInt()
+            val opkId = (snap.getLong("preKeyId") ?: Medium.MAX_VALUE.toLong()).toInt()
             val opkStr = snap.getString("preKeyPublic").orEmpty()
             val opkPub = if (opkStr.isNotBlank()) ECPublicKey(unb64(opkStr)) else null
             val bundle = PreKeyBundle(
                 regId,
-                devId,
-                opkId,
+                targetDevId,
+                if (opkPub != null) opkId else Medium.MAX_VALUE,
                 opkPub,
                 (snap.getLong("signedPreKeyId") ?: 1L).toInt(),
                 ECPublicKey(unb64(snap.getString("signedPreKeyPublic")!!)),
                 unb64(snap.getString("signedPreKeySignature")!!),
-                IdentityKey(unb64(snap.getString("identityKey")!!)),
+                targetIdentity,
                 (snap.getLong("kyberPreKeyId") ?: 1L).toInt(),
                 KEMPublicKey(unb64(snap.getString("kyberPreKeyPublic")!!)),
                 unb64(snap.getString("kyberPreKeySignature")!!)
@@ -192,7 +332,7 @@ object JayraSignalManager {
 
         val cipher = SessionCipher(s, addr)
         val encrypted = cipher.encrypt(plainText.toByteArray(Charsets.UTF_8))
-        persistSession(context, myUid, s, addr)
+        persistSession(appCtx, myUid, s, addr)
         Pair(b64(encrypted.serialize()), encrypted.type)
     }
 
@@ -201,20 +341,58 @@ object JayraSignalManager {
         myUid: String,
         senderUid: String,
         cipherBase64: String,
-        signalType: Int
+        signalType: Int,
+        firestore: FirebaseFirestore? = null
     ): String = mutex.withLock {
-        val s = getOrCreateStore(context, myUid)
-        val addr = SignalProtocolAddress(senderUid, DEVICE_ID)
-        loadSessionIfNeeded(context, myUid, s, addr)
+        val appCtx = context.applicationContext
+        val s = getOrCreateStore(appCtx, myUid)
+        val peerDevId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$senderUid")?.toIntOrNull() ?: 1
+        val addr = SignalProtocolAddress(senderUid, peerDevId)
+        loadSessionIfNeeded(appCtx, myUid, s, addr)
 
         val cipher = SessionCipher(s, addr)
         val rawBytes = unb64(cipherBase64)
-        val plainBytes = when (signalType) {
-            CiphertextMessage.PREKEY_TYPE -> cipher.decrypt(PreKeySignalMessage(rawBytes))
-            CiphertextMessage.WHISPER_TYPE -> cipher.decrypt(SignalMessage(rawBytes))
-            else -> throw IllegalArgumentException("Tipe Signal tidak dikenal: $signalType")
+        val plainBytes = try {
+            when (signalType) {
+                CiphertextMessage.PREKEY_TYPE -> {
+                    val preKeyMsg = PreKeySignalMessage(rawBytes)
+                    val peerIdentityB64 = b64(preKeyMsg.identityKey.serialize())
+                    val savedTrustedId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid")
+                    if (savedTrustedId != null && savedTrustedId != peerIdentityB64) {
+                        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$senderUid", "1")
+                        throw IllegalStateException("Identity key changed for $senderUid — manual verify required")
+                    } else if (savedTrustedId == null) {
+                        s.saveIdentity(addr, preKeyMsg.identityKey)
+                        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid", peerIdentityB64)
+                    }
+
+                    val decrypted = cipher.decrypt(preKeyMsg)
+
+                    // Consume used OPK & rotate Kyber agar tidak dipakai ulang
+                    val usedOpkId = preKeyMsg.preKeyId
+                    if (usedOpkId.isPresent) {
+                        val idVal = usedOpkId.get()
+                        runCatching { s.removePreKey(idVal) }.onFailure { Log.e("JayraSignal", "OPK removal failed id=$idVal", it) }
+                        EncryptionHelper.removeEncryptedPref(appCtx, "${PREF_PREKEY_PREFIX}${myUid}_$idVal")
+                        val activeIds = loadActiveOpkIds(appCtx, myUid).toMutableList()
+                        activeIds.remove(idVal)
+                        refillOpks(appCtx, myUid, s, activeIds)
+                    }
+                    rotateKyberKey(appCtx, myUid, s)
+                    if (firestore != null) {
+                        runCatching { publishBundleInternal(appCtx, myUid, s, firestore) }.onFailure { Log.e("JayraSignal", "Bundle publish failed uid=$myUid", it) }
+                    }
+                    decrypted
+                }
+                CiphertextMessage.WHISPER_TYPE -> cipher.decrypt(SignalMessage(rawBytes))
+                else -> throw IllegalArgumentException("Tipe Signal tidak dikenal: $signalType")
+            }
+        } catch (e: UntrustedIdentityException) {
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$senderUid", "1")
+            throw e
         }
-        persistSession(context, myUid, s, addr)
+
+        persistSession(appCtx, myUid, s, addr)
         String(plainBytes, Charsets.UTF_8)
     }
 }

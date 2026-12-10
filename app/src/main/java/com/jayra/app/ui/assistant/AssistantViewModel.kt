@@ -103,7 +103,13 @@ class AssistantViewModel @JvmOverloads constructor(
                         val loaded = snapshot.documents.mapNotNull { doc ->
                             try {
                                 val encryptedText = doc.getString("text") ?: ""
-                                val decryptedText = EncryptionHelper.decryptString(encryptedText)
+                                val rawDecrypted = runCatching { EncryptionHelper.decryptString(encryptedText) }
+                                    .getOrElse { "[Pesan lama terenkripsi — hapus riwayat di menu ⋮]" }
+                                val looksLikeRawBase64 = rawDecrypted == encryptedText &&
+                                    encryptedText.length >= 32 &&
+                                    !encryptedText.contains(' ') &&
+                                    encryptedText.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+                                val decryptedText = if (looksLikeRawBase64) "[Pesan lama terenkripsi — hapus riwayat di menu ⋮]" else rawDecrypted
                                 val statusStr = doc.getString("status") ?: MessageStatus.READ.name
                                 val status = try { MessageStatus.valueOf(statusStr) } catch (_: Exception) { MessageStatus.READ }
                                 val tsMillis = doc.getLong("timestamp") ?: 0L
@@ -175,15 +181,16 @@ class AssistantViewModel @JvmOverloads constructor(
 
         viewModelScope.launch {
             try {
-                val historyBlock = historySnapshot.dropLast(1).takeLast(10).joinToString("\n") { m ->
-                    val role = if (m.senderId == "jayra_ai") "Jayra AI" else "User"
-                    "$role: ${m.text.take(500)}"
+                val historyBlock = historySnapshot.dropLast(1).takeLast(3).joinToString("\n") { m ->
+                    val role = if (m.senderId == "jayra_ai") "AI" else "U"
+                    "$role: ${m.text.take(120)}"
                 }
 
+                val sysBrief = "Kamu Jayra AI di app chat E2EE Jayra (teks saja, belum bisa gambar/file). Jawab hangat & akurat."
                 val prompt = if (historyBlock.isBlank()) {
-                    "Kamu adalah Jayra AI — asisten resmi di aplikasi Jayra (aplikasi all-in-one super privat: chat E2EE memakai Signal Protocol X3DH + PQXDH + Double Ratchet dengan ID 8-digit tanpa nomor HP, plus streaming anime, donghua, komik, dan musik). Jawab hangat, jelas, akurat, tanpa mengarang, dan ikuti bahasa user. Saat ini kamu hanya mendukung percakapan teks (belum bisa membuat, mengedit, atau membaca gambar/foto/file) — jika user meminta fitur gambar, katakan jujur belum tersedia.\n\nUser: $sanitized"
+                    "$sysBrief\nUser: $sanitized"
                 } else {
-                    "Kamu adalah Jayra AI — asisten resmi di aplikasi Jayra (aplikasi all-in-one super privat: chat E2EE memakai Signal Protocol X3DH + PQXDH + Double Ratchet dengan ID 8-digit tanpa nomor HP, plus streaming anime, donghua, komik, dan musik). Jawab hangat, jelas, akurat, tanpa mengarang, dan ikuti bahasa user. Saat ini kamu hanya mendukung percakapan teks (belum bisa membuat, mengedit, atau membaca gambar/foto/file) — jika user meminta fitur gambar, katakan jujur belum tersedia.\n\nRiwayat:\n$historyBlock\n\nUser: $sanitized"
+                    "$sysBrief\n$historyBlock\nUser: $sanitized"
                 }
 
                 val modelName = "chat-model-reasoning"

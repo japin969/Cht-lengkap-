@@ -272,15 +272,14 @@ service cloud.firestore {
                          request.auth.uid in existing().participants &&
                          (
                            existing().senderId == request.auth.uid ||
-                           !('allowOthersToToggle' in existing()) ||
-                           existing().allowOthersToToggle == true
+                           ('allowOthersToToggle' in existing() && existing().allowOthersToToggle == true)
                          ) &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['checklistItems', 'reactions']) &&
                          incoming().senderId == existing().senderId &&
                          incoming().cipherText == existing().cipherText &&
                          incoming().timestamp == existing().timestamp &&
                          incoming().participants == existing().participants &&
-                         isValidChecklistItems(incoming().checklistItems);
+                         (!('checklistItems' in incoming()) || isValidChecklistItems(incoming().checklistItems));
 
         allow delete: if isSignedIn() && isValidId(chatId) && isValidId(messageId) && existing().senderId == request.auth.uid;
       }

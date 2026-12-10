@@ -11,10 +11,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Military-Grade Local Encryption Helper backed by the hardware-backed Android KeyStore.
- * Uses AES/GCM/NoPadding with 256-bit keys, 128-bit authentication tag, and SHA-256 password hashing.
- */
 object EncryptionHelper {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val KEY_ALIAS = "JayraMasterSecretKey"
@@ -43,17 +39,15 @@ object EncryptionHelper {
                     .setKeySize(256)
                     .setRandomizedEncryptionRequired(true)
                     .build()
-
                 keyGenerator.init(keyGenParameterSpec)
                 keyGenerator.generateKey()
             }
-        } catch (_: Exception) {
-            // KeyStore fallback handled gracefully
-        }
+        } catch (_: Exception) { }
     }
 
     private fun getSecretKey(): SecretKey? {
         return try {
+            ensureKeyExists()
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             keyStore.getKey(KEY_ALIAS, null) as? SecretKey
         } catch (_: Exception) {
@@ -61,74 +55,49 @@ object EncryptionHelper {
         }
     }
 
-    /**
-     * Encrypts plaintext string into a Base64-encoded ciphertext and Base64-encoded IV.
-     */
     fun encrypt(plainText: String): Pair<String, String> {
-        return try {
-            val secretKey = getSecretKey() ?: return Pair(plainText, "")
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
-            val iv = cipher.iv
-            val cipherBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-            val cipherTextBase64 = Base64.encodeToString(cipherBytes, Base64.NO_WRAP)
-            val ivBase64 = Base64.encodeToString(iv, Base64.NO_WRAP)
-            Pair(cipherTextBase64, ivBase64)
-        } catch (_: Exception) {
-            Pair(plainText, "")
-        }
+        val secretKey = getSecretKey()
+            ?: throw IllegalStateException("AndroidKeyStore master key unavailable")
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val iv = cipher.iv
+        val cipherBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        return Pair(
+            Base64.encodeToString(cipherBytes, Base64.NO_WRAP),
+            Base64.encodeToString(iv, Base64.NO_WRAP)
+        )
     }
 
-    /**
-     * Decrypts Base64 ciphertext and IV back into plaintext string.
-     */
     fun decrypt(cipherTextBase64: String, ivBase64: String): String {
-        if (ivBase64.isEmpty()) return cipherTextBase64
-        return try {
-            val secretKey = getSecretKey() ?: return cipherTextBase64
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
-            val spec = GCMParameterSpec(TAG_LENGTH, iv)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
-            val cipherBytes = Base64.decode(cipherTextBase64, Base64.NO_WRAP)
-            val decryptedBytes = cipher.doFinal(cipherBytes)
-            String(decryptedBytes, Charsets.UTF_8)
-        } catch (_: Exception) {
-            cipherTextBase64
+        if (ivBase64.isEmpty()) {
+            throw IllegalArgumentException("Missing IV for encrypted payload")
         }
+        val secretKey = getSecretKey()
+            ?: throw IllegalStateException("AndroidKeyStore master key unavailable")
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
+        val spec = GCMParameterSpec(TAG_LENGTH, iv)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
+        val cipherBytes = Base64.decode(cipherTextBase64, Base64.NO_WRAP)
+        val decryptedBytes = cipher.doFinal(cipherBytes)
+        return String(decryptedBytes, Charsets.UTF_8)
     }
 
-    /**
-     * SHA-256 + Salt Military-Grade Hashing for Passwords and Passcodes.
-     */
     fun hashPasswordWithSalt(password: String, salt: String = "JayraMilitarySalt2026"): String {
-        return try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            val combined = (password + salt).toByteArray(Charsets.UTF_8)
-            val hash = digest.digest(combined)
-            Base64.encodeToString(hash, Base64.NO_WRAP)
-        } catch (_: Exception) {
-            password
-        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val combined = (password + salt).toByteArray(Charsets.UTF_8)
+        return Base64.encodeToString(digest.digest(combined), Base64.NO_WRAP)
     }
 
-    /**
-     * Stores encrypted key-value pair in SharedPreferences using Keystore AES-256-GCM.
-     */
     fun saveEncryptedPref(context: Context, key: String, value: String) {
-        try {
-            val (cipher, iv) = encrypt(value)
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit()
-                .putString("${key}_cipher", cipher)
-                .putString("${key}_iv", iv)
-                .apply()
-        } catch (_: Exception) {}
+        val (cipher, iv) = encrypt(value)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("${key}_cipher", cipher)
+            .putString("${key}_iv", iv)
+            .apply()
     }
 
-    /**
-     * Retrieves and decrypts key-value pair from SharedPreferences using Keystore AES-256-GCM.
-     */
     fun getEncryptedPref(context: Context, key: String): String? {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -140,16 +109,11 @@ object EncryptionHelper {
         }
     }
 
-    /**
-     * Removes an encrypted key-value pair from SharedPreferences.
-     */
     fun removeEncryptedPref(context: Context, key: String) {
-        try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit()
-                .remove("${key}_cipher")
-                .remove("${key}_iv")
-                .apply()
-        } catch (_: Exception) {}
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .remove("${key}_cipher")
+            .remove("${key}_iv")
+            .apply()
     }
 }

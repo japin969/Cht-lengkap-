@@ -24,7 +24,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -639,7 +641,6 @@ class ChatRepository(
         val participants = listOf(senderId, receiverId).filter { it.isNotBlank() }.distinct()
         val data = mutableMapOf<String, Any?>(
             "senderId" to senderId,
-            "senderName" to senderName,
             "receiverId" to receiverId,
             "cipherText" to cipherText,
             "iv" to iv,
@@ -650,8 +651,6 @@ class ChatRepository(
         )
         if (!replyToId.isNullOrBlank()) {
             data["replyToId"] = replyToId
-            data["replyToText"] = replyToText
-            data["replyToSender"] = replyToSender
         }
         return data
     }
@@ -663,20 +662,13 @@ class ChatRepository(
     ) {
         val db = firestore ?: error("Firestore tidak tersedia.")
         val uid = auth?.currentUser?.uid ?: error("Wajib masuk akun terlebih dahulu.")
-        val itemMaps = message.checklistItems.map { item ->
-            mapOf("id" to item.id.take(128), "text" to item.text.take(300), "isDone" to item.isDone)
-        }
         val payload = mapOf(
             "senderId" to uid,
-            "senderName" to (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Me"),
             "cipherText" to cipherText,
             "iv" to iv,
             "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
             "timestampFormatted" to timeString.take(64),
             "topicId" to normalizedTopicId.take(64),
-            "checklistTitle" to (message.checklistTitle ?: "Daftar Tugas").take(200),
-            "checklistItems" to itemMaps,
-            "allowOthersToToggle" to message.allowOthersToToggle,
             "participants" to listOf(uid).take(50)
         )
         Tasks.await(db.collection("chats").document(chatId).collection("messages").document(message.id).set(payload))
@@ -695,7 +687,6 @@ class ChatRepository(
             .map { it.coerceIn(0f, 1f).toDouble() }
         val payload = mapOf(
             "senderId" to uid,
-            "senderName" to (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Me"),
             "cipherText" to cipherText,
             "iv" to iv,
             "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
@@ -715,6 +706,7 @@ class ChatRepository(
     fun observeRealtimeMessages(chatId: String): Flow<List<Message>> = callbackFlow {
         if (firestore == null || chatId.isBlank()) {
             trySend(emptyList())
+            awaitClose {}
             return@callbackFlow
         }
         val listener = firestore.collection("chats")
@@ -759,7 +751,14 @@ class ChatRepository(
                             }
                             parsed.copy(text = finalText)
                         }
-                        val sortedMsgs = msgs.sortedBy { it.timestampMillis }
+                        val byId = msgs.associateBy { it.id }
+                        val resolvedMsgs = msgs.map { m ->
+                            if (!m.replyToId.isNullOrBlank() && m.replyToText.isNullOrBlank()) {
+                                val target = byId[m.replyToId] ?: messageDao.getMessageById(chatId, m.replyToId)?.let { toMessage(it) }
+                                if (target != null) m.copy(replyToText = target.text, replyToSender = target.senderName.ifBlank { "Reply" }) else m
+                            } else m
+                        }
+                        val sortedMsgs = resolvedMsgs.sortedBy { it.timestampMillis }
                         val entities = sortedMsgs.map { toMessageEntity(it) }
                         messageDao.insertMessages(entities)
                         val incoming = msgs.filter { it.senderId != currentUserId }
@@ -777,6 +776,7 @@ class ChatRepository(
                     } catch (_: Exception) {}
                 }
             }
+        awaitClose { listener.remove() }
     }
 
     // -------------------------------------------------------------------------
@@ -790,7 +790,7 @@ class ChatRepository(
         val data = doc.data
         val cipherText = data["cipherText"] as? String ?: (data["text"] as? String ?: "")
         val iv = data["iv"] as? String ?: ""
-        val decrypted = if (iv.isNotEmpty()) EncryptionHelper.decrypt(cipherText, iv) else cipherText
+        val decrypted = if (iv.isNotEmpty()) runCatching { EncryptionHelper.decrypt(cipherText, iv) }.getOrElse { "[Pesan tidak dapat didekripsi]" } else "[Pesan tidak dapat didekripsi — data tidak lengkap]"
         val ts = (data["timestamp"] as? com.google.firebase.Timestamp)?.toDate()?.time ?: System.currentTimeMillis()
         val uid = currentUserId
         return Message(
@@ -1071,11 +1071,7 @@ class ChatRepository(
         }
     }
 
-    fun observeTyping(chatId: String): Flow<List<String>> = callbackFlow {
-        trySend(emptyList())
-    }
+    fun observeTyping(chatId: String): Flow<List<String>> = flowOf(emptyList())
 
-    fun getAllMessages(): Flow<List<Message>> = callbackFlow {
-        trySend(emptyList())
-    }
+    fun getAllMessages(): Flow<List<Message>> = flowOf(emptyList())
 }

@@ -26,10 +26,17 @@ class JayraAiClient {
         .followSslRedirects(true)
         .build()
 
-    private val deviceId: String = UUID.randomUUID().toString()
-    private val chatId: String = UUID.randomUUID().toString()
-    @Volatile
-    private var sessionCookie: String? = null
+    private fun isLimitResponse(text: String): Boolean {
+        val lower = text.lowercase(Locale.ROOT)
+        return lower.contains("batas untuk pengguna anonim") ||
+            lower.contains("masuk untuk melanjutkan") ||
+            lower.contains("pesannya terlalu panjang") ||
+            lower.contains("pesan ini cukup panjang") ||
+            lower.contains("limit reached") ||
+            lower.contains("already reached") ||
+            lower.contains("sign in to continue") ||
+            lower.contains("anonymous user")
+    }
 
     suspend fun streamOrFallback(
         prompt: String,
@@ -37,7 +44,7 @@ class JayraAiClient {
         onDelta: suspend (String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         val primary = tryUnlimitedAi(prompt, model, onDelta)
-        if (primary.isNotBlank()) return@withContext primary
+        if (primary.isNotBlank() && !isLimitResponse(primary)) return@withContext primary
         val fallback = tryNexaDevFallback(prompt)
         if (fallback.isNotBlank()) {
             onDelta(fallback)
@@ -51,6 +58,8 @@ class JayraAiClient {
         onDelta: suspend (String) -> Unit
     ): String {
         return try {
+            val freshDeviceId = UUID.randomUUID().toString()
+            val freshChatId = UUID.randomUUID().toString()
             val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
@@ -71,16 +80,16 @@ class JayraAiClient {
                 put("createdAt", nowIso)
             }
             val payload = JSONObject().apply {
-                put("chatId", chatId)
+                put("chatId", freshChatId)
                 put("messages", JSONArray().put(userMsg).put(assistantMsg))
                 put("selectedChatModel", model)
                 put("selectedCharacter", JSONObject.NULL)
                 put("selectedStory", JSONObject.NULL)
-                put("deviceId", deviceId)
+                put("deviceId", freshDeviceId)
                 put("locale", "id")
             }
 
-            val reqBuilder = Request.Builder()
+            val req = Request.Builder()
                 .url("https://app.unlimitedai.chat/api/chat")
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .header("Content-Type", "application/json")
@@ -89,14 +98,9 @@ class JayraAiClient {
                 .header("Referer", "https://app.unlimitedai.chat/id")
                 .header("Origin", "https://app.unlimitedai.chat")
                 .header("Accept", "application/json")
+                .build()
 
-            sessionCookie?.let { reqBuilder.header("Cookie", it) }
-
-            client.newCall(reqBuilder.build()).execute().use { res ->
-                val cookies = res.headers("Set-Cookie")
-                if (cookies.isNotEmpty()) {
-                    sessionCookie = cookies.joinToString("; ") { it.substringBefore(";") }
-                }
+            client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return ""
                 val source = res.body?.source() ?: return ""
                 val sb = StringBuilder()
@@ -113,10 +117,13 @@ class JayraAiClient {
                             val delta = obj.optString("delta")
                             if (delta.isNotEmpty()) {
                                 sb.append(delta)
-                                val now = System.currentTimeMillis()
-                                if (now - lastEmitMs >= 80L) {
-                                    lastEmitMs = now
-                                    onDelta(sb.toString())
+                                val current = sb.toString()
+                                if (current.length >= 90 && !isLimitResponse(current)) {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastEmitMs >= 80L) {
+                                        lastEmitMs = now
+                                        onDelta(current)
+                                    }
                                 }
                             }
                         } else if (type == "complete") {
@@ -125,7 +132,8 @@ class JayraAiClient {
                     } catch (_: Exception) { }
                 }
                 val finalOut = sb.toString().trim()
-                if (finalOut.isNotEmpty()) onDelta(finalOut)
+                if (finalOut.isEmpty() || isLimitResponse(finalOut)) return ""
+                onDelta(finalOut)
                 finalOut
             }
         } catch (_: Exception) {

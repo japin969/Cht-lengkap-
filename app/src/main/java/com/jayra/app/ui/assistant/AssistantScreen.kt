@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -152,12 +154,15 @@ fun AssistantScreenContent(
     var inputText by remember { mutableStateOf("") }
 
     Scaffold(
+        containerColor = screenBg,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
                     .background(topBarBg)
+                    .statusBarsPadding()
+                    .height(56.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -618,8 +623,13 @@ private fun AssistantInputBar(
             )
         }
 
+        val pillBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFE9E9EB)
         Box(
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(20.dp))
+                .background(pillBg)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (text.isEmpty()) {
