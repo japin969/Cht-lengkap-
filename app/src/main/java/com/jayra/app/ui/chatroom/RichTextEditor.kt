@@ -157,6 +157,7 @@ fun RichTextEditor(
             .background(containerBg)
             .navigationBarsPadding()
             .imePadding()
+            .padding(bottom = 8.dp)
             .testTag("rich_text_editor_root")
     ) {
         HorizontalDivider(thickness = 0.5.dp, color = dividerColor)

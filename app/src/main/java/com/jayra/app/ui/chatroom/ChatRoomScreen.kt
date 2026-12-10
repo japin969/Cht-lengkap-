@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -338,7 +339,9 @@ fun ChatRoomContent(
     }
 
     val contact = (uiState as? ChatRoomUiState.Success)?.contact
-    val contactName = contact?.name ?: currentChat?.name ?: "Chat"
+    val contactName = currentChat?.name?.takeIf { it.isNotBlank() && it != "Contact" && it != "Chat" }
+        ?: contact?.name?.takeIf { it.isNotBlank() && it != "Contact" }
+        ?: "Chat"
     val contactStatus = contact?.status ?: if (currentChat?.isGroup == true) {
         "${currentChat.participants.size.coerceAtLeast(2)} anggota"
     } else {
@@ -350,16 +353,18 @@ fun ChatRoomContent(
         containerColor = chatBg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            val iosBlue = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassSurfaceV2(chatGlassSpec.surface, solidColor = topBarBg, cornerRadius = 0.dp)
+                    .background(if (isDark) Color(0xFF0E0E11) else topBarBg)
+                    .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(62.dp)
-                        .padding(end = 8.dp),
+                        .height(56.dp)
+                        .padding(end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                 // Back Button (tap target 48dp)
@@ -372,7 +377,7 @@ fun ChatRoomContent(
                     Icon(
                         imageVector = Icons.Rounded.ArrowBackIosNew,
                         contentDescription = "Back",
-                        tint = headerForeground,
+                        tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -438,7 +443,7 @@ fun ChatRoomContent(
                     Icon(
                         imageVector = Icons.Rounded.Videocam,
                         contentDescription = "Video call",
-                        tint = headerForeground,
+                        tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -446,7 +451,7 @@ fun ChatRoomContent(
                     Icon(
                         imageVector = Icons.Rounded.Call,
                         contentDescription = "Voice call",
-                        tint = headerForeground,
+                        tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -607,7 +612,7 @@ fun ChatRoomContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 8.dp),
-                        verticalArrangement = Arrangement.Bottom
+                        verticalArrangement = Arrangement.Top
                     ) {
                         item {
                             Spacer(modifier = Modifier.height(8.dp))

@@ -723,30 +723,20 @@ fun ChatRowContent(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val rowBg by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isPressed) androidx.compose.ui.graphics.Color(0x1F000000) else androidx.compose.ui.graphics.Color.Transparent,
-        animationSpec = androidx.compose.animation.core.tween(0),
-        label = "row_bg"
-    )
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val view = LocalView.current
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-        label = "item_press_jelly"
-    )
     val highlightOverlay by animateColorAsState(
         targetValue = if (isPressed) {
-            if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+            if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
         } else Color.Transparent,
+        animationSpec = tween(120),
         label = "item_press_highlight"
     )
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { scaleX = scale; scaleY = scale }
-                .background(rowBg)
+                .background(highlightOverlay)
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -778,7 +768,7 @@ fun ChatRowContent(
                     Box(
                         modifier = Modifier
                             .size(14.dp)
-                            .background(Color.White, CircleShape)
+                            .background(if (isDark) Color.Black else Color.White, CircleShape)
                             .padding(2.dp)
                             .background(IOSGreen, CircleShape)
                     )
@@ -821,7 +811,7 @@ fun ChatRowContent(
                     }
                     if (chat.unreadCount > 0) {
                         Spacer(Modifier.width(8.dp))
-                        Box(modifier = Modifier.size(20.dp).background(IOSBlue, CircleShape), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.defaultMinSize(minWidth = 20.dp).height(20.dp).background(IOSBlue, CircleShape).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                             AppText(
                                 text = if (chat.unreadCount > 99) "99+" else chat.unreadCount.toString(),
                                 color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold

@@ -50,6 +50,10 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -174,11 +178,15 @@ fun CallsScreenContent(
     onFabClick: () -> Unit
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
-    val screenBg = if (isDark) JayraCardDark else JayraCardLight
+    val iosBlue = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    val topBarBg = if (isDark) Color(0xFF0B0B0D) else Color(0xFFF9F9FB)
+    val screenBg = if (isDark) Color.Black else Color(0xFFF2F2F7)
+    val titleColor = if (isDark) Color.White else Color.Black
     var showMoreMenu by remember { mutableStateOf(false) }
 
     Scaffold(
+        containerColor = screenBg,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier
             .fillMaxSize()
             .testTag("calls_screen"),
@@ -187,25 +195,26 @@ fun CallsScreenContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(topBarBg)
+                    .statusBarsPadding()
             ) {
-                // TopAppBar 56dp
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(52.dp)
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
                         onClick = onBackClick,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("calls_back_button")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = Icons.Rounded.ArrowBackIosNew,
                             contentDescription = "Kembali",
-                            tint = Color.White
+                            tint = iosBlue,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
@@ -253,12 +262,12 @@ fun CallsScreenContent(
                     } else {
                         Text(
                             text = "Panggilan",
-                            fontSize = 20.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = titleColor,
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(start = 12.dp)
+                                .padding(start = 4.dp)
                         )
 
                         IconButton(
@@ -270,7 +279,7 @@ fun CallsScreenContent(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "Cari",
-                                tint = Color.White
+                                tint = iosBlue
                             )
                         }
 
@@ -282,9 +291,9 @@ fun CallsScreenContent(
                                     .testTag("calls_more_options")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
+                                    imageVector = Icons.Rounded.MoreHoriz,
                                     contentDescription = "Opsi Lainnya",
-                                    tint = Color.White
+                                    tint = iosBlue
                                 )
                             }
 
@@ -389,34 +398,48 @@ fun CallsTabBar(
     onFilterSelected: (CallFilter) -> Unit
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val barBg = if (isDark) JayraCardDark else JayraCardLight
-    val activeColor = JayraBlue
-    val inactiveColor = JayraSubtext
+    val headerBg = if (isDark) Color(0xFF0B0B0D) else Color(0xFFF9F9FB)
+    val trackBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
+    val thumbBg = if (isDark) Color(0xFF323236) else Color.White
+    val activeText = if (isDark) Color.White else Color.Black
+    val inactiveText = Color(0xFF8E8E93)
+    val divColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFD1D1D6)
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .background(barBg),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CallTabItem(
-            title = "Semua",
-            isSelected = selectedFilter == CallFilter.ALL,
-            onClick = { onFilterSelected(CallFilter.ALL) },
-            activeColor = activeColor,
-            inactiveColor = inactiveColor,
-            modifier = Modifier.weight(1f)
-        )
-        CallTabItem(
-            title = "Terlewat",
-            isSelected = selectedFilter == CallFilter.MISSED,
-            onClick = { onFilterSelected(CallFilter.MISSED) },
-            activeColor = activeColor,
-            inactiveColor = inactiveColor,
-            modifier = Modifier.weight(1f)
-        )
+    Column(modifier = Modifier.fillMaxWidth().background(headerBg)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(trackBg)
+                .padding(2.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                listOf(
+                    CallFilter.ALL to "Semua",
+                    CallFilter.MISSED to "Terlewat"
+                ).forEach { (filter, label) ->
+                    val selected = selectedFilter == filter
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (selected) thumbBg else Color.Transparent)
+                            .clickable { onFilterSelected(filter) }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) activeText else inactiveText
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = divColor)
     }
 }
 

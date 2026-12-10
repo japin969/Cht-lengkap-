@@ -51,7 +51,6 @@ import androidx.compose.foundation.background
 import com.jayra.app.util.glassSurfaceV2
 import com.jayra.app.ui.theme.LiquidGlassSpecV2
 import com.jayra.app.util.GlassEffectPrefs
-import com.jayra.app.util.iosJellyOverscroll
 import com.jayra.app.ui.theme.IOSSecondarySystemBackground
 import com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark
 import androidx.compose.foundation.layout.Arrangement
@@ -727,7 +726,7 @@ private fun MainNavigationGraph(
     NavHost(
         navController = navController,
         startDestination = MainViewModel.ROUTE_SPLASH,
-        modifier = modifier.iosJellyOverscroll().background(
+        modifier = modifier.background(
             if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) JayraDarkChatBg else JayraLightChatBg
         ),
         enterTransition = {

@@ -393,32 +393,17 @@ class ChatRepository(
             if (firestore != null && auth?.currentUser != null) {
                 val appCtx = JayraApp.appContextOrNull()
                 val (cipherText, iv) = if (appCtx != null && receiverId.isNotBlank() && receiverId != uid) {
-                    try {
-                        val (sigCipher, sigType) = JayraSignalManager.encryptForUser(
-                            context = appCtx,
-                            myUid = uid,
-                            targetUid = receiverId,
-                            plainText = trimmed,
-                            firestore = firestore
-                        )
-                        sigCipher to "signal:$sigType"
-                    } catch (_: Exception) {
-                        EncryptionHelper.encrypt(trimmed)
-                    }
+                    val (sigCipher, sigType) = JayraSignalManager.encryptForUser(
+                        context = appCtx,
+                        myUid = uid,
+                        targetUid = receiverId,
+                        plainText = trimmed,
+                        firestore = firestore
+                    )
+                    sigCipher to "signal:$sigType"
                 } else {
                     EncryptionHelper.encrypt(trimmed)
                 }
-                val data = buildMessagePayload(
-                    senderId = uid, senderName = "Me", receiverId = receiverId, cipherText = cipherText, iv = iv,
-                    timeString = timeString, topicId = topicId,
-                    replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
-                )
-                firestore.collection("chats")
-                    .document(chatId)
-                    .collection("messages")
-                    .document(msgId)
-                    .set(data)
-                    .let { Tasks.await(it) }
                 val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct()
                 val chatMeta = mapOf(
                     "participants" to participants,
@@ -431,6 +416,17 @@ class ChatRepository(
                 )
                 firestore.collection("chats").document(chatId)
                     .set(chatMeta, SetOptions.merge())
+                    .let { Tasks.await(it) }
+                val data = buildMessagePayload(
+                    senderId = uid, senderName = "Me", receiverId = receiverId, cipherText = cipherText, iv = iv,
+                    timeString = timeString, topicId = topicId,
+                    replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
+                )
+                firestore.collection("chats")
+                    .document(chatId)
+                    .collection("messages")
+                    .document(msgId)
+                    .set(data)
                     .let { Tasks.await(it) }
             }
             // 3. Sukses → status SENT → DELIVERED (terkirim ke server).

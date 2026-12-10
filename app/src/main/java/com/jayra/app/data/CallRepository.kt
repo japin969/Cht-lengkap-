@@ -37,65 +37,7 @@ class CallRepository(
     private val _activeCall = MutableStateFlow<ActiveCallState?>(null)
     val activeCall: StateFlow<ActiveCallState?> = _activeCall.asStateFlow()
 
-    private val _localCalls = MutableStateFlow<List<CallLog>>(
-        listOf(
-            CallLog(
-                id = "call_1",
-                participantId = "pavel_durov",
-                participantName = "Pavel Durov",
-                participantAvatar = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200",
-                type = CallType.INCOMING,
-                timestamp = System.currentTimeMillis() - 1000 * 60 * 35, // 35m ago
-                duration = 184L,
-                timeFormatted = "10:45 AM",
-                isVideo = false
-            ),
-            CallLog(
-                id = "call_2",
-                participantId = "elena_p",
-                participantName = "Elena Petrova",
-                participantAvatar = "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200",
-                type = CallType.MISSED,
-                timestamp = System.currentTimeMillis() - 1000 * 60 * 180, // 3h ago
-                duration = 0L,
-                timeFormatted = "08:15 AM",
-                isVideo = true
-            ),
-            CallLog(
-                id = "call_3",
-                participantId = "michael_v",
-                participantName = "Michael Vance",
-                participantAvatar = "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200",
-                type = CallType.OUTGOING,
-                timestamp = System.currentTimeMillis() - 1000 * 60 * 60 * 24, // Yesterday
-                duration = 420L,
-                timeFormatted = "Yesterday",
-                isVideo = false
-            ),
-            CallLog(
-                id = "call_4",
-                participantId = "sarah_connor",
-                participantName = "Sarah Connor",
-                participantAvatar = "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200",
-                type = CallType.MISSED,
-                timestamp = System.currentTimeMillis() - 1000 * 60 * 60 * 48, // 2 days ago
-                duration = 0L,
-                timeFormatted = "Oct 31",
-                isVideo = false
-            ),
-            CallLog(
-                id = "call_5",
-                participantId = "pavel_durov",
-                participantName = "Pavel Durov",
-                participantAvatar = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200",
-                type = CallType.INCOMING,
-                timestamp = System.currentTimeMillis() - 1000 * 60 * 60 * 72,
-                duration = 312L,
-                timeFormatted = "Oct 30",
-                isVideo = true
-            )
-        )
-    )
+    private val _localCalls = MutableStateFlow<List<CallLog>>(emptyList())
 
     fun getCalls(): Flow<List<CallLog>> = callbackFlow {
         if (firestore != null) {
