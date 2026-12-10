@@ -95,8 +95,8 @@ object AccountSessionManager {
         }
         EncryptionHelper.saveEncryptedPref(appCtx, PREF_ACCOUNTS_JSON, arr.toString())
         if (!passwordForQuickSwitch.isNullOrBlank() && email.isNotBlank()) {
-            val (cipher, iv) = EncryptionHelper.encrypt("$email
-$passwordForQuickSwitch")
+            val payload = email.trim() + "\n" + passwordForQuickSwitch
+            val (cipher, iv) = EncryptionHelper.encrypt(payload)
             EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_CRED_PREFIX$uid", "$iv:$cipher")
         }
         _accounts.value = trimmed
@@ -142,8 +142,7 @@ $passwordForQuickSwitch")
         }
         return runCatching {
             val plain = EncryptionHelper.decrypt(parts[1], parts[0])
-            val lines = plain.split("
-", limit = 2)
+            val lines = plain.split("\n", limit = 2)
             val email = lines.getOrElse(0) { "" }
             val pass = lines.getOrElse(1) { "" }
             require(email.isNotBlank() && pass.isNotBlank()) { "Kredensial akun tidak lengkap." }

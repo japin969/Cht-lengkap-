@@ -409,10 +409,10 @@ class ChatRepository(
                 }
                 val (senderCopyCipher, senderCopyIv) = JayraSignalManager.encryptSenderCopy(uid, trimmed)
                 val peerUserSnap = runCatching {
-                    Tasks.await(firestore.collection("users").document(receiverId).get())
+                    Tasks.await(firestore!!.collection("users").document(receiverId).get())
                 }.getOrNull()
                 val myUserSnap = runCatching {
-                    Tasks.await(firestore.collection("users").document(uid).get())
+                    Tasks.await(firestore!!.collection("users").document(uid).get())
                 }.getOrNull()
                 val peerResolvedName = peerUserSnap?.getString("name")?.takeIf { it.isNotBlank() }
                     ?: peerUserSnap?.getString("username")?.takeIf { it.isNotBlank() }
