@@ -43,6 +43,9 @@ jobs:
           head -c 50 app/google-services.json || true
           echo ""
 
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build Release APK
         run: ./gradlew clean assembleRelease --no-daemon --stacktrace
 
