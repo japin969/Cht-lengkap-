@@ -73,7 +73,13 @@ class E2eeRoundtripTest {
         }
         assertFalse(bobStore.containsPreKey(1))
 
-        // Follow-up Double Ratchet message
+        // Bob replies to Alice -> completes Double Ratchet turn (WHISPER_TYPE)
+        val reply = "halo balik alice"
+        val bobCipher = SessionCipher(bobStore, aliceAddr).encrypt(reply.toByteArray(Charsets.UTF_8))
+        val plainReply = SessionCipher(aliceStore, bobAddr).decrypt(SignalMessage(bobCipher.serialize()))
+        assertEquals(reply, String(plainReply, Charsets.UTF_8))
+
+        // Follow-up Double Ratchet message from Alice -> Bob (now WHISPER_TYPE)
         val msg2 = "pesan kedua"
         val cipher2 = SessionCipher(aliceStore, bobAddr).encrypt(msg2.toByteArray(Charsets.UTF_8))
         val plain2 = SessionCipher(bobStore, aliceAddr).decrypt(SignalMessage(cipher2.serialize()))
