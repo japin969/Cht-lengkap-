@@ -1,0 +1,205 @@
+package com.jayra.app.security
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.signal.libsignal.protocol.IdentityKeyPair
+import org.signal.libsignal.protocol.SessionBuilder
+import org.signal.libsignal.protocol.SessionCipher
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.ecc.ECKeyPair
+import org.signal.libsignal.protocol.kem.KEMKeyPair
+import org.signal.libsignal.protocol.kem.KEMKeyType
+import org.signal.libsignal.protocol.message.PreKeySignalMessage
+import org.signal.libsignal.protocol.message.SignalMessage
+import org.signal.libsignal.protocol.state.KyberPreKeyRecord
+import org.signal.libsignal.protocol.state.PreKeyBundle
+import org.signal.libsignal.protocol.state.PreKeyRecord
+import org.signal.libsignal.protocol.state.SignedPreKeyRecord
+import org.signal.libsignal.protocol.state.impl.InMemorySignalProtocolStore
+
+/**
+ * Vault v2 round-trip + simulated reinstall: a WHISPER message encrypted before
+ * the "reinstall" must still decrypt after restoring identity, pre-keys and the
+ * live ratchet session from the vault payload. Pre-v2 (identity-only) vaults had
+ * no session state, so such messages were lost forever.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class SignalVaultRestoreTest {
+
+    private class StoreBundle(
+        val store: InMemorySignalProtocolStore,
+        val spk: SignedPreKeyRecord,
+        val opk: PreKeyRecord,
+        val opk2: PreKeyRecord,
+        val kpk: KyberPreKeyRecord
+    )
+
+    private fun newStore(identity: IdentityKeyPair, regId: Int): StoreBundle {
+        val store = InMemorySignalProtocolStore(identity, regId)
+        val spkPair = ECKeyPair.generate()
+        val spkFixed = SignedPreKeyRecord(
+            1, System.currentTimeMillis(), spkPair,
+            identity.privateKey.calculateSignature(spkPair.publicKey.serialize())
+        )
+        store.storeSignedPreKey(1, spkFixed)
+        val opk = PreKeyRecord(1, ECKeyPair.generate())
+        val opk2 = PreKeyRecord(2, ECKeyPair.generate())
+        store.storePreKey(1, opk)
+        store.storePreKey(2, opk2)
+        val kemPair = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
+        val kpk = KyberPreKeyRecord(
+            1, System.currentTimeMillis(), kemPair,
+            identity.privateKey.calculateSignature(kemPair.publicKey.serialize())
+        )
+        store.storeKyberPreKey(1, kpk)
+        return StoreBundle(store, spkFixed, opk, opk2, kpk)
+    }
+
+    private fun bundleOf(b: StoreBundle, devId: Int, opk: PreKeyRecord) = PreKeyBundle(
+        b.store.localRegistrationId,
+        devId,
+        opk.id,
+        opk.keyPair.publicKey,
+        b.spk.id,
+        b.spk.keyPair.publicKey,
+        b.spk.signature,
+        b.store.identityKeyPair.publicKey,
+        b.kpk.id,
+        b.kpk.keyPair.publicKey,
+        b.kpk.signature
+    )
+
+    @Test
+    fun `vault v2 encode decode roundtrip preserves all material`() {
+        val data = JayraSignalManager.SignalVaultData(
+            identityBytes = byteArrayOf(1, 2, 3, 4),
+            signedPreKeys = mapOf(1 to byteArrayOf(9, 9), 2 to byteArrayOf(8)),
+            currentSignedPreKeyId = 2,
+            kyberPreKeys = mapOf(3 to byteArrayOf(7, 7, 7)),
+            currentKyberPreKeyId = 3,
+            oneTimePreKeys = mapOf(11 to byteArrayOf(5), 12 to byteArrayOf(6, 6)),
+            sessions = mapOf("peer_uid|101" to byteArrayOf(42, 43)),
+            trustedIds = mapOf("peer_uid" to "aWRlbnQx"),
+            peerDevIds = mapOf("peer_uid" to 101)
+        )
+
+        val decoded = JayraSignalManager.decodeVaultV2(
+            JayraSignalManager.encodeVaultV2(data).toByteArray(Charsets.UTF_8)
+        )
+
+        assertTrue(decoded != null)
+        decoded!!
+        assertArrayEquals(data.identityBytes, decoded.identityBytes)
+        assertEquals(2, decoded.signedPreKeys.size)
+        assertArrayEquals(byteArrayOf(9, 9), decoded.signedPreKeys[1])
+        assertEquals(2, decoded.currentSignedPreKeyId)
+        assertArrayEquals(byteArrayOf(7, 7, 7), decoded.kyberPreKeys[3])
+        assertEquals(3, decoded.currentKyberPreKeyId)
+        assertEquals(setOf(11, 12), decoded.oneTimePreKeys.keys)
+        assertArrayEquals(byteArrayOf(42, 43), decoded.sessions["peer_uid|101"])
+        assertEquals("aWRlbnQx", decoded.trustedIds["peer_uid"])
+        assertEquals(101, decoded.peerDevIds["peer_uid"])
+    }
+
+    @Test
+    fun `legacy v1 identity-only bytes are not decoded as v2`() {
+        val v1 = IdentityKeyPair.generate().serialize()
+        assertNull(JayraSignalManager.decodeVaultV2(v1))
+    }
+
+    @Test
+    fun testChatIsolationAndSync() {
+        // Bob (recipient) and Alice stores with full key material.
+        val bobIdentity = IdentityKeyPair.generate()
+        val aliceIdentity = IdentityKeyPair.generate()
+        val bob = newStore(bobIdentity, 2222)
+        val alice = newStore(aliceIdentity, 1111)
+        val bobAddr = SignalProtocolAddress("bob_uid", 101)
+        val aliceAddr = SignalProtocolAddress("alice_uid", 102)
+
+        // Alice -> Bob first message (PreKey, consumes Bob OPK 1 like the manager does).
+        SessionBuilder(alice.store, bobAddr).process(bundleOf(bob, 101, bob.opk))
+        val msg1 = SessionCipher(alice.store, bobAddr)
+            .encrypt("halo bob".toByteArray(Charsets.UTF_8))
+        val plain1 = SessionCipher(bob.store, aliceAddr).decrypt(PreKeySignalMessage(msg1.serialize()))
+        assertEquals("halo bob", String(plain1, Charsets.UTF_8))
+        bob.store.removePreKey(bob.opk.id)
+
+        // Bob -> Alice establishes the reverse session; Alice -> Bob WHISPER next.
+        SessionBuilder(bob.store, aliceAddr).process(bundleOf(alice, 102, alice.opk))
+        val msg2 = SessionCipher(bob.store, aliceAddr)
+            .encrypt("halo alice".toByteArray(Charsets.UTF_8))
+        SessionCipher(alice.store, bobAddr).decrypt(PreKeySignalMessage(msg2.serialize()))
+
+        val msg3Cipher = SessionCipher(alice.store, bobAddr)
+            .encrypt("masih bisa dibaca?".toByteArray(Charsets.UTF_8))
+        val msg3Bytes = msg3Cipher.serialize()
+
+        // --- Simulate reinstall on a fresh device: only the vault payload survives. ---
+        val vaultData = JayraSignalManager.SignalVaultData(
+            identityBytes = bobIdentity.serialize(),
+            signedPreKeys = mapOf(bob.spk.id to bob.spk.serialize()),
+            currentSignedPreKeyId = bob.spk.id,
+            kyberPreKeys = mapOf(bob.kpk.id to bob.kpk.serialize()),
+            currentKyberPreKeyId = bob.kpk.id,
+            oneTimePreKeys = mapOf(bob.opk2.id to bob.opk2.serialize()),
+            sessions = mapOf("alice_uid|102" to bob.store.loadSession(aliceAddr).serialize()),
+            trustedIds = mapOf("alice_uid" to android.util.Base64.encodeToString(
+                aliceIdentity.publicKey.serialize(), android.util.Base64.NO_WRAP)),
+            peerDevIds = mapOf("alice_uid" to 102)
+        )
+        val restored = JayraSignalManager.decodeVaultV2(
+            JayraSignalManager.encodeVaultV2(vaultData).toByteArray(Charsets.UTF_8)
+        )
+        assertTrue(restored != null)
+
+        // Fresh store built from the restored identity (as restoreOrPublishKeys does
+        // via prefs), then vault pre-keys + sessions applied.
+        val bobRestored = InMemorySignalProtocolStore(
+            IdentityKeyPair(restored!!.identityBytes), bob.store.localRegistrationId
+        )
+        JayraSignalManager.applyVaultToStore(bobRestored, restored)
+        assertEquals(
+            android.util.Base64.encodeToString(
+                bobIdentity.publicKey.serialize(), android.util.Base64.NO_WRAP
+            ),
+            android.util.Base64.encodeToString(
+                bobRestored.identityKeyPair.publicKey.serialize(), android.util.Base64.NO_WRAP
+            )
+        )
+
+        // The pre-reinstall WHISPER message decrypts with the restored session.
+        val plain3 = SessionCipher(bobRestored, aliceAddr).decrypt(SignalMessage(msg3Bytes))
+        assertEquals("masih bisa dibaca?", String(plain3, Charsets.UTF_8))
+
+        // And a brand-new session can be established with the restored OPK 2:
+        // a fresh Alice store (same identity) processes Bob's restored bundle.
+        val aliceFresh = InMemorySignalProtocolStore(aliceIdentity, alice.store.localRegistrationId)
+        val bobBundleFromRestored = PreKeyBundle(
+            bobRestored.localRegistrationId,
+            101,
+            bob.opk2.id,
+            bob.opk2.keyPair.publicKey,
+            bob.spk.id,
+            bob.spk.keyPair.publicKey,
+            bob.spk.signature,
+            bobRestored.identityKeyPair.publicKey,
+            bob.kpk.id,
+            bob.kpk.keyPair.publicKey,
+            bob.kpk.signature
+        )
+        SessionBuilder(aliceFresh, bobAddr).process(bobBundleFromRestored)
+        val msg4 = SessionCipher(aliceFresh, bobAddr)
+            .encrypt("setelah reinstall".toByteArray(Charsets.UTF_8))
+        val plain4 = SessionCipher(bobRestored, aliceAddr)
+            .decrypt(PreKeySignalMessage(msg4.serialize()))
+        assertEquals("setelah reinstall", String(plain4, Charsets.UTF_8))
+    }
+}

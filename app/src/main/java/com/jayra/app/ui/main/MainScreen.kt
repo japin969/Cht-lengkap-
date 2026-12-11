@@ -187,6 +187,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainViewModel(
@@ -310,12 +311,27 @@ fun MainScreen(
         }
     }
 
-    // 3. Global auth-state handling: sign-out dari screen mana pun arahkan ke login
+    // 3. Global auth-state handling: sign-out dari screen mana pun arahkan ke login.
+    // A null user is only acted on after a short grace period and never while an
+    // account switch is in flight — a switching account must not bounce the user
+    // to Login mid-switch (that destroyed the perceived session).
     LaunchedEffect(currentUser) {
         if (currentUser == null && currentRoute != MainViewModel.ROUTE_SPLASH && currentRoute != "login") {
-            navController.navigate("login") {
-                popUpTo(0) { inclusive = true }
-                launchSingleTop = true
+            delay(600)
+            val routeNow = navController.currentDestination?.route
+            val userNow = try {
+                com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+            } catch (_: Exception) {
+                currentUser
+            }
+            val switching = com.jayra.app.security.AccountSessionManager.isSwitching.value
+            if (userNow == null && !switching &&
+                routeNow != MainViewModel.ROUTE_SPLASH && routeNow != "login"
+            ) {
+                navController.navigate("login") {
+                    popUpTo(0) { inclusive = true }
+                    launchSingleTop = true
+                }
             }
         }
     }

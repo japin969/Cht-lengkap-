@@ -395,21 +395,38 @@ class ChatRepository(
             // 2. Kirim ke Firestore (v2 Signal PQXDH jika penerima sudah update, fallback v1 E2EE jika penerima masih APK lama).
             if (firestore != null && auth?.currentUser != null) {
                 val appCtx = JayraApp.appContextOrNull()
-                val canUseSignalV2 = appCtx != null &&
-                    receiverId.isNotBlank() &&
+                val hasSignalBundle = receiverId.isNotBlank() &&
                     receiverId != uid &&
                     JayraSignalManager.hasRemoteBundle(receiverId, firestore)
-                val (cipherText, iv) = if (canUseSignalV2) {
-                    val (sigCipher, sigType) = JayraSignalManager.encryptForUser(
-                        context = appCtx!!,
-                        myUid = uid,
-                        targetUid = receiverId,
-                        plainText = trimmed,
-                        firestore = firestore
+                val canUseSignalV2 = appCtx != null && hasSignalBundle
+                // Legacy fallback encrypts with THIS device's Keystore key: only
+                // readable on this device. It is therefore acceptable only when
+                // the receiver is another saved account on this same device.
+                // For a remote peer without a published Signal bundle, fail the
+                // send explicitly instead of creating a permanently unreadable
+                // "[Pesan tidak dapat didekripsi]" message on their device.
+                val isSameDeviceAccount = !hasSignalBundle && appCtx != null &&
+                    receiverId.isNotBlank() && receiverId != uid &&
+                    runCatching {
+                        com.jayra.app.security.AccountSessionManager.loadAccounts(appCtx)
+                            .any { it.uid == receiverId }
+                    }.getOrDefault(false)
+                val (cipherText, iv) = when {
+                    canUseSignalV2 -> {
+                        val (sigCipher, sigType) = JayraSignalManager.encryptForUser(
+                            context = appCtx!!,
+                            myUid = uid,
+                            targetUid = receiverId,
+                            plainText = trimmed,
+                            firestore = firestore
+                        )
+                        sigCipher to "signal:$sigType"
+                    }
+                    isSameDeviceAccount || receiverId.isBlank() || receiverId == uid ->
+                        EncryptionHelper.encrypt(trimmed)
+                    else -> throw IllegalStateException(
+                        "Kunci E2EE penerima belum tersedia. Minta penerima membuka Jayra versi terbaru, lalu kirim ulang pesan ini."
                     )
-                    sigCipher to "signal:$sigType"
-                } else {
-                    EncryptionHelper.encrypt(trimmed)
                 }
                 val (senderCopyCipher, senderCopyIv) = JayraSignalManager.encryptSenderCopy(uid, trimmed)
                 val peerUserSnap = runCatching {

@@ -131,7 +131,7 @@ service cloud.firestore {
       match /signal_vault/{docId} {
         function isValidSignalVault(data) {
           return data.keys().hasOnly(['identityBlob', 'identityIv', 'registrationId', 'deviceId', 'updatedAt']) &&
-                 data.identityBlob is string && data.identityBlob.size() >= 1 && data.identityBlob.size() <= 4096 &&
+                 data.identityBlob is string && data.identityBlob.size() >= 1 && data.identityBlob.size() <= 524288 &&
                  data.identityIv is string && data.identityIv.size() >= 1 && data.identityIv.size() <= 128 &&
                  data.registrationId is int && data.registrationId >= 1 && data.registrationId <= 16380 &&
                  data.deviceId is int && data.deviceId > 0 &&

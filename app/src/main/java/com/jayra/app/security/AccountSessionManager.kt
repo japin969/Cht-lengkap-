@@ -43,6 +43,10 @@ object AccountSessionManager {
     private val _accounts = MutableStateFlow<List<SavedAccountSlot>>(emptyList())
     val accounts: StateFlow<List<SavedAccountSlot>> = _accounts.asStateFlow()
 
+    private val _isSwitching = MutableStateFlow(false)
+    /** True while [switchToAccount] is in flight; UI must not treat a transient null user as logout. */
+    val isSwitching: StateFlow<Boolean> = _isSwitching.asStateFlow()
+
     private fun credentialKey(uid: String): String = "$PREF_CRED_PREFIX$uid"
 
     private fun saveCredential(context: Context, uid: String, email: String, password: String) {
@@ -137,15 +141,23 @@ object AccountSessionManager {
     ) = withContext(Dispatchers.IO) {
         if (uid.isBlank()) return@withContext
         val appCtx = context.applicationContext
-        val current = loadAccounts(appCtx).filterNot { it.uid == uid }.toMutableList()
+        val loaded = loadAccounts(appCtx)
+        val existingSlot = loaded.firstOrNull { it.uid == uid }
+        val current = loaded.filterNot { it.uid == uid }.toMutableList()
+        // Never blank out a previously known name/avatar with an empty incoming
+        // value (callers may only have the Firebase uid/email at hand).
+        val resolvedName = displayName.trim()
+            .ifBlank { existingSlot?.displayName.orEmpty() }
+            .ifBlank { email.substringBefore("@").ifBlank { "Pengguna Jayra" } }
+        val resolvedAvatar = avatarUrl.trim().ifBlank { existingSlot?.avatarUrl.orEmpty() }
         current.add(
             0,
             SavedAccountSlot(
                 uid = uid,
-                email = email.trim(),
-                displayName = displayName.trim().ifBlank { email.substringBefore("@").ifBlank { "Pengguna Jayra" } },
-                jayraId = jayraId,
-                avatarUrl = avatarUrl
+                email = email.trim().ifBlank { existingSlot?.email.orEmpty() },
+                displayName = resolvedName,
+                jayraId = jayraId.ifBlank { existingSlot?.jayraId.orEmpty() },
+                avatarUrl = resolvedAvatar
             )
         )
         val trimmed = current.take(MAX_ACCOUNTS)
@@ -201,33 +213,43 @@ object AccountSessionManager {
         auth: FirebaseAuth = FirebaseAuth.getInstance(),
         firestore: FirebaseFirestore? = AppModule.firestore
     ): Result<String> = withContext(Dispatchers.IO) {
-        val appCtx = context.applicationContext
-        if (auth.currentUser?.uid == targetUid) {
-            JayraSignalManager.resetMemoryCache()
-            AppModule.switchDatabaseForUser(appCtx, targetUid)
-            AppModule.contactRepository.resetForAccountSwitch()
-            activateAccount(appCtx, targetUid)
-            return@withContext Result.success(targetUid)
-        }
-        val credential = getCredential(appCtx, targetUid)
-            ?: return@withContext Result.failure(
-                IllegalStateException("Sesi tersimpan tidak ditemukan. Silakan masuk ulang.")
-            )
-        runCatching {
-            auth.signOut()
-            JayraSignalManager.resetMemoryCache()
-            val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
-            val newUid = res.user?.uid ?: targetUid
-            // Point Room at the target account's own database file. The previous
-            // account's database is left untouched on disk (no wipe, no logout
-            // of its stored session) so switching back is instant.
-            AppModule.switchDatabaseForUser(appCtx, newUid)
-            AppModule.contactRepository.resetForAccountSwitch()
-            if (firestore != null) {
-                JayraSignalManager.restoreOrPublishKeys(appCtx, newUid, firestore)
+        _isSwitching.value = true
+        try {
+            val appCtx = context.applicationContext
+            if (auth.currentUser?.uid == targetUid) {
+                JayraSignalManager.resetMemoryCache()
+                AppModule.switchDatabaseForUser(appCtx, targetUid)
+                AppModule.contactRepository.resetForAccountSwitch()
+                activateAccount(appCtx, targetUid)
+                return@withContext Result.success(targetUid)
             }
-            activateAccount(appCtx, newUid)
-            newUid
+            val credential = getCredential(appCtx, targetUid)
+                ?: return@withContext Result.failure(
+                    IllegalStateException("Sesi tersimpan tidak ditemukan. Silakan masuk ulang.")
+                )
+            runCatching {
+                // NOTE: intentionally NO auth.signOut() here. Firebase sign-in
+                // atomically replaces the current user; signing out first emits
+                // a null user that UI auth gates treat as logout (bouncing the
+                // user to the Login screen and destroying their session if the
+                // sign-in then fails). Without signOut, a failed switch leaves
+                // the previous account fully signed in.
+                JayraSignalManager.resetMemoryCache()
+                val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
+                val newUid = res.user?.uid ?: targetUid
+                // Point Room at the target account's own database file. The previous
+                // account's database is left untouched on disk (no wipe, no logout
+                // of its stored session) so switching back is instant.
+                AppModule.switchDatabaseForUser(appCtx, newUid)
+                AppModule.contactRepository.resetForAccountSwitch()
+                if (firestore != null) {
+                    JayraSignalManager.restoreOrPublishKeys(appCtx, newUid, firestore)
+                }
+                activateAccount(appCtx, newUid)
+                newUid
+            }
+        } finally {
+            _isSwitching.value = false
         }
     }
 }

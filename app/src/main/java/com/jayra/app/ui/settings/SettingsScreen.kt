@@ -257,13 +257,23 @@ fun SettingsContent(
                     LaunchedEffect(user.id) {
                         val fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
                         if (fbUser != null) {
+                            // uiState.user is session-global profile state and may lag
+                            // an account switch (still showing the previous account).
+                            // Only borrow its name/avatar when it belongs to fbUser;
+                            // otherwise the previous account's name gets stamped onto
+                            // this account's slot (profile bleeding across accounts).
+                            val profileMatchesUser = user.id == fbUser.uid
                             AccountSessionManager.registerCurrentAccount(
                                 context = ctx,
                                 uid = fbUser.uid,
                                 email = fbUser.email.orEmpty(),
-                                displayName = user.name.ifBlank { fbUser.displayName.orEmpty() },
+                                displayName = if (profileMatchesUser) {
+                                    user.name.ifBlank { fbUser.displayName.orEmpty() }
+                                } else {
+                                    fbUser.displayName.orEmpty()
+                                },
                                 jayraId = UserRepository.deriveJayraId(fbUser.uid),
-                                avatarUrl = user.avatarUrl.orEmpty()
+                                avatarUrl = if (profileMatchesUser) user.avatarUrl.orEmpty() else fbUser.photoUrl?.toString().orEmpty()
                             )
                         } else {
                             AccountSessionManager.loadAccounts(ctx)

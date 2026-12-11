@@ -29,6 +29,8 @@ import org.signal.libsignal.protocol.state.PreKeyRecord
 import org.signal.libsignal.protocol.state.SessionRecord
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import org.signal.libsignal.protocol.state.impl.InMemorySignalProtocolStore
+import org.json.JSONArray
+import org.json.JSONObject
 import org.signal.libsignal.protocol.util.Medium
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -51,6 +53,8 @@ object JayraSignalManager {
     private const val PREF_PEER_DEVID_PREFIX = "sig_peer_dev_v2_"
     private const val PREF_ID_CHANGED_PREFIX = "sig_id_chg_v2_"
     private const val PREF_BUNDLE_FP_PREFIX = "sig_bundle_fp_v2_"
+    private const val PREF_SESSION_PEERS_PREFIX = "sig_session_peers_v2_"
+    private const val VAULT_V2_MAX_SESSION_BYTES = 250_000
 
     private const val OPK_BATCH_SIZE = 25
     private const val SPK_ROTATE_MILLIS = 7L * 24L * 60L * 60L * 1000L
@@ -92,6 +96,194 @@ object JayraSignalManager {
         return String(decryptWithAccountKey(myUid, cipherB64, ivB64), Charsets.UTF_8)
     }
 
+    // ------------------------------------------------------------------
+    // Vault v2: identity + pre-keys + live sessions + trust state.
+    // Identity-only backup (v1) could not decrypt pre-reinstall WHISPER
+    // messages because ratchet sessions were lost; v2 restores them so chat
+    // history remains readable after reinstall / device change.
+    // ------------------------------------------------------------------
+
+    internal class SignalVaultData(
+        val identityBytes: ByteArray,
+        val signedPreKeys: Map<Int, ByteArray>,
+        val currentSignedPreKeyId: Int,
+        val kyberPreKeys: Map<Int, ByteArray>,
+        val currentKyberPreKeyId: Int,
+        val oneTimePreKeys: Map<Int, ByteArray>,
+        val sessions: Map<String, ByteArray>,
+        val trustedIds: Map<String, String>,
+        val peerDevIds: Map<String, Int>
+    )
+
+    internal fun encodeVaultV2(data: SignalVaultData): String {
+        fun bytesMap(map: Map<Int, ByteArray>): JSONObject {
+            val obj = JSONObject()
+            map.forEach { (id, bytes) -> obj.put(id.toString(), b64(bytes)) }
+            return obj
+        }
+        val sessionsObj = JSONObject()
+        data.sessions.forEach { (key, bytes) -> sessionsObj.put(key, b64(bytes)) }
+        val trustedObj = JSONObject()
+        data.trustedIds.forEach { (uid, b64Id) -> trustedObj.put(uid, b64Id) }
+        val peerDevObj = JSONObject()
+        data.peerDevIds.forEach { (uid, dev) -> peerDevObj.put(uid, dev) }
+        val root = JSONObject()
+            .put("v", 2)
+            .put("identity", b64(data.identityBytes))
+            .put("spk", bytesMap(data.signedPreKeys))
+            .put("spkCurrent", data.currentSignedPreKeyId)
+            .put("kpk", bytesMap(data.kyberPreKeys))
+            .put("kpkCurrent", data.currentKyberPreKeyId)
+            .put("opk", bytesMap(data.oneTimePreKeys))
+            .put("sessions", sessionsObj)
+            .put("trusted", trustedObj)
+            .put("peerDevs", peerDevObj)
+        return root.toString()
+    }
+
+    /** Returns null when [bytes] are not a v2 vault payload (e.g. legacy v1 identity-only). */
+    internal fun decodeVaultV2(bytes: ByteArray): SignalVaultData? {
+        return runCatching {
+            val root = JSONObject(String(bytes, Charsets.UTF_8))
+            require(root.optInt("v", -1) == 2) { "Not a v2 vault" }
+            fun bytesMap(obj: JSONObject): Map<Int, ByteArray> {
+                val out = mutableMapOf<Int, ByteArray>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val id = key.toIntOrNull() ?: continue
+                    out[id] = unb64(obj.getString(key))
+                }
+                return out
+            }
+            fun strMap(obj: JSONObject): Map<String, String> {
+                val out = mutableMapOf<String, String>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    out[key] = obj.getString(key)
+                }
+                return out
+            }
+            val sessionsObj = root.optJSONObject("sessions") ?: JSONObject()
+            val sessions = mutableMapOf<String, ByteArray>()
+            val sKeys = sessionsObj.keys()
+            while (sKeys.hasNext()) {
+                val key = sKeys.next()
+                sessions[key] = unb64(sessionsObj.getString(key))
+            }
+            val peerDevObj = root.optJSONObject("peerDevs") ?: JSONObject()
+            val peerDevs = mutableMapOf<String, Int>()
+            val pKeys = peerDevObj.keys()
+            while (pKeys.hasNext()) {
+                val key = pKeys.next()
+                peerDevs[key] = peerDevObj.getInt(key)
+            }
+            SignalVaultData(
+                identityBytes = unb64(root.getString("identity")),
+                signedPreKeys = bytesMap(root.optJSONObject("spk") ?: JSONObject()),
+                currentSignedPreKeyId = root.optInt("spkCurrent", 1),
+                kyberPreKeys = bytesMap(root.optJSONObject("kpk") ?: JSONObject()),
+                currentKyberPreKeyId = root.optInt("kpkCurrent", 1),
+                oneTimePreKeys = bytesMap(root.optJSONObject("opk") ?: JSONObject()),
+                sessions = sessions,
+                trustedIds = strMap(root.optJSONObject("trusted") ?: JSONObject()),
+                peerDevIds = peerDevs
+            )
+        }.getOrNull()
+    }
+
+    /** Applies vault pre-keys/sessions into a store that carries the restored identity. */
+    internal fun applyVaultToStore(s: InMemorySignalProtocolStore, data: SignalVaultData) {
+        data.signedPreKeys.forEach { (id, bytes) ->
+            runCatching { s.storeSignedPreKey(id, SignedPreKeyRecord(bytes)) }
+        }
+        data.kyberPreKeys.forEach { (id, bytes) ->
+            runCatching { s.storeKyberPreKey(id, KyberPreKeyRecord(bytes)) }
+        }
+        data.oneTimePreKeys.forEach { (id, bytes) ->
+            runCatching { s.storePreKey(id, PreKeyRecord(bytes)) }
+        }
+        data.sessions.forEach { (key, bytes) ->
+            val parts = key.split("|")
+            if (parts.size == 2) {
+                val devId = parts[1].toIntOrNull() ?: return@forEach
+                runCatching {
+                    s.storeSession(SignalProtocolAddress(parts[0], devId), SessionRecord(bytes))
+                }
+            }
+        }
+    }
+
+    private fun collectVaultData(
+        appCtx: android.content.Context,
+        uid: String,
+        s: InMemorySignalProtocolStore
+    ): SignalVaultData {
+        val spkCurrent = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_ID}_$uid")?.toIntOrNull() ?: 1
+        val signed = mutableMapOf<Int, ByteArray>()
+        listOf(spkCurrent, spkCurrent - 1).distinct().filter { it > 0 }.forEach { id ->
+            val fromPrefs = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SPK_PREFIX}${uid}_$id")
+                ?.let { runCatching { unb64(it) }.getOrNull() }
+            val fromStore = runCatching { s.loadSignedPreKey(id).serialize() }.getOrNull()
+            (fromPrefs ?: fromStore)?.let { signed[id] = it }
+        }
+        val kpkCurrent = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_KYBER_ID}_$uid")?.toIntOrNull() ?: 1
+        val kyber = mutableMapOf<Int, ByteArray>()
+        val kpkPref = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_KYBER_PREFIX}${uid}_$kpkCurrent")
+            ?.let { runCatching { unb64(it) }.getOrNull() }
+        val kpkStore = runCatching { s.loadKyberPreKey(kpkCurrent).serialize() }.getOrNull()
+        (kpkPref ?: kpkStore)?.let { kyber[kpkCurrent] = it }
+
+        val opks = mutableMapOf<Int, ByteArray>()
+        loadActiveOpkIds(appCtx, uid).forEach { id ->
+            runCatching { opks[id] = s.loadPreKey(id).serialize() }
+        }
+
+        val peerEntries = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_SESSION_PEERS_PREFIX}$uid")
+            .orEmpty().split(",").mapNotNull { entry ->
+                val parts = entry.trim().split("|")
+                if (parts.size == 2 && parts[0].isNotBlank()) {
+                    val dev = parts[1].toIntOrNull() ?: return@mapNotNull null
+                    parts[0] to dev
+                } else {
+                    null
+                }
+            }
+        val sessions = mutableMapOf<String, ByteArray>()
+        var sessionBytes = 0
+        peerEntries.forEach { (peerUid, devId) ->
+            val addr = SignalProtocolAddress(peerUid, devId)
+            val serialized = runCatching {
+                if (s.containsSession(addr)) s.loadSession(addr).serialize() else null
+            }.getOrNull() ?: return@forEach
+            sessionBytes += serialized.size
+            if (sessionBytes <= VAULT_V2_MAX_SESSION_BYTES) {
+                sessions["${addr.name}|${addr.deviceId}"] = serialized
+            }
+        }
+
+        val trusted = mutableMapOf<String, String>()
+        val peerDevs = mutableMapOf<String, Int>()
+        peerEntries.forEach { (peerUid, devId) ->
+            EncryptionHelper.getEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${uid}_$peerUid")
+                ?.let { trusted[peerUid] = it }
+            peerDevs[peerUid] = devId
+        }
+
+        return SignalVaultData(
+            identityBytes = s.identityKeyPair.serialize(),
+            signedPreKeys = signed,
+            currentSignedPreKeyId = spkCurrent,
+            kyberPreKeys = kyber,
+            currentKyberPreKeyId = kpkCurrent,
+            oneTimePreKeys = opks,
+            sessions = sessions,
+            trustedIds = trusted,
+            peerDevIds = peerDevs
+        )
+    }
+
     /**
      * Memulihkan IdentityKeyPair & deviceId dari brankas terenkripsi milik akun saat ganti HP / reinstall APK,
      * lalu memublikasikan bundle terbaru ke Firestore agar sesi E2EE tetap utuh tanpa false key-change.
@@ -114,12 +306,74 @@ object JayraSignalManager {
                 val savedDev = vaultSnap?.getLong("deviceId")?.toInt()
                 if (!encBlob.isNullOrBlank() && !encIv.isNullOrBlank() && savedReg != null) {
                     runCatching {
-                        val rawIdBytes = decryptWithAccountKey(uid, encBlob, encIv)
-                        val restoredPair = IdentityKeyPair(rawIdBytes)
-                        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_IDENTITY}_$uid", b64(restoredPair.serialize()))
-                        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_REG_ID}_$uid", savedReg.toString())
-                        if (savedDev != null && savedDev > 0) {
-                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid", savedDev.toString())
+                        val rawBytes = decryptWithAccountKey(uid, encBlob, encIv)
+                        val v2 = decodeVaultV2(rawBytes)
+                        if (v2 != null) {
+                            // Full restore (reinstall / new device): identity,
+                            // pre-keys and live sessions, so existing chat history
+                            // remains decryptable — not just future messages.
+                            val restoredPair = IdentityKeyPair(v2.identityBytes)
+                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_IDENTITY}_$uid", b64(restoredPair.serialize()))
+                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_REG_ID}_$uid", savedReg.toString())
+                            if (savedDev != null && savedDev > 0) {
+                                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid", savedDev.toString())
+                            }
+                            val nowMs = System.currentTimeMillis()
+                            v2.signedPreKeys.forEach { (id, bytes) ->
+                                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_SPK_PREFIX}${uid}_$id", b64(bytes))
+                            }
+                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_SPK_ID}_$uid", v2.currentSignedPreKeyId.toString())
+                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_SPK_TS}_$uid", nowMs.toString())
+                            v2.kyberPreKeys.forEach { (id, bytes) ->
+                                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_KYBER_PREFIX}${uid}_$id", b64(bytes))
+                            }
+                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_KYBER_ID}_$uid", v2.currentKyberPreKeyId.toString())
+                            v2.oneTimePreKeys.forEach { (id, bytes) ->
+                                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_PREKEY_PREFIX}${uid}_$id", b64(bytes))
+                            }
+                            val mergedOpkIds = (loadActiveOpkIds(appCtx, uid) + v2.oneTimePreKeys.keys)
+                                .distinct().take(OPK_BATCH_SIZE)
+                            saveActiveOpkIds(appCtx, uid, mergedOpkIds)
+                            v2.sessions.forEach { (key, bytes) ->
+                                val parts = key.split("|")
+                                if (parts.size == 2) {
+                                    EncryptionHelper.saveEncryptedPref(
+                                        appCtx,
+                                        "${PREF_SESSION_PREFIX}${uid}_${parts[0]}_${parts[1]}",
+                                        b64(bytes)
+                                    )
+                                }
+                            }
+                            if (v2.sessions.isNotEmpty()) {
+                                EncryptionHelper.saveEncryptedPref(
+                                    appCtx,
+                                    "${PREF_SESSION_PEERS_PREFIX}$uid",
+                                    v2.sessions.keys.joinToString(",")
+                                )
+                            }
+                            v2.trustedIds.forEach { (peerUid, b64Id) ->
+                                EncryptionHelper.saveEncryptedPref(
+                                    appCtx,
+                                    "${PREF_TRUSTED_ID_PREFIX}${uid}_$peerUid",
+                                    b64Id
+                                )
+                            }
+                            v2.peerDevIds.forEach { (peerUid, dev) ->
+                                EncryptionHelper.saveEncryptedPref(
+                                    appCtx,
+                                    "${PREF_PEER_DEVID_PREFIX}${uid}_$peerUid",
+                                    dev.toString()
+                                )
+                            }
+                            Log.i("JayraSignal", "Vault v2 restored uid=$uid sessions=${v2.sessions.size} opks=${mergedOpkIds.size}")
+                        } else {
+                            // Legacy v1 vault: identity-only blob.
+                            val restoredPair = IdentityKeyPair(rawBytes)
+                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_IDENTITY}_$uid", b64(restoredPair.serialize()))
+                            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_REG_ID}_$uid", savedReg.toString())
+                            if (savedDev != null && savedDev > 0) {
+                                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid", savedDev.toString())
+                            }
                         }
                         resetMemoryCache()
                     }
@@ -127,7 +381,8 @@ object JayraSignalManager {
             }
             val s = getOrCreateStore(appCtx, uid)
             val devId = getOrCreateDeviceId(appCtx, uid)
-            val (vaultBlob, vaultIv) = encryptWithAccountKey(uid, s.identityKeyPair.serialize())
+            val vaultPlain = encodeVaultV2(collectVaultData(appCtx, uid, s)).toByteArray(Charsets.UTF_8)
+            val (vaultBlob, vaultIv) = encryptWithAccountKey(uid, vaultPlain)
             runCatching {
                 Tasks.await(
                     firestore.collection("users").document(uid)
@@ -296,12 +551,23 @@ object JayraSignalManager {
 
     private fun persistSession(context: Context, uid: String, s: InMemorySignalProtocolStore, addr: SignalProtocolAddress) {
         if (s.containsSession(addr)) {
+            val appCtx = context.applicationContext
             val rec = s.loadSession(addr)
             EncryptionHelper.saveEncryptedPref(
-                context.applicationContext,
+                appCtx,
                 "${PREF_SESSION_PREFIX}${uid}_${addr.name}_${addr.deviceId}",
                 b64(rec.serialize())
             )
+            // Track the peer list so collectVaultData can back up live sessions
+            // for reinstall/device-change recovery.
+            val peersKey = "${PREF_SESSION_PEERS_PREFIX}$uid"
+            val entry = "${addr.name}|${addr.deviceId}"
+            val existing = EncryptionHelper.getEncryptedPref(appCtx, peersKey).orEmpty()
+            if (existing.split(",").none { it.trim() == entry }) {
+                val merged = (existing.split(",").map { it.trim() }.filter { it.isNotBlank() } + entry)
+                    .distinct().joinToString(",")
+                EncryptionHelper.saveEncryptedPref(appCtx, peersKey, merged)
+            }
         }
     }
 
