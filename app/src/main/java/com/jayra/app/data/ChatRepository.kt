@@ -39,11 +39,15 @@ import java.util.Locale
 import java.util.UUID
 
 class ChatRepository(
-    private val chatDao: ChatDao,
-    private val messageDao: MessageDao,
+    private val databaseProvider: () -> com.jayra.app.data.local.AppDatabase = { com.jayra.app.di.AppModule.database },
     private val firestore: FirebaseFirestore? = com.jayra.app.di.AppModule.firestore,
     private val auth: FirebaseAuth? = try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
 ) {
+    // DAOs resolve through the provider on every use, so account switches
+    // (per-account Room files) are picked up without recreating repositories
+    // or leaking the previous account's rows into Flows.
+    private val chatDao: ChatDao get() = databaseProvider().chatDao()
+    private val messageDao: MessageDao get() = databaseProvider().messageDao()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

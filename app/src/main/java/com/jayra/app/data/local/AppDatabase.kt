@@ -18,14 +18,25 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
 
     companion object {
-        @Volatile private var INSTANCE: AppDatabase? = null
+        private val instances = java.util.concurrent.ConcurrentHashMap<String, AppDatabase>()
 
-        fun getDatabase(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
+        /**
+         * One Room database file per account (`jayra_chat_<uid>.db`). Hard
+         * isolation: chats/messages of account A are physically unreachable from
+         * account B's database, so switching accounts never needs a wipe and
+         * data can never bleed across accounts. The legacy single file
+         * (`jayra_chat.db`) is abandoned; history re-syncs from Firestore.
+         */
+        fun getDatabaseForUser(context: Context, uid: String): AppDatabase {
+            val safeUid = uid.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "_")
+                .ifBlank { "guest" }
+            instances[safeUid]?.let { return it }
+            synchronized(instances) {
+                instances[safeUid]?.let { return it }
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "jayra_chat.db"
+                    "jayra_chat_$safeUid.db"
                 )
                     .addCallback(object : RoomDatabase.Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
@@ -33,9 +44,18 @@ abstract class AppDatabase : RoomDatabase() {
                         }
                     })
                     .build()
-                INSTANCE = instance
-                instance
+                instances[safeUid] = instance
+                return instance
             }
+        }
+
+        @Deprecated("Use getDatabaseForUser with the active account uid")
+        fun getDatabase(context: Context): AppDatabase = getDatabaseForUser(context, "default")
+
+        /** Closes and forgets the cached instance for [uid] (data file is kept). */
+        fun evictForUser(uid: String) {
+            val safeUid = uid.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "_").ifBlank { "guest" }
+            instances.remove(safeUid)?.let { runCatching { it.close() } }
         }
     }
 }

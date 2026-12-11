@@ -97,6 +97,15 @@ class UserRepository(
         }
     }
 
+    // Profile prefs are namespaced per account (`<base>_<uid>`) so one account's
+    // name/username/phone never leaks into another after a switch. The legacy
+    // global keys remain as a read fallback for installs predating scoping.
+    private fun sessionKey(base: String, uid: String) = "${base}_$uid"
+
+    private fun readSessionPref(appCtx: Context, base: String, uid: String): String? =
+        EncryptionHelper.getEncryptedPref(appCtx, sessionKey(base, uid))
+            ?: EncryptionHelper.getEncryptedPref(appCtx, base)
+
     suspend fun hydrateSessionFromPrefs(context: Context) = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         val firebaseUser = auth?.currentUser
@@ -104,13 +113,13 @@ class UserRepository(
             ?: EncryptionHelper.getEncryptedPref(appCtx, KEY_SESSION_UID)
             ?: return@withContext
         if (uid.isBlank() || uid == "user_telegram_me") return@withContext
-        val storedEmail = EncryptionHelper.getEncryptedPref(appCtx, KEY_SESSION_EMAIL).orEmpty()
+        val storedEmail = readSessionPref(appCtx, KEY_SESSION_EMAIL, uid).orEmpty()
         val email = firebaseUser?.email?.takeIf { it.isNotBlank() } ?: storedEmail
-        val username = EncryptionHelper.getEncryptedPref(appCtx, KEY_SESSION_USERNAME).orEmpty()
-        val name = EncryptionHelper.getEncryptedPref(appCtx, KEY_SESSION_NAME)
+        val username = readSessionPref(appCtx, KEY_SESSION_USERNAME, uid).orEmpty()
+        val name = readSessionPref(appCtx, KEY_SESSION_NAME, uid)
             ?: firebaseUser?.displayName.orEmpty()
-        val phone = EncryptionHelper.getEncryptedPref(appCtx, KEY_SESSION_PHONE).orEmpty()
-        val jayraId = EncryptionHelper.getEncryptedPref(appCtx, KEY_SESSION_JAYRA_ID).orEmpty()
+        val phone = readSessionPref(appCtx, KEY_SESSION_PHONE, uid).orEmpty()
+        val jayraId = readSessionPref(appCtx, KEY_SESSION_JAYRA_ID, uid).orEmpty()
         syncAuthenticatedUser(
             uid = uid,
             email = email,
@@ -247,10 +256,10 @@ class UserRepository(
         JayraApp.appContextOrNull()?.let { ctx ->
             withContext(Dispatchers.IO) {
                 if (cleanUsername.isNotEmpty()) {
-                    EncryptionHelper.saveEncryptedPref(ctx, KEY_SESSION_USERNAME, cleanUsername)
+                    EncryptionHelper.saveEncryptedPref(ctx, sessionKey(KEY_SESSION_USERNAME, currentUserId), cleanUsername)
                 }
                 if (cleanName.isNotEmpty()) {
-                    EncryptionHelper.saveEncryptedPref(ctx, KEY_SESSION_NAME, cleanName)
+                    EncryptionHelper.saveEncryptedPref(ctx, sessionKey(KEY_SESSION_NAME, currentUserId), cleanName)
                 }
             }
         }

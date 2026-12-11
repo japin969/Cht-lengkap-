@@ -6,7 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jayra.app.data.EncryptionHelper
 import com.jayra.app.data.JayraAiClient
-import com.jayra.app.data.local.AppDatabase
+import com.jayra.app.data.local.ChatDao
 import com.jayra.app.data.local.ChatEntity
 import com.jayra.app.model.AiMode
 import com.jayra.app.model.AssistantUiState
@@ -39,7 +39,8 @@ class AssistantViewModel @JvmOverloads constructor(
 ) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("jayra_security_prefs", Context.MODE_PRIVATE)
-    private val chatDao = AppDatabase.getDatabase(application).chatDao()
+    // Resolved per use so it always targets the active account's Room database.
+    private val chatDao: ChatDao get() = com.jayra.app.di.AppModule.database.chatDao()
 
     private val _uiState = MutableStateFlow<AssistantUiState>(AssistantUiState.Loading)
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()

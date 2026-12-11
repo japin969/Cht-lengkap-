@@ -320,6 +320,7 @@ fun SettingsContent(
                                                         ?: throw IllegalStateException("Gagal masuk akun")
                                                     com.jayra.app.security.JayraSignalManager.resetMemoryCache()
                                                     com.jayra.app.di.AppModule.switchDatabaseForUser(ctx, signedInUser.uid)
+                                                    com.jayra.app.di.AppModule.contactRepository.resetForAccountSwitch()
                                                     com.jayra.app.di.AppModule.firestore?.let { fs ->
                                                         com.jayra.app.security.JayraSignalManager.restoreOrPublishKeys(ctx, signedInUser.uid, fs)
                                                     }

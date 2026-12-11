@@ -594,28 +594,32 @@ class AuthViewModel(
     ) = withContext(Dispatchers.IO) {
         val uid = auth.currentUser?.uid ?: return@withContext
         val appCtx = context.applicationContext
+        // Legacy global uid key acts only as the "last signed-in account"
+        // discovery pointer; profile fields are stored per-account so switching
+        // accounts never surfaces the other account's name/phone/email.
         EncryptionHelper.saveEncryptedPref(appCtx, KEY_SESSION_UID, uid)
         if (!email.isNullOrBlank()) {
-            EncryptionHelper.saveEncryptedPref(appCtx, KEY_SESSION_EMAIL, email)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${KEY_SESSION_EMAIL}_$uid", email)
         }
         if (!username.isNullOrBlank()) {
-            EncryptionHelper.saveEncryptedPref(appCtx, KEY_SESSION_USERNAME, username)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${KEY_SESSION_USERNAME}_$uid", username)
         }
         if (!name.isNullOrBlank()) {
-            EncryptionHelper.saveEncryptedPref(appCtx, KEY_SESSION_NAME, name)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${KEY_SESSION_NAME}_$uid", name)
         }
         if (!phoneNumber.isNullOrBlank()) {
-            EncryptionHelper.saveEncryptedPref(appCtx, KEY_SESSION_PHONE, phoneNumber)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${KEY_SESSION_PHONE}_$uid", phoneNumber)
         }
         if (!countryName.isNullOrBlank()) {
-            EncryptionHelper.saveEncryptedPref(appCtx, KEY_SESSION_COUNTRY, countryName)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${KEY_SESSION_COUNTRY}_$uid", countryName)
         }
         if (!jayraId.isNullOrBlank()) {
-            EncryptionHelper.saveEncryptedPref(appCtx, KEY_SESSION_JAYRA_ID, jayraId)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${KEY_SESSION_JAYRA_ID}_$uid", jayraId)
         }
     }
 
     fun signOut(context: Context, onComplete: () -> Unit = {}) {
+        val signedOutUid = auth.currentUser?.uid
         auth.signOut()
         AppModule.userRepository.clearAuthenticatedSession()
         val credentialManager = CredentialManager.create(context)
@@ -630,6 +634,16 @@ class AuthViewModel(
                     EncryptionHelper.removeEncryptedPref(appCtx, KEY_SESSION_PHONE)
                     EncryptionHelper.removeEncryptedPref(appCtx, KEY_SESSION_COUNTRY)
                     EncryptionHelper.removeEncryptedPref(appCtx, KEY_SESSION_JAYRA_ID)
+                    if (!signedOutUid.isNullOrBlank()) {
+                        // Remove only the signed-out account's scoped profile prefs;
+                        // other saved accounts keep theirs for quick switch-back.
+                        EncryptionHelper.removeEncryptedPref(appCtx, "${KEY_SESSION_EMAIL}_$signedOutUid")
+                        EncryptionHelper.removeEncryptedPref(appCtx, "${KEY_SESSION_USERNAME}_$signedOutUid")
+                        EncryptionHelper.removeEncryptedPref(appCtx, "${KEY_SESSION_NAME}_$signedOutUid")
+                        EncryptionHelper.removeEncryptedPref(appCtx, "${KEY_SESSION_PHONE}_$signedOutUid")
+                        EncryptionHelper.removeEncryptedPref(appCtx, "${KEY_SESSION_COUNTRY}_$signedOutUid")
+                        EncryptionHelper.removeEncryptedPref(appCtx, "${KEY_SESSION_JAYRA_ID}_$signedOutUid")
+                    }
                 }
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {

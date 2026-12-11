@@ -123,6 +123,50 @@ class AccountSessionManagerTest {
         assertNull(AccountSessionManager.getCredential(context, "uid_unknown"))
     }
 
+    /**
+     * Full multi-account lifecycle at the session-storage level (Firebase sign-in
+     * itself is exercised by the app; here we verify no session is ever lost when
+     * adding/switching accounts, so returning to an account never dead-ends at a
+     * login screen for email/password accounts).
+     */
+    @Test
+    fun testFullMultiAccountLifecycle() = runBlocking {
+        // 1) Login Akun A (test113@gmail.com).
+        register("uid_test113", "test113@gmail.com", "password113")
+        // 2) ActiveUser == A, profile slot == A.
+        assertEquals("uid_test113", AccountSessionManager.getActiveUid(context))
+        assertEquals("test113@gmail.com", AccountSessionManager.loadAccounts(context).single().email)
+
+        // 3) Tambah Akun B (test111@gmail.com) — becomes active after sign-in.
+        register("uid_test111", "test111@gmail.com", "password111")
+        // 4) Sesi A tidak hilang: slot dan kredensial A tetap ada.
+        val afterAdd = AccountSessionManager.loadAccounts(context)
+        assertEquals(setOf("uid_test113", "uid_test111"), afterAdd.map { it.uid }.toSet())
+        assertNotNull(AccountSessionManager.getCredential(context, "uid_test113"))
+
+        // 5) Switch ke B: hanya active state berubah.
+        AccountSessionManager.activateAccount(context, "uid_test111")
+        assertEquals("uid_test111", AccountSessionManager.getActiveUid(context))
+        assertEquals(
+            "test111@gmail.com",
+            AccountSessionManager.loadAccounts(context).first { it.uid == "uid_test111" }.email
+        )
+
+        // 6) Switch kembali ke A: sesi A utuh, kredensial masih bisa dipakai
+        // untuk sign-in senyap (tanpa dilempar ke halaman login manual).
+        AccountSessionManager.activateAccount(context, "uid_test113")
+        assertEquals("uid_test113", AccountSessionManager.getActiveUid(context))
+        assertEquals(
+            "test113@gmail.com" to "password113",
+            AccountSessionManager.getCredential(context, "uid_test113")
+        )
+        assertEquals(
+            "test111@gmail.com" to "password111",
+            AccountSessionManager.getCredential(context, "uid_test111")
+        )
+        assertEquals(2, AccountSessionManager.loadAccounts(context).size)
+    }
+
     @Test
     fun testRemoveAccountClearsCredentialAndActive() = runBlocking {
         register("uid_a", "a@jayra.app", "passwordA")

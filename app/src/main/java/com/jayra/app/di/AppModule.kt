@@ -28,7 +28,11 @@ object AppModule {
     @Volatile
     private var appDatabase: AppDatabase? = null
 
+    @Volatile
+    private var appContext: Context? = null
+
     fun init(context: Context) {
+        appContext = context.applicationContext
         if (databaseId == null) {
             synchronized(this) {
                 if (databaseId == null) {
@@ -39,10 +43,22 @@ object AppModule {
         if (appDatabase == null) {
             synchronized(this) {
                 if (appDatabase == null) {
-                    appDatabase = AppDatabase.getDatabase(context.applicationContext)
+                    appDatabase = database
                 }
             }
         }
+    }
+
+    /** Uid whose Room database is currently active (saved active account, else Firebase user). */
+    fun activeDatabaseUid(context: Context): String {
+        val saved = runCatching {
+            com.jayra.app.security.AccountSessionManager.getActiveUid(context.applicationContext)
+        }.getOrNull()
+        if (!saved.isNullOrBlank()) return saved
+        val firebaseUid = runCatching {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        }.getOrNull()
+        return firebaseUid?.takeIf { it.isNotBlank() } ?: "guest"
     }
 
     fun provideFirestore(context: Context): FirebaseFirestore? {
@@ -65,14 +81,27 @@ object AppModule {
             }
         }
 
+    /**
+     * Database of the currently active account, resolved on every access so
+     * repositories transparently follow account switches. Each account has its
+     * own Room file; switching NEVER wipes another account's data.
+     */
     val database: AppDatabase
-        get() = appDatabase ?: throw IllegalStateException("AppDatabase not initialized. Call AppModule.init(context) first.")
+        get() {
+            val ctx = appContext
+                ?: appDatabase?.let { return it }
+                ?: throw IllegalStateException("AppDatabase not initialized. Call AppModule.init(context) first.")
+            val db = AppDatabase.getDatabaseForUser(ctx, activeDatabaseUid(ctx))
+            appDatabase = db
+            return db
+        }
 
     fun switchDatabaseForUser(context: Context, uid: String) {
         synchronized(this) {
-            val db = AppDatabase.getDatabase(context.applicationContext)
-            runCatching { db.clearAllTables() }
-            appDatabase = db
+            // Point the active database at [uid]'s own file. No clearAllTables:
+            // the previous account's database stays intact on disk for when the
+            // user switches back.
+            appDatabase = AppDatabase.getDatabaseForUser(context.applicationContext, uid)
         }
     }
 
@@ -82,7 +111,7 @@ object AppModule {
     }
 
     val chatRepository: ChatRepository by lazy {
-        ChatRepository(database.chatDao(), database.messageDao())
+        ChatRepository(databaseProvider = { database })
     }
 
     val contactRepository: ContactRepository by lazy {

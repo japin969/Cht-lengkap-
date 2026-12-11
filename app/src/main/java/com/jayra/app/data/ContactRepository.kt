@@ -28,6 +28,17 @@ class ContactRepository(
     // Full User Contacts list for ContactsScreen
     private val _userContacts = MutableStateFlow<List<User>>(emptyList())
 
+    /**
+     * Clears cached contacts of the previous account after a switch. Contacts
+     * live under users/{uid}/contacts in Firestore (per-account by path); this
+     * drops the in-memory copies so the prior account's contacts can never be
+     * shown under the new account. New collections re-attach per current uid.
+     */
+    fun resetForAccountSwitch() {
+        _contacts.value = emptyMap()
+        _userContacts.value = emptyList()
+    }
+
     fun getContacts(): Flow<List<User>> = callbackFlow {
         val uid = auth?.currentUser?.uid
         if (firestore != null && !uid.isNullOrBlank()) {

@@ -205,6 +205,7 @@ object AccountSessionManager {
         if (auth.currentUser?.uid == targetUid) {
             JayraSignalManager.resetMemoryCache()
             AppModule.switchDatabaseForUser(appCtx, targetUid)
+            AppModule.contactRepository.resetForAccountSwitch()
             activateAccount(appCtx, targetUid)
             return@withContext Result.success(targetUid)
         }
@@ -217,7 +218,11 @@ object AccountSessionManager {
             JayraSignalManager.resetMemoryCache()
             val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
             val newUid = res.user?.uid ?: targetUid
+            // Point Room at the target account's own database file. The previous
+            // account's database is left untouched on disk (no wipe, no logout
+            // of its stored session) so switching back is instant.
             AppModule.switchDatabaseForUser(appCtx, newUid)
+            AppModule.contactRepository.resetForAccountSwitch()
             if (firestore != null) {
                 JayraSignalManager.restoreOrPublishKeys(appCtx, newUid, firestore)
             }
