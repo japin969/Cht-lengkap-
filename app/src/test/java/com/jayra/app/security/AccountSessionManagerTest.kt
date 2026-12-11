@@ -1,5 +1,6 @@
 package com.jayra.app.security
 
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -165,6 +166,50 @@ class AccountSessionManagerTest {
             AccountSessionManager.getCredential(context, "uid_test111")
         )
         assertEquals(2, AccountSessionManager.loadAccounts(context).size)
+    }
+
+    /**
+     * Real-world lifecycle: cold start with A, add B from Settings, simulate the
+     * OS killing the process, warm start again — active account (B), both
+     * sessions and B's on-disk chat database must survive untouched.
+     */
+    @Test
+    fun testRealWorldMultiAccountFlow() = runBlocking {
+        // 1) Cold start: login A.
+        register("uid_test113", "test113@gmail.com", "password113")
+        assertEquals("uid_test113", AccountSessionManager.getActiveUid(context))
+
+        // 2) Settings -> Tambah Akun: login B (becomes active, A stays saved).
+        register("uid_test111", "test111@gmail.com", "password111")
+        assertEquals("uid_test111", AccountSessionManager.getActiveUid(context))
+
+        // Marker chat in B's database file before the kill.
+        val dbBefore = com.jayra.app.data.local.AppDatabase.getDatabaseForUser(context, "uid_test111")
+        dbBefore.chatDao().insertChat(
+            com.jayra.app.data.local.ChatEntity(
+                chatId = "dm_marker",
+                otherUserId = "uid_test113",
+                otherUserName = "test113"
+            )
+        )
+
+        // 3) Simulate process death: in-memory caches dropped, DB handle closed.
+        //    (Backing prefs map + DB files represent on-disk state.)
+        JayraSignalManager.resetMemoryCache()
+        com.jayra.app.data.local.AppDatabase.evictForUser("uid_test111")
+        com.jayra.app.data.local.AppDatabase.evictForUser("uid_test113")
+
+        // 4) Warm start: active account still B, both sessions present.
+        assertEquals("uid_test111", AccountSessionManager.getActiveUid(context))
+        val slots = AccountSessionManager.loadAccounts(context)
+        assertEquals(setOf("uid_test113", "uid_test111"), slots.map { it.uid }.toSet())
+        assertNotNull(AccountSessionManager.getCredential(context, "uid_test111"))
+        assertNotNull(AccountSessionManager.getCredential(context, "uid_test113"))
+
+        // 5) B's database file survived the kill with its chat intact.
+        val dbAfter = com.jayra.app.data.local.AppDatabase.getDatabaseForUser(context, "uid_test111")
+        val chats = dbAfter.chatDao().getAllChats().first()
+        assertEquals(listOf("test113"), chats.map { it.otherUserName })
     }
 
     @Test

@@ -92,10 +92,15 @@ object EncryptionHelper {
     fun saveEncryptedPref(context: Context, key: String, value: String) {
         val (cipher, iv) = encrypt(value)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        // commit() (synchronous disk write) rather than apply(): these prefs hold
+        // session credentials, the active account id and Signal ratchet state.
+        // apply() only schedules the disk write — killing the process right after
+        // a login/switch/encrypt could silently lose them and corrupt the session.
+        // Callers of session-critical writes already run on Dispatchers.IO.
         prefs.edit()
             .putString("${key}_cipher", cipher)
             .putString("${key}_iv", iv)
-            .apply()
+            .commit()
     }
 
     fun getEncryptedPref(context: Context, key: String): String? {

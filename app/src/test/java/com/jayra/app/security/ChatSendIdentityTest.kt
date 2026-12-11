@@ -21,6 +21,7 @@ import io.mockk.unmockkObject
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,7 +47,9 @@ class ChatSendIdentityTest {
     @After
     fun tearDown() {
         runCatching { unmockkObject(JayraSignalManager) }
+        AppDatabase.evictForUser(uidA)
         AppDatabase.evictForUser(uidB)
+        context.deleteDatabase("jayra_chat_$uidA.db")
         context.deleteDatabase("jayra_chat_$uidB.db")
     }
 
@@ -120,5 +123,112 @@ class ChatSendIdentityTest {
         // Encryption ran as the ACTIVE account (B), with B's keys/session.
         assertEquals(uidB, capturedMyUid.captured)
         assertEquals("halo dari B", sent.text)
+    }
+
+    /**
+     * Chaos scenario: both accounts compose while offline (writes fail -> messages
+     * stay queued as FAILED in their own account databases), accounts are switched
+     * rapidly, connectivity returns, and each account's queue drains to DELIVERED
+     * only from its own database.
+     */
+    @Test
+    fun testOfflineAndRapidSwitchFlow() = runBlocking {
+        val dbA = AppDatabase.getDatabaseForUser(context, uidA)
+        val dbB = AppDatabase.getDatabaseForUser(context, uidB)
+        dbA.chatDao().insertChat(
+            ChatEntity(chatId = chatId, otherUserId = uidB, otherUserName = "Bob",
+                participants = Converters().listStringToDb(listOf(uidA, uidB)) ?: "")
+        )
+        dbB.chatDao().insertChat(
+            ChatEntity(chatId = chatId, otherUserId = uidA, otherUserName = "Alice",
+                participants = Converters().listStringToDb(listOf(uidB, uidA)) ?: "")
+        )
+
+        fun userMock(uid: String, email: String, name: String) = mockk<FirebaseUser> {
+            every { this@mockk.uid } returns uid
+            every { this@mockk.email } returns email
+            every { displayName } returns name
+        }
+        val authA = mockk<FirebaseAuth>(relaxed = true) {
+            every { currentUser } returns userMock(uidA, "a@jayra.app", "Alice")
+        }
+        val authB = mockk<FirebaseAuth>(relaxed = true) {
+            every { currentUser } returns userMock(uidB, "b@jayra.app", "Bob")
+        }
+
+        val userSnap = mockk<DocumentSnapshot> {
+            every { getString("name") } returns "Name"
+            every { getString("username") } returns "user"
+        }
+        val userDoc = mockk<DocumentReference> {
+            every { get() } returns Tasks.forResult(userSnap)
+        }
+        val usersColl = mockk<CollectionReference> {
+            every { document(any<String>()) } returns userDoc
+        }
+
+        var online = false
+        fun writeResult(): com.google.android.gms.tasks.Task<Void> =
+            if (online) Tasks.forResult(null)
+            else Tasks.forException<Void>(java.io.IOException("offline: no network"))
+
+        val msgDoc = mockk<DocumentReference> {
+            every { set(any<Map<String, Any?>>()) } answers { writeResult() }
+        }
+        val msgColl = mockk<CollectionReference> {
+            every { document(any<String>()) } returns msgDoc
+        }
+        val chatDoc = mockk<DocumentReference> {
+            every { set(any<Map<String, Any>>(), any<SetOptions>()) } answers { writeResult() }
+            every { collection("messages") } returns msgColl
+        }
+        val chatsColl = mockk<CollectionReference> {
+            every { document(chatId) } returns chatDoc
+        }
+        val firestore = mockk<FirebaseFirestore>(relaxed = true) {
+            every { collection("users") } returns usersColl
+            every { collection("chats") } returns chatsColl
+        }
+
+        mockkObject(JayraSignalManager)
+        every { JayraSignalManager.hasRemoteBundle(any(), any()) } returns true
+        coEvery {
+            JayraSignalManager.encryptForUser(any(), any(), any(), any(), any())
+        } returns ("cipher" to 3)
+        every { JayraSignalManager.encryptSenderCopy(any(), any()) } returns ("copy" to "iv")
+
+        val repoA = ChatRepository(databaseProvider = { dbA }, firestore = firestore, auth = authA)
+        val repoB = ChatRepository(databaseProvider = { dbB }, firestore = firestore, auth = authB)
+
+        // 1) Offline: A sends -> queued locally as FAILED, nothing written remotely.
+        runCatching { repoA.sendMessage(chatId = chatId, text = "Pesan Offline A") }
+        val aOffline = dbA.messageDao().getMessagesByStatus(
+            com.jayra.app.model.MessageStatus.FAILED.name
+        )
+        assertEquals(1, aOffline.size)
+        assertEquals("Pesan Offline A", aOffline.single().text)
+        assertTrue(dbB.messageDao().getMessagesByStatus(com.jayra.app.model.MessageStatus.FAILED.name).isEmpty())
+
+        // 2) Rapid switch to B (while A's message is still queued): B sends offline too.
+        runCatching { repoB.sendMessage(chatId = chatId, text = "Pesan Offline B") }
+        val bOffline = dbB.messageDao().getMessagesByStatus(
+            com.jayra.app.model.MessageStatus.FAILED.name
+        )
+        assertEquals(1, bOffline.size)
+        assertEquals("Pesan Offline B", bOffline.single().text)
+
+        // 3) Connectivity returns; drain queues per account.
+        online = true
+        repoA.retryPendingMessages()
+        val aAfter = dbA.messageDao().getMessageById(chatId, aOffline.single().id)
+        assertEquals(com.jayra.app.model.MessageStatus.DELIVERED.name, aAfter?.status)
+
+        repoB.retryPendingMessages()
+        val bAfter = dbB.messageDao().getMessageById(chatId, bOffline.single().id)
+        assertEquals(com.jayra.app.model.MessageStatus.DELIVERED.name, bAfter?.status)
+
+        // Each account database contains only its own queued message.
+        assertEquals(1, dbA.messageDao().getMessagesByStatus(com.jayra.app.model.MessageStatus.DELIVERED.name).size)
+        assertEquals(1, dbB.messageDao().getMessagesByStatus(com.jayra.app.model.MessageStatus.DELIVERED.name).size)
     }
 }

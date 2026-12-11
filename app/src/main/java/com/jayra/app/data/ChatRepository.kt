@@ -1,5 +1,6 @@
 package com.jayra.app.data
 
+import android.util.Log
 import com.jayra.app.data.local.ChatDao
 import com.jayra.app.data.local.ChatEntity
 import com.jayra.app.data.local.Converters
@@ -31,6 +32,8 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.google.android.gms.tasks.Tasks
 import java.text.SimpleDateFormat
@@ -393,7 +396,8 @@ class ChatRepository(
         chatId: String,
         text: String,
         replyTo: Message? = null,
-        topicId: String = "general"
+        topicId: String = "general",
+        messageId: String? = null
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
         val trimmed = text.trim()
@@ -406,7 +410,9 @@ class ChatRepository(
 
         val uid = currentUserId
         val now = System.currentTimeMillis()
-        val msgId = UUID.randomUUID().toString()
+        // Stable id on retry: re-sending after a lost response overwrites the
+        // same Firestore document instead of duplicating the message.
+        val msgId = messageId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val timeString = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(now))
         val receiverId = otherUserIdFor(chatId)
 
@@ -547,7 +553,39 @@ class ChatRepository(
             ?: throw IllegalStateException("Pesan tidak ditemukan: $messageId")
         val msg = toMessage(entity)
         require(msg.status == MessageStatus.FAILED) { "Hanya pesan yang gagal dapat dikirim ulang." }
-        return sendMessage(chatId = chatId, text = msg.text, replyTo = null, topicId = msg.topicId)
+        val reply = msg.replyToId?.let { replyId ->
+            Message(
+                id = replyId,
+                chatId = chatId,
+                senderName = msg.replyToSender.orEmpty(),
+                text = msg.replyToText.orEmpty()
+            )
+        }
+        return sendMessage(chatId = chatId, text = msg.text, replyTo = reply, topicId = msg.topicId, messageId = messageId)
+    }
+
+    private val retryMutex = Mutex()
+
+    /**
+     * Offline queue drain: re-sends every locally FAILED message of the active
+     * account's database (in practice: messages composed offline). Triggered on
+     * network regain, app start and account switch. One pass per trigger —
+     * messages that still fail (e.g. still offline) simply stay FAILED for the
+     * next trigger or manual tap-to-resend. Safe to call concurrently.
+     */
+    suspend fun retryPendingMessages() = retryMutex.withLock {
+        // Never "deliver" queued messages without a live auth/Firestore session:
+        // sendMessage would skip the network block and mark them DELIVERED locally.
+        if (firestore == null || auth?.currentUser == null) return@withLock
+        val pending = withContext(Dispatchers.IO) {
+            messageDao.getMessagesByStatus(MessageStatus.FAILED.name)
+        }
+        for (entity in pending) {
+            runCatching { resendMessage(entity.chatId, entity.id) }
+                .onFailure {
+                    Log.w("ChatRepo", "Retry pesan gagal id=${entity.id}: ${it.message}")
+                }
+        }
     }
 
     private suspend fun updateChatOnSend(chatId: String, lastMessage: String, now: Long) {

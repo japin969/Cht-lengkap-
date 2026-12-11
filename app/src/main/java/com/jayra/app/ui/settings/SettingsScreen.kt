@@ -343,6 +343,9 @@ fun SettingsContent(
                                                         avatarUrl = signedInUser.photoUrl?.toString().orEmpty(),
                                                         passwordForQuickSwitch = newAcctPass
                                                     )
+                                                    runCatching {
+                                                        com.jayra.app.di.AppModule.chatRepository.retryPendingMessages()
+                                                    }
                                                     signedInUser
                                                 }
                                             }

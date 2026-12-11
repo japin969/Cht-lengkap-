@@ -203,6 +203,77 @@ class SignalVaultRestoreTest {
         assertEquals("setelah reinstall", String(plain4, Charsets.UTF_8))
     }
 
+    /**
+     * Reinstall nightmare, framed explicitly: exchange messages, wipe ALL local
+     * state (stores discarded — the vault payload is the only survivor), rebuild
+     * Bob from the vault alone, and prove pre-wipe history decrypts (no
+     * "[Pesan tidak dapat didekripsi]") plus a fresh reply round-trip works.
+     */
+    @Test
+    fun testRealWorldReinstallSyncFlow() {
+        val bobIdentity = IdentityKeyPair.generate()
+        val aliceIdentity = IdentityKeyPair.generate()
+        val bob = newStore(bobIdentity, 2222)
+        val alice = newStore(aliceIdentity, 1111)
+        val bobAddr = SignalProtocolAddress("bob_uid", 101)
+        val aliceAddr = SignalProtocolAddress("alice_uid", 102)
+
+        // A -> B, B -> A session establishment.
+        SessionBuilder(alice.store, bobAddr).process(bundleOf(bob, 101, bob.opk))
+        val m1 = SessionCipher(alice.store, bobAddr).encrypt("pesan sebelum reinstall".toByteArray(Charsets.UTF_8))
+        SessionCipher(bob.store, aliceAddr).decrypt(PreKeySignalMessage(m1.serialize()))
+        bob.store.removePreKey(bob.opk.id)
+        SessionBuilder(bob.store, aliceAddr).process(bundleOf(alice, 102, alice.opk))
+        val m2 = SessionCipher(bob.store, aliceAddr).encrypt("balasan sebelum reinstall".toByteArray(Charsets.UTF_8))
+        SessionCipher(alice.store, bobAddr).decrypt(PreKeySignalMessage(m2.serialize()))
+        // One more WHISPER from A that Bob has NOT read yet when the APK is deleted.
+        val m3Bytes = SessionCipher(alice.store, bobAddr)
+            .encrypt("pesan terakhir sebelum dihapus".toByteArray(Charsets.UTF_8)).serialize()
+
+        // Capture vault v2 payload (the only thing that survives), then WIPE:
+        // original Bob store is discarded entirely below.
+        val vaultData = JayraSignalManager.SignalVaultData(
+            identityBytes = bobIdentity.serialize(),
+            signedPreKeys = mapOf(bob.spk.id to bob.spk.serialize()),
+            currentSignedPreKeyId = bob.spk.id,
+            kyberPreKeys = mapOf(bob.kpk.id to bob.kpk.serialize()),
+            currentKyberPreKeyId = bob.kpk.id,
+            oneTimePreKeys = mapOf(bob.opk2.id to bob.opk2.serialize()),
+            sessions = mapOf("alice_uid|102" to bob.store.loadSession(aliceAddr).serialize()),
+            trustedIds = emptyMap(),
+            peerDevIds = mapOf("alice_uid" to 102)
+        )
+        val vaultPayload = JayraSignalManager.encodeVaultV2(vaultData).toByteArray(Charsets.UTF_8)
+
+        // Control: a fresh store WITHOUT the vault cannot decrypt m3.
+        val bobWiped = InMemorySignalProtocolStore(IdentityKeyPair.generate(), 2222)
+        var controlFailed = false
+        try {
+            SessionCipher(bobWiped, aliceAddr).decrypt(SignalMessage(m3Bytes))
+        } catch (_: Exception) {
+            controlFailed = true
+        }
+        assertTrue("wiped store without vault must fail to decrypt", controlFailed)
+
+        // Reinstall + login + vault restore.
+        val restored = JayraSignalManager.decodeVaultV2(vaultPayload)
+        assertTrue(restored != null)
+        val bobRestored = InMemorySignalProtocolStore(
+            IdentityKeyPair(restored!!.identityBytes), bob.store.localRegistrationId
+        )
+        JayraSignalManager.applyVaultToStore(bobRestored, restored)
+
+        // Synced-from-server history (m3 ciphertext) decrypts after reinstall.
+        val plain3 = SessionCipher(bobRestored, aliceAddr).decrypt(SignalMessage(m3Bytes))
+        assertEquals("pesan terakhir sebelum dihapus", String(plain3, Charsets.UTF_8))
+
+        // Bob replies on the restored session; Alice decrypts the WHISPER reply.
+        val replyBytes = SessionCipher(bobRestored, aliceAddr)
+            .encrypt("sudah reinstall, tetap terbaca".toByteArray(Charsets.UTF_8)).serialize()
+        val plainReply = SessionCipher(alice.store, bobAddr).decrypt(SignalMessage(replyBytes))
+        assertEquals("sudah reinstall, tetap terbaca", String(plainReply, Charsets.UTF_8))
+    }
+
     @Test
     fun testE2EEKeyIsolation() {
         // Akun A (Alice) encrypts to Bob's bundle. A completely different

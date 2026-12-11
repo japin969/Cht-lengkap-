@@ -30,6 +30,9 @@ interface MessageDao {
     @Query("UPDATE messages SET status = :status WHERE id = :messageId")
     suspend fun updateMessageStatus(messageId: String, status: String)
 
+    @Query("SELECT * FROM messages WHERE status = :status ORDER BY timestamp ASC")
+    suspend fun getMessagesByStatus(status: String): List<MessageEntity>
+
     @Query("DELETE FROM messages WHERE chatId = :chatId")
     suspend fun deleteMessagesForChat(chatId: String)
 }

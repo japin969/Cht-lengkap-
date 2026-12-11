@@ -237,6 +237,7 @@ object AccountSessionManager {
                 AppModule.switchDatabaseForUser(appCtx, targetUid)
                 AppModule.contactRepository.resetForAccountSwitch()
                 activateAccount(appCtx, targetUid)
+                runCatching { AppModule.chatRepository.retryPendingMessages() }
                 return@withContext Result.success(targetUid)
             }
             val credential = getCredential(appCtx, targetUid)
@@ -266,6 +267,8 @@ object AccountSessionManager {
                     JayraSignalManager.restoreOrPublishKeys(appCtx, newUid, firestore)
                 }
                 activateAccount(appCtx, newUid)
+                // Drain this account's offline queue now that it is active again.
+                runCatching { AppModule.chatRepository.retryPendingMessages() }
                 newUid
             }
         } finally {

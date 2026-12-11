@@ -1,7 +1,13 @@
 package com.jayra.app.di
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import com.jayra.app.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.jayra.app.data.AuthRepository
 import com.jayra.app.data.CallRepository
 import com.jayra.app.data.ChannelRepository
@@ -31,6 +37,35 @@ object AppModule {
     @Volatile
     private var appContext: Context? = null
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var networkRetryRegistered = false
+
+    /**
+     * Drains the offline send queue whenever connectivity returns. Registered
+     * once from [init]; also kicked once at startup for messages queued by a
+     * previous process that died while offline.
+     */
+    private fun registerNetworkRetry(context: Context) {
+        if (networkRetryRegistered) return
+        networkRetryRegistered = true
+        runCatching {
+            val cm = context.applicationContext
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    appScope.launch {
+                        runCatching { chatRepository.retryPendingMessages() }
+                    }
+                }
+            })
+        }
+        appScope.launch {
+            runCatching { chatRepository.retryPendingMessages() }
+        }
+    }
+
     fun init(context: Context) {
         appContext = context.applicationContext
         // Seed the reactive active-account state used by ViewModels.
@@ -51,6 +86,7 @@ object AppModule {
                 }
             }
         }
+        registerNetworkRetry(context.applicationContext)
     }
 
     /** Uid whose Room database is currently active (saved active account, else Firebase user). */

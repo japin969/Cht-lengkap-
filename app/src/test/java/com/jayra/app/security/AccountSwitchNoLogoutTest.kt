@@ -99,6 +99,31 @@ class AccountSwitchNoLogoutTest {
     }
 
     @Test
+    fun testSwitchFailureKeepsPreviousSession() = runBlocking {
+        // Token/sign-in failure mid-switch (e.g. expired credentials) must not
+        // destroy the current session: previous account stays signed in & active.
+        val auth = mockk<FirebaseAuth>(relaxed = true)
+        val userB = firebaseUser("uid_b")
+        every { auth.currentUser } returns userB
+        every { auth.signInWithEmailAndPassword("a@jayra.app", "passwordA") } returns
+            Tasks.forException(java.io.IOException("UNAUTHENTICATED: token expired"))
+
+        val result = AccountSessionManager.switchToAccount(
+            context = context,
+            targetUid = "uid_a",
+            auth = auth,
+            firestore = null
+        )
+
+        assertTrue(result.isFailure)
+        verify(exactly = 0) { auth.signOut() }
+        // Still on B (registered last in setUp), B credentials intact.
+        assertEquals("uid_b", AccountSessionManager.getActiveUid(context))
+        assertNotNull(AccountSessionManager.getCredential(context, "uid_b"))
+        assertNotNull(AccountSessionManager.getCredential(context, "uid_a"))
+    }
+
+    @Test
     fun testSwitchAccountKeepsE2EEKeysIntact() {
         // E2EE identity/pre-key material is stored per uid in JayraSignalManager
         // prefs. Switching the active account must not touch the other account's
