@@ -22,6 +22,7 @@ import org.signal.libsignal.protocol.state.PreKeyBundle
 import org.signal.libsignal.protocol.state.PreKeyRecord
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import org.signal.libsignal.protocol.state.impl.InMemorySignalProtocolStore
+import org.signal.libsignal.protocol.util.Medium
 
 /**
  * Vault v2 round-trip + simulated reinstall: a WHISPER message encrypted before
@@ -272,6 +273,36 @@ class SignalVaultRestoreTest {
             .encrypt("sudah reinstall, tetap terbaca".toByteArray(Charsets.UTF_8)).serialize()
         val plainReply = SessionCipher(alice.store, bobAddr).decrypt(SignalMessage(replyBytes))
         assertEquals("sudah reinstall, tetap terbaca", String(plainReply, Charsets.UTF_8))
+    }
+
+    /**
+     * Regression: deviceId generator previously produced values up to 900_099,
+     * but libsignal only accepts 1..Medium.MAX_VALUE (16383) — accounts that drew
+     * e.g. 283190 failed every encrypt/decrypt with
+     * "protocol address is invalid: <uid>.<deviceId>".
+     */
+    @Test
+    fun testDeviceIdAlwaysValidForLibsignal() {
+        val maxDev = JayraSignalManager.MAX_DEVICE_ID
+        assertEquals(127, maxDev)
+        // The exact out-of-range value from the device bug report must be sanitized.
+        val fromInvalid = JayraSignalManager.sanitizeDeviceId(283190)
+        assertTrue(fromInvalid in 1..maxDev)
+        SignalProtocolAddress("G2fSPeNK89fegE0w5ZryGVRxezH3", fromInvalid)
+
+        // Valid ids are preserved; null/zero/negative/huge all become valid.
+        assertEquals(5, JayraSignalManager.sanitizeDeviceId(5))
+        assertEquals(maxDev, JayraSignalManager.sanitizeDeviceId(maxDev))
+        repeat(200) {
+            assertTrue(JayraSignalManager.sanitizeDeviceId(null) in 1..maxDev)
+            assertTrue(JayraSignalManager.sanitizeDeviceId(0) in 1..maxDev)
+            assertTrue(JayraSignalManager.sanitizeDeviceId(-7) in 1..maxDev)
+            assertTrue(JayraSignalManager.sanitizeDeviceId(Int.MAX_VALUE) in 1..maxDev)
+        }
+        // And every generated value is accepted by libsignal's address validation.
+        repeat(50) {
+            SignalProtocolAddress("some_uid", JayraSignalManager.sanitizeDeviceId(null))
+        }
     }
 
     @Test

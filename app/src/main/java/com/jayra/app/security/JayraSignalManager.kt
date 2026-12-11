@@ -315,7 +315,7 @@ object JayraSignalManager {
                             val restoredPair = IdentityKeyPair(v2.identityBytes)
                             EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_IDENTITY}_$uid", b64(restoredPair.serialize()))
                             EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_REG_ID}_$uid", savedReg.toString())
-                            if (savedDev != null && savedDev > 0) {
+                            if (savedDev != null && isValidDeviceId(savedDev)) {
                                 EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid", savedDev.toString())
                             }
                             val nowMs = System.currentTimeMillis()
@@ -371,7 +371,7 @@ object JayraSignalManager {
                             val restoredPair = IdentityKeyPair(rawBytes)
                             EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_IDENTITY}_$uid", b64(restoredPair.serialize()))
                             EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_REG_ID}_$uid", savedReg.toString())
-                            if (savedDev != null && savedDev > 0) {
+                            if (savedDev != null && isValidDeviceId(savedDev)) {
                                 EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid", savedDev.toString())
                             }
                         }
@@ -406,10 +406,29 @@ object JayraSignalManager {
     private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun unb64(str: String): ByteArray = Base64.decode(str, Base64.NO_WRAP)
 
+    /**
+     * libsignal only accepts device ids in 1..127 (verified empirically against
+     * the bundled libsignal: 128 already throws "protocol address is invalid" —
+     * and this is NOT Medium.MAX_VALUE, which bounds pre-key ids). The previous
+     * generator produced ids up to 900_099, permanently breaking encrypt/decrypt
+     * for accounts that drew an out-of-range value.
+     */
+    internal const val MAX_DEVICE_ID = 127
+
+    internal fun isValidDeviceId(devId: Int): Boolean = devId in 1..MAX_DEVICE_ID
+
+    internal fun sanitizeDeviceId(candidate: Int?): Int =
+        candidate?.takeIf { isValidDeviceId(it) }
+            ?: (SecureRandom().nextInt(MAX_DEVICE_ID) + 1)
+
     private fun getOrCreateDeviceId(appCtx: Context, uid: String): Int {
         val saved = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid")?.toIntOrNull()
-        if (saved != null && saved > 0) return saved
-        val fresh = SecureRandom().nextInt(900_000) + 100
+        if (saved != null && isValidDeviceId(saved)) return saved
+        // Missing or legacy out-of-range id: migrate to a valid one and persist.
+        // Peers detect the change via the bundle fingerprint and reset sessions,
+        // so this self-heals without user-visible key-change errors (identity
+        // key itself is unchanged).
+        val fresh = sanitizeDeviceId(null)
         EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEVICE_ID}_$uid", fresh.toString())
         return fresh
     }
@@ -595,10 +614,11 @@ object JayraSignalManager {
                 )
             }.getOrNull()
             val latestIdB64 = snap?.getString("identityKey")
-            val latestDevId = (snap?.getLong("deviceId") ?: 1L).toInt()
+            val latestDevIdRaw = (snap?.getLong("deviceId") ?: 1L).toInt()
+            val latestDevId = if (isValidDeviceId(latestDevIdRaw)) latestDevIdRaw else 1
             if (!latestIdB64.isNullOrBlank()) {
                 val oldDevId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$targetUid")?.toIntOrNull()
-                if (oldDevId != null) {
+                if (oldDevId != null && isValidDeviceId(oldDevId)) {
                     val oldAddr = SignalProtocolAddress(targetUid, oldDevId)
                     if (s.containsSession(oldAddr)) s.deleteSession(oldAddr)
                 }
@@ -722,6 +742,9 @@ object JayraSignalManager {
 
         val regId = (snap.getLong("registrationId") ?: 1L).toInt()
         val targetDevId = (snap.getLong("deviceId") ?: 1L).toInt()
+        require(isValidDeviceId(targetDevId)) {
+            "Device ID Signal penerima tidak valid. Minta penerima membuka Jayra versi terbaru, lalu kirim ulang pesan ini."
+        }
         val targetIdentityB64 = snap.getString("identityKey")
             ?: throw IllegalStateException("Identity key penerima kosong")
         val targetIdentity = IdentityKey(unb64(targetIdentityB64))
@@ -761,7 +784,7 @@ object JayraSignalManager {
             EncryptionHelper.removeEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
             s.saveIdentity(addr, targetIdentity)
         }
-        if (savedPeerDev != null && savedPeerDev != targetDevId) {
+        if (savedPeerDev != null && isValidDeviceId(savedPeerDev) && savedPeerDev != targetDevId) {
             val oldAddr = SignalProtocolAddress(targetUid, savedPeerDev)
             if (s.containsSession(oldAddr)) s.deleteSession(oldAddr)
         }
@@ -865,7 +888,8 @@ object JayraSignalManager {
     ): String = mutex.withLock {
         val appCtx = context.applicationContext
         val s = getOrCreateStore(appCtx, myUid)
-        var peerDevId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$senderUid")?.toIntOrNull() ?: 1
+        var peerDevId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$senderUid")
+            ?.toIntOrNull()?.takeIf { isValidDeviceId(it) } ?: 1
         // Resolve the sender's real deviceId from their published bundle. The
         // saved pref is only set when WE have sent to them before; guessing "1"
         // stored sessions under a wrong address and broke later WHISPER decrypts.
@@ -878,7 +902,7 @@ object JayraSignalManager {
             }.getOrNull()?.let { bundleSnap ->
                 if (bundleSnap.exists()) {
                     val devFromBundle = (bundleSnap.getLong("deviceId") ?: 0L).toInt()
-                    if (devFromBundle > 0) {
+                    if (isValidDeviceId(devFromBundle)) {
                         peerDevId = devFromBundle
                         EncryptionHelper.saveEncryptedPref(
                             appCtx,
