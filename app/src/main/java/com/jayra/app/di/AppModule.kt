@@ -33,6 +33,10 @@ object AppModule {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        // Seed the reactive active-account state used by ViewModels.
+        runCatching {
+            com.jayra.app.security.AccountSessionManager.getActiveUid(context.applicationContext)
+        }
         if (databaseId == null) {
             synchronized(this) {
                 if (databaseId == null) {

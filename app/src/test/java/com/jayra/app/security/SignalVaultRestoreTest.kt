@@ -202,4 +202,37 @@ class SignalVaultRestoreTest {
             .decrypt(PreKeySignalMessage(msg4.serialize()))
         assertEquals("setelah reinstall", String(plain4, Charsets.UTF_8))
     }
+
+    @Test
+    fun testE2EEKeyIsolation() {
+        // Akun A (Alice) encrypts to Bob's bundle. A completely different
+        // identity/store (Carol, simulating Account B's keys) must NOT be able
+        // to decrypt it: per-account key material is fully isolated.
+        val bob = newStore(IdentityKeyPair.generate(), 2222)
+        val alice = newStore(IdentityKeyPair.generate(), 1111)
+        val carol = newStore(IdentityKeyPair.generate(), 3333)
+        val bobAddr = SignalProtocolAddress("bob_uid", 101)
+        val aliceAddr = SignalProtocolAddress("alice_uid", 102)
+        val carolAddr = SignalProtocolAddress("carol_uid", 103)
+
+        SessionBuilder(alice.store, bobAddr).process(bundleOf(bob, 101, bob.opk))
+        val ciphertext = SessionCipher(alice.store, bobAddr)
+            .encrypt("hanya untuk bob".toByteArray(Charsets.UTF_8))
+        val serialized = ciphertext.serialize()
+
+        // Bob decrypts fine with his own keys.
+        val plain = SessionCipher(bob.store, aliceAddr).decrypt(PreKeySignalMessage(serialized))
+        assertEquals("hanya untuk bob", String(plain, Charsets.UTF_8))
+
+        // Carol (different account keys) cannot.
+        var decrypted: ByteArray? = null
+        var failed = false
+        try {
+            decrypted = SessionCipher(carol.store, aliceAddr).decrypt(PreKeySignalMessage(serialized))
+        } catch (_: Exception) {
+            failed = true
+        }
+        assertTrue("cross-account decryption must fail", failed || decrypted == null ||
+            String(decrypted, Charsets.UTF_8) != "hanya untuk bob")
+    }
 }

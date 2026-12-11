@@ -47,6 +47,14 @@ object AccountSessionManager {
     /** True while [switchToAccount] is in flight; UI must not treat a transient null user as logout. */
     val isSwitching: StateFlow<Boolean> = _isSwitching.asStateFlow()
 
+    private val _activeUserId = MutableStateFlow<String?>(null)
+    /**
+     * Reactive active account. ViewModels flatMapLatest on this so database
+     * Flows re-subscribe to the new account's Room database immediately after a
+     * switch instead of lingering on the previous account's rows.
+     */
+    val activeUserId: StateFlow<String?> = _activeUserId.asStateFlow()
+
     private fun credentialKey(uid: String): String = "$PREF_CRED_PREFIX$uid"
 
     private fun saveCredential(context: Context, uid: String, email: String, password: String) {
@@ -83,13 +91,21 @@ object AccountSessionManager {
         // Cheap in-memory pref read (already-decrypted value is cached by
         // SharedPreferences); callers that need disk I/O use the suspend APIs.
         val saved = prefReader(context.applicationContext, PREF_ACTIVE_UID)
-        if (!saved.isNullOrBlank()) return saved
-        return runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+        val resolved = if (!saved.isNullOrBlank()) {
+            saved
+        } else {
+            runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+        }
+        if (!resolved.isNullOrBlank() && _activeUserId.value != resolved) {
+            _activeUserId.value = resolved
+        }
+        return resolved
     }
 
     fun activateAccount(context: Context, uid: String) {
         if (uid.isBlank()) return
         prefWriter(context.applicationContext, PREF_ACTIVE_UID, uid)
+        _activeUserId.value = uid
     }
 
     suspend fun loadAccounts(context: Context): List<SavedAccountSlot> = withContext(Dispatchers.IO) {
@@ -237,6 +253,10 @@ object AccountSessionManager {
                 JayraSignalManager.resetMemoryCache()
                 val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
                 val newUid = res.user?.uid ?: targetUid
+                // Activate immediately after sign-in succeeds: if the process dies
+                // during the remaining publish steps, a restart still resolves the
+                // correct account's database/profile instead of the stale one.
+                activateAccount(appCtx, newUid)
                 // Point Room at the target account's own database file. The previous
                 // account's database is left untouched on disk (no wipe, no logout
                 // of its stored session) so switching back is instant.

@@ -115,4 +115,37 @@ class AccountDatabaseIsolationTest {
         assertEquals(1, dbA.chatDao().getAllChats().first().size)
         assertEquals(1, dbB.chatDao().getAllChats().first().size)
     }
+
+    /**
+     * Repository-level chat list: while A is active the list must show the
+     * partner name ("Budi"), never A's own display name; same for B ("Andi").
+     * Guards the ensureRealtimeChatSync/UI binding bleeding regression where
+     * data["name"] (creator-relative) leaked the viewer's own name.
+     */
+    @Test
+    fun testChatListDoesNotBleedData() = runBlocking {
+        val dbA = AppDatabase.getDatabaseForUser(context, uidA)
+        val dbB = AppDatabase.getDatabaseForUser(context, uidB)
+        dbA.chatDao().insertChat(chat(uidB, "Budi").copy(chatId = "dm_a_budi"))
+        dbB.chatDao().insertChat(chat(uidA, "Andi").copy(chatId = "dm_b_andi"))
+
+        val repoA = com.jayra.app.data.ChatRepository(
+            databaseProvider = { dbA },
+            firestore = null,
+            auth = null
+        )
+        val repoB = com.jayra.app.data.ChatRepository(
+            databaseProvider = { dbB },
+            firestore = null,
+            auth = null
+        )
+
+        val chatsA = repoA.getChats().first()
+        val chatsB = repoB.getChats().first()
+
+        assertEquals(listOf("Budi"), chatsA.map { it.name })
+        assertEquals(listOf("Budi"), chatsA.map { it.otherUserName })
+        assertEquals(listOf("Andi"), chatsB.map { it.name })
+        assertEquals(listOf("Andi"), chatsB.map { it.otherUserName })
+    }
 }

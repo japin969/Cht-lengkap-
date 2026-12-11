@@ -7,10 +7,12 @@ import com.jayra.app.di.AppModule
 import com.jayra.app.model.Chat
 import com.jayra.app.model.ChatFilter
 import com.jayra.app.model.ChatListUiState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -89,15 +91,21 @@ class ChatListViewModel(
         loadChats()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun loadChats() {
         _isLoading.value = true
         _errorMessage.value = null
         viewModelScope.launch {
             try {
-                repository.getChats().collect { list ->
-                    _rawChats.value = list
-                    _isLoading.value = false
-                }
+                // Re-subscribe whenever the active account changes: the previous
+                // account's Room Flow must stop emitting immediately, otherwise
+                // the list keeps showing the prior account's chats after a switch.
+                com.jayra.app.security.AccountSessionManager.activeUserId
+                    .flatMapLatest { repository.getChats() }
+                    .collect { list ->
+                        _rawChats.value = list
+                        _isLoading.value = false
+                    }
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to load chats"
                 _isLoading.value = false

@@ -193,6 +193,9 @@ class ChatRepository(
 
     @Volatile private var chatSyncUid: String? = null
     private var chatSyncListener: com.google.firebase.firestore.ListenerRegistration? = null
+    private val partnerNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val partnerNameFetchInFlight: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf())
 
     fun ensureRealtimeChatSync() {
         val db = firestore ?: return
@@ -221,18 +224,55 @@ class ChatRepository(
                             participants.firstOrNull { it != uid }
                                 ?: parseOtherUidFromDmId(doc.id, uid)
                         }
+                        val existing = chatDao.getChat(doc.id).firstOrNull()
                         val profiles = data["participantProfiles"] as? Map<*, *>
                         val otherProfile = profiles?.get(otherId) as? Map<*, *>
-                        val otherName = (otherProfile?.get("name") as? String)
-                            ?.ifBlank { otherProfile["username"] as? String ?: "" }
-                            ?.ifBlank { data["otherUserName"] as? String ?: data["name"] as? String ?: "" }
-                            ?: (data["name"] as? String ?: otherId)
-                        val avatar = (otherProfile?.get("avatarUrl") as? String)
-                            ?: (data["avatarUrl"] as? String ?: "")
+                        val participantNames = data["participantNames"] as? Map<*, *>
+                        // Partner name resolution. NEVER fall back to data["name"]:
+                        // that field holds the partner name only from the document
+                        // creator's perspective — for the peer viewing the same doc
+                        // it is their OWN name, which is exactly the reported
+                        // "chat list shows my own name" bleeding bug. Likewise
+                        // data["otherUserName"]/data["avatarUrl"] are creator-relative.
+                        fun usableName(value: String?): String? =
+                            value?.takeIf { it.isNotBlank() && it != uid && it != otherId }
+                        var otherName = listOfNotNull(
+                            usableName(otherProfile?.get("name") as? String),
+                            usableName(otherProfile?.get("username") as? String),
+                            usableName(participantNames?.get(otherId) as? String),
+                            usableName(partnerNameCache[otherId]),
+                            usableName(existing?.otherUserName)
+                        ).firstOrNull() ?: ""
+                        var avatar = (otherProfile?.get("avatarUrl") as? String)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: existing?.avatarUrl?.takeIf { it.isNotBlank() }
+                            ?: ""
+                        if (otherName.isBlank() && otherId.isNotBlank() && otherId != uid &&
+                            partnerNameFetchInFlight.add(otherId)
+                        ) {
+                            // One-time fetch of the partner's public profile name
+                            // (we are on Dispatchers.IO here). Cached afterwards;
+                            // the Room row written below already carries it.
+                            try {
+                                val userSnap = runCatching {
+                                    Tasks.await(db.collection("users").document(otherId).get())
+                                }.getOrNull()
+                                val fetchedName = usableName(userSnap?.getString("name"))
+                                    ?: usableName(userSnap?.getString("username"))
+                                if (!fetchedName.isNullOrBlank()) {
+                                    partnerNameCache[otherId] = fetchedName
+                                    otherName = fetchedName
+                                }
+                                val fetchedAvatar = userSnap?.getString("avatarUrl")
+                                    ?.takeIf { it.isNotBlank() }
+                                if (!fetchedAvatar.isNullOrBlank()) avatar = fetchedAvatar
+                            } finally {
+                                partnerNameFetchInFlight.remove(otherId)
+                            }
+                        }
                         val ts = (data["lastMessageTime"] as? Number)?.toLong()
                             ?: (data["timestampMillis"] as? Number)?.toLong()
                             ?: System.currentTimeMillis()
-                        val existing = chatDao.getChat(doc.id).firstOrNull()
                         val lastSender = data["lastSenderId"] as? String ?: ""
                         val isIncoming = lastSender.isNotBlank() && lastSender != uid
                         val lastMsgText = (data["lastMessage"] as? String)
@@ -320,16 +360,17 @@ class ChatRepository(
         }
         val cursor = oldestMessageCursor[chatId]
             ?: return OlderMessagePage(emptyList(), hasMore = false)
-        val documents = firestore.collection("chats")
-            .document(chatId)
-            .collection("messages")
-            .orderBy("timestamp", Query.Direction.ASCENDING)
-            .endBefore(cursor)
-            .limitToLast(MESSAGE_PAGE_SIZE)
-            .get()
-            .let { Tasks.await(it) }
-            .documents
-            .filterIsInstance<QueryDocumentSnapshot>()
+        val documents = withContext(Dispatchers.IO) {
+            Tasks.await(
+                firestore.collection("chats")
+                    .document(chatId)
+                    .collection("messages")
+                    .orderBy("timestamp", Query.Direction.ASCENDING)
+                    .endBefore(cursor)
+                    .limitToLast(MESSAGE_PAGE_SIZE)
+                    .get()
+            ).documents.filterIsInstance<QueryDocumentSnapshot>()
+        }
         if (documents.isEmpty()) {
             oldestMessageCursor.remove(chatId)
             exhaustedMessageHistory.add(chatId)
@@ -392,7 +433,16 @@ class ChatRepository(
         messageDao.insertMessage(toMessageEntity(sendingMsg))
 
         return try {
-            // 2. Kirim ke Firestore (v2 Signal PQXDH jika penerima sudah update, fallback v1 E2EE jika penerima masih APK lama).
+            // 2. Kirim ke Firestore (v2 Signal PQXDH jika penerima sudah update).
+            // Everything in this block uses Tasks.await (hasRemoteBundle,
+            // encryptForUser, profile lookups, document writes), which THROWS
+            // on the main thread. sendMessage is usually called from a Main
+            // ViewModel scope, so hasRemoteBundle silently returned false
+            // (Signal never engaged, legacy fallback used) and writes failed
+            // with red-! bubbles. Run the whole network/E2EE section on IO;
+            // uid here is the active account captured above, so encryption
+            // always uses the active account's keys and auth session.
+            withContext(Dispatchers.IO) {
             if (firestore != null && auth?.currentUser != null) {
                 val appCtx = JayraApp.appContextOrNull()
                 val hasSignalBundle = receiverId.isNotBlank() &&
@@ -473,6 +523,7 @@ class ChatRepository(
                     .set(data)
                     .let { Tasks.await(it) }
             }
+            } // end withContext(IO)
             // 3. Sukses → sinkronkan ChatList & status SENT → DELIVERED (terkirim ke server).
             updateChatOnSend(chatId, trimmed, now)
             val sentMsg = sendingMsg.copy(status = MessageStatus.SENT)
@@ -712,7 +763,9 @@ class ChatRepository(
             "topicId" to normalizedTopicId.take(64),
             "participants" to listOf(uid).take(50)
         )
-        Tasks.await(db.collection("chats").document(chatId).collection("messages").document(message.id).set(payload))
+        withContext(Dispatchers.IO) {
+            Tasks.await(db.collection("chats").document(chatId).collection("messages").document(message.id).set(payload))
+        }
     }
 
     suspend fun persistVoiceNoteMessageRemote(
@@ -737,7 +790,9 @@ class ChatRepository(
             "voiceWaveform" to safeWaveform,
             "participants" to listOf(uid).take(50)
         )
-        Tasks.await(db.collection("chats").document(chatId).collection("messages").document(message.id).set(payload))
+        withContext(Dispatchers.IO) {
+            Tasks.await(db.collection("chats").document(chatId).collection("messages").document(message.id).set(payload))
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -947,8 +1002,10 @@ class ChatRepository(
         val finalItems = if (precomputedItems != null && precomputedItems.isNotEmpty()) {
             precomputedItems
         } else {
-            val snap = Tasks.await(msgRef.get())
-            val existingItems = parseChecklistItemsFromRaw(snap.data?.get("checklistItems"))
+            val existingItems = withContext(Dispatchers.IO) {
+                val snap = Tasks.await(msgRef.get())
+                parseChecklistItemsFromRaw(snap.data?.get("checklistItems"))
+            }
             existingItems.map { item ->
                 if (item.id == itemId) item.copy(isDone = !item.isDone) else item
             }
@@ -956,7 +1013,7 @@ class ChatRepository(
         val itemMaps = finalItems.map { item ->
             mapOf("id" to item.id.take(128), "text" to item.text.take(300), "isDone" to item.isDone)
         }
-        Tasks.await(msgRef.update("checklistItems", itemMaps))
+        withContext(Dispatchers.IO) { Tasks.await(msgRef.update("checklistItems", itemMaps)) }
         return finalItems
     }
 
@@ -1069,7 +1126,9 @@ class ChatRepository(
                     "timestampMillis" to now,
                     "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                 )
-                Tasks.await(db.collection("chats").document(chatId).set(payload, SetOptions.merge()))
+                withContext(Dispatchers.IO) {
+                    Tasks.await(db.collection("chats").document(chatId).set(payload, SetOptions.merge()))
+                }
             } catch (_: Exception) {}
         }
         return chatId
