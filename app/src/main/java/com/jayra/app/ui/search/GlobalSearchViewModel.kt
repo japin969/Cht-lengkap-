@@ -606,12 +606,15 @@ class GlobalSearchViewModel(
     }
 
     private fun decryptMessageSafely(cipherText: String, iv: String): String {
-        if (cipherText.isBlank()) return ""
-        if (iv.isBlank()) return cipherText
+        // Signal-encrypted documents carry no iv; their stored cipherText is
+        // Base64 ciphertext and must never be shown as message text. Legacy
+        // AES documents only decrypt on the originating device (Keystore-bound
+        // key); failures yield "" instead of ciphertext.
+        if (cipherText.isBlank() || iv.isBlank()) return ""
         return try {
             EncryptionHelper.decrypt(cipherText, iv)
         } catch (_: Exception) {
-            cipherText
+            ""
         }
     }
 

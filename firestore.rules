@@ -232,9 +232,14 @@ service cloud.firestore {
                        isValidId(chatId) &&
                        isValidChatRoom(incoming()) &&
                        request.auth.uid in existing().participants &&
+                       // Membership is fixed at creation. Allowing a participant to
+                       // rewrite `participants` let anyone convert a 2-person Signal
+                       // room into a group (bypassing the ciphertext-only rule) or
+                       // kick/inject members of someone else's private chat.
+                       incoming().participants == existing().participants &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'name', 'avatarUrl', 'lastMessage', 'timestamp', 'unreadCount',
-                         'isPinned', 'isMuted', 'isRead', 'hasTopics', 'isArchived', 'archived', 'participants'
+                         'isPinned', 'isMuted', 'isRead', 'hasTopics', 'isArchived', 'archived'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().participants;

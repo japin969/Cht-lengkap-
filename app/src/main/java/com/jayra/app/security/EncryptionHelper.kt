@@ -63,19 +63,22 @@ object EncryptionHelper {
 
     /**
      * Encrypts plaintext string into a Base64-encoded ciphertext and Base64-encoded IV.
+     * Fail-closed: never returns the plaintext as a fallback (that silently stored
+     * readable messages in Firestore whenever the Keystore was unavailable).
      */
     fun encrypt(plainText: String): Pair<String, String> {
-        return try {
-            val secretKey = getSecretKey() ?: return Pair(plainText, "")
+        try {
+            val secretKey = getSecretKey()
+                ?: throw IllegalStateException("Kunci Keystore tidak tersedia untuk enkripsi legacy.")
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, secretKey)
             val iv = cipher.iv
             val cipherBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
             val cipherTextBase64 = Base64.encodeToString(cipherBytes, Base64.NO_WRAP)
             val ivBase64 = Base64.encodeToString(iv, Base64.NO_WRAP)
-            Pair(cipherTextBase64, ivBase64)
-        } catch (_: Exception) {
-            Pair(plainText, "")
+            return Pair(cipherTextBase64, ivBase64)
+        } catch (e: Exception) {
+            throw IllegalStateException("Enkripsi pesan legacy gagal.", e)
         }
     }
 
@@ -84,17 +87,21 @@ object EncryptionHelper {
      */
     fun decrypt(cipherTextBase64: String, ivBase64: String): String {
         if (ivBase64.isEmpty()) return cipherTextBase64
-        return try {
-            val secretKey = getSecretKey() ?: return cipherTextBase64
+        // Fail-closed: returning the ciphertext here rendered unreadable Base64
+        // ("acak/base62") as if it were message text on any device whose
+        // Keystore key differs from the sender's. Callers drop/skip on throw.
+        try {
+            val secretKey = getSecretKey()
+                ?: throw IllegalStateException("Kunci Keystore tidak tersedia untuk dekripsi legacy.")
             val cipher = Cipher.getInstance(TRANSFORMATION)
             val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
             val spec = GCMParameterSpec(TAG_LENGTH, iv)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
             val cipherBytes = Base64.decode(cipherTextBase64, Base64.NO_WRAP)
             val decryptedBytes = cipher.doFinal(cipherBytes)
-            String(decryptedBytes, Charsets.UTF_8)
-        } catch (_: Exception) {
-            cipherTextBase64
+            return String(decryptedBytes, Charsets.UTF_8)
+        } catch (e: Exception) {
+            throw IllegalStateException("Dekripsi pesan legacy gagal.", e)
         }
     }
 

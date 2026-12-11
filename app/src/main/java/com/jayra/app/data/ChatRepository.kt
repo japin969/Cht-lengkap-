@@ -11,6 +11,7 @@ import com.jayra.app.model.Message
 import com.jayra.app.model.MessageStatus
 import com.jayra.app.model.MessageType
 import com.jayra.app.model.Reaction
+import android.util.Log
 import com.jayra.app.security.EncryptionHelper
 import com.jayra.app.security.SignalE2eeManager
 import com.google.firebase.auth.FirebaseAuth
@@ -74,6 +75,130 @@ class ChatRepository(
         if (chatIsPrivateOneToOne(chatId)) {
             throw IllegalStateException("$type untuk chat pribadi belum memakai enkripsi Signal. Fitur ini dinonaktifkan agar tidak mengirim data tanpa E2EE.")
         }
+    }
+
+    private val ensuredChatDocs = mutableSetOf<String>()
+
+    /**
+     * Creates the Firestore chats/{chatId} document if absent, with exactly the
+     * fields firestore.rules accepts. Message creation is denied when the chat
+     * document does not exist, and previously nothing in 1:1 flows created it
+     * (createGroupChat sent the domain Chat object, whose extra fields the rules
+     * reject), which surfaced as permanently FAILED outgoing bubbles.
+     */
+    private suspend fun ensureFirestoreChatDoc(
+        chatId: String,
+        name: String,
+        participants: List<String>,
+        isGroup: Boolean,
+        hasTopics: Boolean = false
+    ) {
+        val db = firestore ?: return
+        if (chatId in ensuredChatDocs) return
+        val uid = auth?.currentUser?.uid ?: return
+        if (uid !in participants) return
+        val ref = db.collection("chats").document(chatId)
+        val snapshot = withContext(Dispatchers.IO) { Tasks.await(ref.get()) }
+        if (!snapshot.exists()) {
+            val payload = mapOf<String, Any>(
+                "id" to chatId,
+                "name" to name.ifBlank { chatId }.take(120),
+                "participants" to participants.distinct().take(50),
+                "isGroup" to isGroup,
+                "hasTopics" to hasTopics,
+                "isChannel" to false,
+                "lastMessage" to "",
+                "timestamp" to "",
+                "unreadCount" to 0,
+                "isRead" to true
+            )
+            withContext(Dispatchers.IO) { Tasks.await(ref.set(payload)) }
+        }
+        ensuredChatDocs.add(chatId)
+    }
+
+    /**
+     * Ensures local Room metadata and the Firestore document for a 1:1 chat with
+     * [otherUserId], under the deterministic shared chatId, and migrates any
+     * legacy mirrored Room row (chatId == peer uid) including its messages.
+     */
+    suspend fun ensureDirectChat(otherUserId: String, otherUserName: String = ""): String {
+        val uid = auth?.currentUser?.uid ?: currentUserId
+        require(otherUserId.isNotBlank() && otherUserId != uid) {
+            "Identitas lawan chat pribadi tidak valid."
+        }
+        val chatId = directChatId(uid, otherUserId)
+        val participantsDb = Converters().listStringToDb(listOf(uid, otherUserId)) ?: ""
+        withContext(Dispatchers.IO) {
+            val existing = chatDao.getChat(chatId).firstOrNull()
+            if (existing == null) {
+                val legacy = chatDao.getChat(otherUserId).firstOrNull()
+                if (legacy != null && !legacy.isGroup && !legacy.isChannel) {
+                    chatDao.insertChat(
+                        legacy.copy(
+                            chatId = chatId,
+                            otherUserId = otherUserId,
+                            otherUserName = legacy.otherUserName.ifBlank { otherUserName.ifBlank { otherUserId } },
+                            participants = participantsDb
+                        )
+                    )
+                    messageDao.moveMessagesToChat(otherUserId, chatId)
+                    chatDao.deleteChat(otherUserId)
+                } else {
+                    chatDao.insertChat(
+                        ChatEntity(
+                            chatId = chatId,
+                            otherUserId = otherUserId,
+                            otherUserName = otherUserName.ifBlank { otherUserId },
+                            participants = participantsDb,
+                            lastMessageTime = System.currentTimeMillis(),
+                            timestampMillis = System.currentTimeMillis()
+                        )
+                    )
+                }
+            } else if (existing.otherUserId.isBlank() ||
+                Converters().listStringFromDb(existing.participants).distinct().size < 2
+            ) {
+                chatDao.insertChat(
+                    existing.copy(
+                        otherUserId = otherUserId,
+                        otherUserName = existing.otherUserName.ifBlank { otherUserName.ifBlank { otherUserId } },
+                        participants = participantsDb
+                    )
+                )
+            }
+        }
+        ensureFirestoreChatDoc(
+            chatId = chatId,
+            name = otherUserName.ifBlank { otherUserId },
+            participants = listOf(uid, otherUserId),
+            isGroup = false
+        )
+        return chatId
+    }
+
+    /**
+     * Maps a navigation chatId to the effective chat id. Contacts/members entry
+     * points pass the peer uid as chatId; each side previously opened its own
+     * mirrored room (my uid vs peer uid), so messages never met. Direct chats
+     * are normalized to the deterministic shared id; group/channel ids and
+     * shared legacy ids are left untouched.
+     */
+    suspend fun resolveEffectiveDirectChatId(chatId: String, otherUserNameHint: String = ""): String {
+        val uid = auth?.currentUser?.uid ?: currentUserId
+        if (chatId.isBlank() || chatId == uid) return chatId
+        val row = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
+        if (row != null) {
+            if (row.isGroup || row.isChannel) return chatId
+            val other = row.otherUserId.ifBlank { chatId }
+            if (other.isBlank() || other == uid) return chatId
+            return if (chatId == other) {
+                ensureDirectChat(other, row.otherUserName.ifBlank { otherUserNameHint })
+            } else {
+                chatId
+            }
+        }
+        return ensureDirectChat(chatId, otherUserNameHint)
     }
 
     val currentUserId: String
@@ -310,9 +435,26 @@ class ChatRepository(
         require(trimmed.isNotEmpty()) { "Pesan tidak boleh kosong atau hanya spasi." }
 
         val uid = auth?.currentUser?.uid ?: currentUserId
-        val chatSnapshot = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
+        var effectiveChatId = chatId
+        var chatSnapshot = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
+        if (chatSnapshot == null && chatId.isNotBlank() && chatId != uid) {
+            // Entry via contacts/members passes the peer uid as chatId and no Room
+            // row exists yet (e.g. right after reinstall). Create/migrate metadata
+            // under the deterministic shared id instead of failing the send.
+            effectiveChatId = ensureDirectChat(chatId)
+            chatSnapshot = withContext(Dispatchers.IO) { chatDao.getChat(effectiveChatId).firstOrNull() }
+        }
         require(chatSnapshot != null) {
             "Metadata chat belum tersedia. Buka ulang percakapan sebelum mengirim pesan."
+        }
+        if (!chatSnapshot.isGroup && !chatSnapshot.isChannel &&
+            chatSnapshot.otherUserId.isNotBlank() && chatSnapshot.otherUserId != uid &&
+            chatId == chatSnapshot.otherUserId
+        ) {
+            // Legacy mirrored row: migrate to the shared deterministic id.
+            effectiveChatId = ensureDirectChat(chatSnapshot.otherUserId, chatSnapshot.otherUserName)
+            chatSnapshot = withContext(Dispatchers.IO) { chatDao.getChat(effectiveChatId).firstOrNull() }
+                ?: chatSnapshot
         }
         val receiverId = chatSnapshot.otherUserId
         val isPrivateOneToOne = isDirectPrivateChat(chatSnapshot, uid)
@@ -332,10 +474,10 @@ class ChatRepository(
             }
         }
 
-        if (sendingInFlight.contains(chatId)) {
+        if (sendingInFlight.contains(effectiveChatId)) {
             throw IllegalStateException("Sedang mengirim pesan, harap tunggu.")
         }
-        sendingInFlight.add(chatId)
+        sendingInFlight.add(effectiveChatId)
 
         val now = System.currentTimeMillis()
         val msgId = messageId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
@@ -343,7 +485,7 @@ class ChatRepository(
 
         val sendingMsg = Message(
             id = msgId,
-            chatId = chatId,
+            chatId = effectiveChatId,
             senderId = uid,
             senderName = "Me",
             receiverId = receiverId,
@@ -362,7 +504,7 @@ class ChatRepository(
 
         // 1. Simpan ke Room dengan status SENDING agar UI segera menampilkan bubble.
         messageDao.insertMessage(toMessageEntity(sendingMsg))
-        updateChatOnSend(chatId, trimmed, now)
+        updateChatOnSend(effectiveChatId, trimmed, now)
 
         return try {
             // 2. Kirim ke Firestore.
@@ -371,7 +513,11 @@ class ChatRepository(
                     val manager = signalE2eeManager
                         ?: throw IllegalStateException("E2EE Signal belum siap pada perangkat ini. Pesan tidak dikirim.")
                     val encrypted = withContext(Dispatchers.IO) {
-                        manager.publishOwnDevice(uid)
+                        // Best-effort: sign-in already publishes our keys, and a
+                        // network hiccup here must not fail an otherwise
+                        // encryptable send (that left bubbles stuck in FAILED).
+                        runCatching { manager.publishOwnDevice(uid) }
+                            .onFailure { Log.w("ChatRepo", "Publish Signal device gagal (non-fatal): ${it.message}") }
                         manager.encryptPrivateMessage(
                             messageId = msgId,
                             senderUid = uid,
@@ -402,14 +548,29 @@ class ChatRepository(
                     )
                 }
 
+                // Rules deny message creation under a non-existent chat document.
+                ensureFirestoreChatDoc(
+                    chatId = effectiveChatId,
+                    name = chatSnapshot.otherUserName.ifBlank { receiverId.ifBlank { effectiveChatId } },
+                    participants = if (isPrivateOneToOne) {
+                        listOf(uid, receiverId)
+                    } else {
+                        Converters().listStringFromDb(chatSnapshot.participants)
+                            .filter { it.isNotBlank() }
+                            .ifEmpty { listOf(uid, receiverId).filter { it.isNotBlank() } }
+                    },
+                    isGroup = chatSnapshot.isGroup,
+                    hasTopics = chatSnapshot.hasTopics
+                )
+
                 firestore.collection("chats")
-                    .document(chatId)
+                    .document(effectiveChatId)
                     .collection("messages")
                     .document(msgId)
                     .set(data)
                     .let { Tasks.await(it) }
 
-                if (chatSnapshot != null && !chatSnapshot.isGroup && !chatSnapshot.isChannel &&
+                if (!chatSnapshot.isGroup && !chatSnapshot.isChannel &&
                     receiverId.isNotBlank() && receiverId != uid) {
                     signalE2eeManager?.markMessageDelivered(uid, msgId)
                 }
@@ -419,15 +580,16 @@ class ChatRepository(
             messageDao.insertMessage(toMessageEntity(sentMsg))
             val deliveredMsg = sentMsg.copy(status = MessageStatus.DELIVERED)
             messageDao.insertMessage(toMessageEntity(deliveredMsg))
-            markChatRead(chatId)
+            markChatRead(effectiveChatId)
             deliveredMsg
         } catch (e: Exception) {
             // 4. Gagal → status FAILED, pesan JANGAN dihapus.
+            Log.w("ChatRepo", "Kirim pesan gagal id=$msgId chat=$effectiveChatId: ${e.message}")
             val failedMsg = sendingMsg.copy(status = MessageStatus.FAILED)
             messageDao.insertMessage(toMessageEntity(failedMsg))
             throw e
         } finally {
-            sendingInFlight.remove(chatId)
+            sendingInFlight.remove(effectiveChatId)
         }
     }
 
@@ -723,6 +885,12 @@ class ChatRepository(
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
+                if (docs.isNotEmpty() && oldestMessageCursor[chatId] == null) {
+                    // Seed the pagination cursor so loadOlderMessages works after
+                    // (re)opening a chat; it was previously never initialized.
+                    oldestMessageCursor[chatId] = docs.first()
+                    exhaustedMessageHistory.remove(chatId)
+                }
                 scope.launch {
                     val localChat = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
                     val isPrivateOneToOne = localChat != null && isDirectPrivateChat(localChat, currentUserId)
@@ -792,14 +960,22 @@ class ChatRepository(
         val signalEnvelope = if (cryptoVersion == 1) {
             val manager = signalE2eeManager
                 ?: throw IllegalStateException("Perangkat ini belum memiliki state sesi Signal untuk membuka pesan.")
-            manager.decryptPrivateMessage(
-                messageId = doc.id,
-                localUid = uid,
-                senderUid = senderId,
-                cipherText = cipherText,
-                cipherType = (data["cipherType"] as? Number)?.toInt()
-                    ?: throw IllegalArgumentException("Tipe ciphertext Signal tidak ditemukan.")
-            )
+            try {
+                manager.decryptPrivateMessage(
+                    messageId = doc.id,
+                    localUid = uid,
+                    senderUid = senderId,
+                    cipherText = cipherText,
+                    cipherType = (data["cipherType"] as? Number)?.toInt()
+                        ?: throw IllegalArgumentException("Tipe ciphertext Signal tidak ditemukan.")
+                )
+            } catch (e: Exception) {
+                // Never surface ciphertext as text. Undecryptable messages (e.g.
+                // encrypted to a session/identity from before a reinstall) are
+                // dropped by callers; keep only metadata in the log.
+                Log.w("ChatRepo", "Dekripsi Signal gagal id=${doc.id} from=$senderId: ${e.message}")
+                throw e
+            }
         } else null
         val decrypted = signalEnvelope?.text
             ?: if (iv.isNotEmpty()) EncryptionHelper.decrypt(cipherText, iv) else cipherText
@@ -834,6 +1010,10 @@ class ChatRepository(
 
     companion object {
         const val MESSAGE_PAGE_SIZE = 50L
+
+        /** Deterministic shared 1:1 chat id, identical on both participants' devices. */
+        fun directChatId(uidA: String, uidB: String): String =
+            listOf(uidA, uidB).sorted().joinToString("_")
 
         fun buildChecklistSummaryText(title: String, items: List<ChecklistItem>): String {
             val lines = items.joinToString("\n") { item ->
@@ -993,7 +1173,30 @@ class ChatRepository(
             timestampMillis = now
         )
         chatDao.insertChat(toChatEntity(newChat))
-        firestore?.collection("chats")?.document(chatId)?.set(newChat)
+        // Explicit rules-safe payload: serializing the domain Chat object sends
+        // fields firestore.rules rejects, so the chat document was never created
+        // and subsequent message creation was denied.
+        val payload = mapOf<String, Any>(
+            "id" to chatId,
+            "name" to name.ifBlank { chatId }.take(120),
+            "avatarUrl" to avatarUrl.take(500),
+            "lastMessage" to "Grup dibuat",
+            "timestamp" to "Baru saja",
+            "unreadCount" to 0,
+            "isPinned" to false,
+            "isMuted" to false,
+            "isRead" to true,
+            "isGroup" to true,
+            "hasTopics" to hasTopics,
+            "isChannel" to false,
+            "participants" to normalizedParticipants.take(50)
+        )
+        try {
+            firestore?.collection("chats")?.document(chatId)?.set(payload)?.let { Tasks.await(it) }
+            ensuredChatDocs.add(chatId)
+        } catch (e: Exception) {
+            Log.w("ChatRepo", "Buat dokumen grup gagal chat=$chatId: ${e.message}")
+        }
     }
 
     suspend fun ensureSavedMessagesChat(): String = currentUserId

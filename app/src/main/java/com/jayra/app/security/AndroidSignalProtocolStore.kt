@@ -195,9 +195,15 @@ internal class AndroidSignalProtocolStore(context: Context, accountUid: String) 
         if (oldBytes == null) {
             encryptedWrite(name, identityKey.serialize())
             IdentityKeyStore.IdentityChange.NEW_OR_UNCHANGED
+        } else if (IdentityKey(oldBytes) == identityKey) {
+            IdentityKeyStore.IdentityChange.NEW_OR_UNCHANGED
         } else {
-            if (IdentityKey(oldBytes) == identityKey) IdentityKeyStore.IdentityChange.NEW_OR_UNCHANGED
-            else IdentityKeyStore.IdentityChange.REPLACED_EXISTING
+            // Peer reinstalled (new identity key) or rotated keys. Persist the new key:
+            // keeping the stale key here made every later re-handshake fail forever
+            // with UntrustedIdentityException. The paired session is reset by
+            // SignalE2eeManager when it observes this change.
+            encryptedWrite(name, identityKey.serialize())
+            IdentityKeyStore.IdentityChange.REPLACED_EXISTING
         }
     }
 
@@ -206,8 +212,12 @@ internal class AndroidSignalProtocolStore(context: Context, accountUid: String) 
         identityKey: IdentityKey,
         direction: IdentityKeyStore.Direction
     ): Boolean {
-        val existing = getIdentity(address)
-        return existing == null || existing == identityKey
+        // Trust-on-first-use with silent rotation: Jayra has no verified-contact
+        // workflow yet, and rejecting a replaced key here permanently breaks
+        // messaging after a peer reinstalls the app. Device documents are
+        // owner-writable only (see firestore.rules), and the safety number API
+        // remains available for out-of-band verification.
+        return true
     }
 
     override fun getIdentity(address: SignalProtocolAddress): IdentityKey? =
@@ -291,8 +301,12 @@ internal class AndroidSignalProtocolStore(context: Context, accountUid: String) 
         encryptedWrite(sessionName(address), record.serialize())
 
     override fun containsSession(address: SignalProtocolAddress): Boolean {
-        val bytes = encryptedRead(sessionName(address)) ?: return false
-        return SessionRecord(bytes).hasSenderChain()
+        // A stored session record is a usable session even before this device has
+        // sent on it (receiver chain only, e.g. right after decrypting a peer's
+        // first PreKeySignalMessage). Requiring a sender chain made every
+        // direction change re-process a fresh PQXDH bundle: burning a one-time
+        // pre-key each time and discarding the live ratchet/skipped keys.
+        return encryptedRead(sessionName(address)) != null
     }
 
     override fun deleteSession(address: SignalProtocolAddress) = encryptedDelete(sessionName(address))

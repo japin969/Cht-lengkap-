@@ -56,6 +56,7 @@ class SignalE2eeManager(
         private const val ONE_TIME_PREKEY_ROTATE_MS = 7L * 24L * 60L * 60L * 1000L
         private const val SIGNED_PREKEY_ROTATE_MS = 30L * 24L * 60L * 60L * 1000L
         private const val LOCAL_ENVELOPE_VERSION = 1
+        private const val MAX_CLAIM_ATTEMPTS = 5
     }
 
     private val appContext = context.applicationContext
@@ -154,8 +155,18 @@ class SignalE2eeManager(
             .document(DEVICE_ID.toString())
             .collection("oneTimePreKeys")
 
+        // Replenishment is driven by the *remote unclaimed* pool, not by how many
+        // private keys happen to be stored locally. A locally stored key whose
+        // public document was already claimed by a sender (possibly for a message
+        // that never arrived) is a zombie: counting it kept the pool permanently
+        // exhausted, after which every new-session send failed with
+        // "Pre-key sekali pakai penerima habis".
+        val unclaimedRemoteIds = Tasks.await(
+            collection.whereEqualTo("claimedBy", "").get()
+        ).documents.mapNotNull { it.id.toIntOrNull() }.toSet()
+
         val currentIds = store.storedPreKeyIds().filter { store.containsPreKey(it) }.toMutableList()
-        val missing = (ONE_TIME_PREKEY_TARGET - currentIds.size).coerceAtLeast(0)
+        val missing = (ONE_TIME_PREKEY_TARGET - unclaimedRemoteIds.size).coerceAtLeast(0)
         repeat(missing) {
             var id = randomPositiveId()
             while (store.containsPreKey(id)) id = randomPositiveId()
@@ -164,11 +175,13 @@ class SignalE2eeManager(
             currentIds += id
         }
 
-        // Re-publish only records whose public document is absent. Never overwrite a claimed
-        // pre-key: a restart or partial batch failure must not make it claimable a second time.
+        // Publish local records whose public document is absent, plus records for
+        // ids already known unclaimed remotely are skipped by the exists check.
+        // Never overwrite an existing document: a claimed pre-key must not become
+        // claimable a second time.
         val batch = firestore.batch()
         var writes = 0
-        currentIds.distinct().forEach { id ->
+        currentIds.distinct().filter { it !in unclaimedRemoteIds }.forEach { id ->
             val ref = collection.document(id.toString())
             val remote = Tasks.await(ref.get())
             if (!remote.exists()) {
@@ -190,6 +203,19 @@ class SignalE2eeManager(
      * Call whenever an authenticated user opens the app. It publishes public keys only.
      * A public one-time pre-key is claimable once by an authenticated sender.
      */
+    private fun deleteAllOneTimePreKeys(collection: com.google.firebase.firestore.CollectionReference) {
+        // Page through the whole pool (claimed documents accumulate forever) and
+        // delete it in batches below Firestore's 500-write limit.
+        while (true) {
+            val page = Tasks.await(collection.limit(400).get()).documents
+            if (page.isEmpty()) return
+            val batch = firestore.batch()
+            page.forEach { batch.delete(it.reference) }
+            Tasks.await(batch.commit())
+            if (page.size < 400) return
+        }
+    }
+
     fun publishOwnDevice(uid: String) = synchronized(protocolLock) {
         activateAccount(uid)
         val keys = ensureLocalKeys()
@@ -197,6 +223,22 @@ class SignalE2eeManager(
             .document(uid)
             .collection("signalDevices")
             .document(DEVICE_ID.toString())
+
+        // If the published identity differs from the stored one, this install is
+        // not the install that created the current remote pool (fresh install
+        // after uninstall, or cleared data). The private halves of that pool are
+        // gone, so every unclaimed key in it is a dead key a peer could claim and
+        // then fail to decrypt against. Wipe the pool before publishing anew.
+        val localIdentityB64 = base64(keys.identity.publicKey.serialize())
+        val existingDevice = Tasks.await(deviceRef.get())
+        val remoteIdentityB64 = existingDevice.getString("identityKey")
+        if (existingDevice.exists() && !remoteIdentityB64.isNullOrBlank() &&
+            remoteIdentityB64 != localIdentityB64
+        ) {
+            deleteAllOneTimePreKeys(
+                deviceRef.collection("oneTimePreKeys")
+            )
+        }
 
         val publicDevice = mapOf(
             "deviceId" to DEVICE_ID,
@@ -227,44 +269,79 @@ class SignalE2eeManager(
             .document(DEVICE_ID.toString())
             .collection("oneTimePreKeys")
 
-        val candidates = Tasks.await(
-            collection
-                .whereEqualTo("claimedBy", "")
-                .limit(1)
-                .get()
-        ).documents
+        // Retry on contention: another sender may claim the first candidate between
+        // the query and the transaction. Failing the whole send on that race left
+        // the message stuck in FAILED and burned a recoverable situation.
+        var sawCandidate = false
+        for (attempt in 1..MAX_CLAIM_ATTEMPTS) {
+            val candidates = Tasks.await(
+                collection
+                    .whereEqualTo("claimedBy", "")
+                    .limit(MAX_CLAIM_ATTEMPTS.toLong())
+                    .get()
+            ).documents
 
-        val candidate = candidates.firstOrNull()
-            ?: throw IllegalStateException("Pre-key sekali pakai penerima habis. Minta penerima membuka Jayra agar kuncinya diperbarui.")
-
-        val claimed = Tasks.await(firestore.runTransaction { transaction ->
-            val snapshot = transaction.get(candidate.reference)
-            if (!snapshot.exists() || snapshot.getString("claimedBy") != "") {
-                false
-            } else {
-                transaction.update(
-                    candidate.reference,
-                    mapOf(
-                        "claimedBy" to senderUid,
-                        "claimedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                true
+            val candidate = candidates.firstOrNull()
+            if (candidate == null) {
+                if (!sawCandidate) {
+                    throw IllegalStateException("Pre-key sekali pakai penerima habis. Minta penerima membuka Jayra agar kuncinya diperbarui.")
+                }
+                continue
             }
-        })
-        check(claimed) { "Pre-key penerima baru saja diklaim perangkat lain. Coba kirim ulang." }
+            sawCandidate = true
 
-        val id = (candidate.getLong("id") ?: candidate.id.toLongOrNull() ?: 0L).toInt()
-        val keyBytes = candidate.getString("publicKey")
-            ?: error("Public one-time pre-key penerima tidak valid.")
-        check(id > 0) { "ID pre-key penerima tidak valid." }
-        return ClaimedPreKey(id, ECPublicKey(unbase64(keyBytes)))
+            val claimed = Tasks.await(firestore.runTransaction { transaction ->
+                val snapshot = transaction.get(candidate.reference)
+                if (!snapshot.exists() || snapshot.getString("claimedBy") != "") {
+                    false
+                } else {
+                    transaction.update(
+                        candidate.reference,
+                        mapOf(
+                            "claimedBy" to senderUid,
+                            "claimedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    true
+                }
+            })
+            if (claimed) {
+                val id = (candidate.getLong("id") ?: candidate.id.toLongOrNull() ?: 0L).toInt()
+                val keyBytes = candidate.getString("publicKey")
+                    ?: error("Public one-time pre-key penerima tidak valid.")
+                check(id > 0) { "ID pre-key penerima tidak valid." }
+                return ClaimedPreKey(id, ECPublicKey(unbase64(keyBytes)))
+            }
+        }
+        throw IllegalStateException("Pre-key penerima terus diklaim perangkat lain. Coba kirim ulang sebentar lagi.")
     }
 
-    private fun fetchRemotePreKeyBundle(
-        recipientUid: String,
-        senderUid: String
-    ): PreKeyBundle {
+    private data class RemoteDevice(
+        val registrationId: Int,
+        val identityKey: IdentityKey,
+        val signedPreKeyId: Int,
+        val signedPreKey: ECPublicKey,
+        val signedPreKeySignature: ByteArray,
+        val kyberPreKeyId: Int,
+        val kyberPreKey: KEMPublicKey,
+        val kyberPreKeySignature: ByteArray
+    ) {
+        fun toPreKeyBundle(oneTime: ClaimedPreKey): PreKeyBundle = PreKeyBundle(
+            registrationId,
+            DEVICE_ID,
+            oneTime.id,
+            oneTime.publicKey,
+            signedPreKeyId,
+            signedPreKey,
+            signedPreKeySignature,
+            identityKey,
+            kyberPreKeyId,
+            kyberPreKey,
+            kyberPreKeySignature
+        )
+    }
+
+    private fun fetchRemoteDevice(recipientUid: String): RemoteDevice {
         val snapshot = Tasks.await(
             firestore.collection("users")
                 .document(recipientUid)
@@ -307,16 +384,12 @@ class SignalE2eeManager(
             "Tanda tangan Kyber pre-key penerima tidak valid."
         }
 
-        val oneTime = claimOneTimePreKey(recipientUid, senderUid)
-        return PreKeyBundle(
+        return RemoteDevice(
             registrationId,
-            DEVICE_ID,
-            oneTime.id,
-            oneTime.publicKey,
+            identityKey,
             signedPreKeyId,
             signedPreKey,
             signedPreKeySignature,
-            identityKey,
             kyberPreKeyId,
             kyberPreKey,
             kyberPreKeySignature
@@ -383,8 +456,17 @@ class SignalE2eeManager(
         }
 
         val remoteAddress = address(recipientUid)
+        // Always read the peer's current device document first. If the peer
+        // reinstalled the app (new identity key) the stored session is bound to
+        // dead keys and every further ciphertext would be unreadable garbage on
+        // their side, so reset it and re-handshake from the fresh bundle.
+        val remoteDevice = fetchRemoteDevice(recipientUid)
+        val trustedIdentity = store.getIdentity(remoteAddress)
+        if (trustedIdentity != null && trustedIdentity != remoteDevice.identityKey) {
+            store.deleteSession(remoteAddress)
+        }
         if (!store.containsSession(remoteAddress)) {
-            val bundle = fetchRemotePreKeyBundle(recipientUid, senderUid)
+            val bundle = remoteDevice.toPreKeyBundle(claimOneTimePreKey(recipientUid, senderUid))
             SessionBuilder(store, remoteAddress).process(bundle)
         }
 
@@ -462,10 +544,15 @@ class SignalE2eeManager(
         store.writePrivateBlob(decryptedKey(messageId), cache.toString().toByteArray(Charsets.UTF_8))
 
         // A successful PreKeySignalMessage decrypt consumes the local one-time EC pre-key.
-        // Replenish the public pool before this device becomes unavailable for future handshakes.
-        val remainingPreKeys = store.storedPreKeyIds().count { store.containsPreKey(it) }
-        if (remainingPreKeys < ONE_TIME_PREKEY_TARGET) {
+        // Replenish based on the remote unclaimed pool (ensureOneTimePreKeys decides);
+        // a local stored-count gate missed zombie keys claimed for lost messages.
+        if (cipherType == CiphertextMessage.PREKEY_TYPE) {
             ensureOneTimePreKeys(localUid)
+        } else {
+            val remainingPreKeys = store.storedPreKeyIds().count { store.containsPreKey(it) }
+            if (remainingPreKeys < ONE_TIME_PREKEY_TARGET) {
+                ensureOneTimePreKeys(localUid)
+            }
         }
         decodeEnvelope(envelope)
     }

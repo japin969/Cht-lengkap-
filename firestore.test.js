@@ -712,3 +712,85 @@ test("Signal 1:1: direct messages require Signal ciphertext and reject legacy/pl
     })
   );
 });
+
+test("Signal 1:1: participant cannot rewrite chat membership on update", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const chatId = "chat_members_alice_bob";
+  const chatRef = aliceDb.collection("chats").doc(chatId);
+
+  await assertSucceeds(chatRef.set({
+    id: chatId,
+    name: "Bob",
+    participants: [ALICE_UID, BOB_UID],
+    isGroup: false,
+    isChannel: false,
+  }));
+
+  // Ordinary metadata updates by a participant remain allowed.
+  await assertSucceeds(chatRef.update({ lastMessage: "halo", timestamp: "10:30 AM" }));
+
+  // Membership is immutable: a participant must not kick the peer or inject a
+  // third party (changing participants would also bypass the Signal-only rule).
+  await assertFails(chatRef.update({ participants: [ALICE_UID] }));
+  await assertFails(chatRef.update({ participants: [ALICE_UID, BOB_UID, "mallory_789"] }));
+  await assertFails(chatRef.update({ participants: [BOB_UID, ALICE_UID, "mallory_789"], isGroup: true }));
+});
+
+test("Signal 1:1: message creation requires an existing chat document", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const chatId = "chat_missing_doc_alice_bob";
+  const msgRef = aliceDb.collection("chats").doc(chatId)
+    .collection("messages").doc("signal_without_doc");
+  const payload = {
+    senderId: ALICE_UID,
+    senderName: "Alice",
+    cipherText: "signal_prekey_ciphertext",
+    cipherType: 3,
+    cryptoVersion: 1,
+    timestamp: new Date(),
+    timestampFormatted: "10:40 AM",
+    topicId: "general",
+    participants: [ALICE_UID, BOB_UID],
+  };
+
+  // Without chats/{chatId} the write is denied (the app now ensures the doc).
+  await assertFails(msgRef.set(payload));
+
+  // Minimal app-created chat document (ensureFirestoreChatDoc payload shape).
+  await assertSucceeds(aliceDb.collection("chats").doc(chatId).set({
+    id: chatId,
+    name: BOB_UID,
+    participants: [ALICE_UID, BOB_UID],
+    isGroup: false,
+    hasTopics: false,
+    isChannel: false,
+    lastMessage: "",
+    timestamp: "",
+    unreadCount: 0,
+    isRead: true,
+  }));
+
+  await assertSucceeds(msgRef.set(payload));
+});
+
+test("Signal 1:1: owner can wipe own one-time pre-key pool after identity change, peers cannot", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const pool = aliceDb.collection("users").doc(ALICE_UID)
+    .collection("signalDevices").doc("1")
+    .collection("oneTimePreKeys");
+  const bobPool = bobDb.collection("users").doc(ALICE_UID)
+    .collection("signalDevices").doc("1")
+    .collection("oneTimePreKeys");
+
+  await assertSucceeds(pool.doc("404").set({
+    id: 404,
+    publicKey: "p".repeat(44),
+    claimedBy: "",
+    createdAt: new Date(),
+  }));
+
+  // Batch-wipe path used when the owner reinstalls (new identity key).
+  await assertSucceeds(pool.doc("404").delete());
+  await assertFails(bobPool.doc("404").delete());
+});

@@ -32,4 +32,7 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE chatId = :chatId")
     suspend fun deleteMessagesForChat(chatId: String)
+
+    @Query("UPDATE messages SET chatId = :newChatId WHERE chatId = :oldChatId")
+    suspend fun moveMessagesToChat(oldChatId: String, newChatId: String)
 }

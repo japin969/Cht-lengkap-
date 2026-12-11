@@ -69,6 +69,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private var typingJob: Job? = null
     private var chatMetadataJob: Job? = null
     private var messagesCollectionJob: Job? = null
+    private var realtimeSyncJob: Job? = null
     private var messageSnapshotListener: ListenerRegistration? = null
     private val notifiedMessageIds = mutableSetOf<String>()
 
@@ -81,12 +82,41 @@ class ChatRoomViewModel @JvmOverloads constructor(
         currentChatId = chatId
         _isLoadingOlderMessages.value = false
         _hasOlderMessages.value = false
+        // Contacts/members entry passes the peer uid as chatId. Normalize to the
+        // deterministic shared direct-chat id (and create Room/Firestore metadata)
+        // before attaching listeners, otherwise both sides listen to mirrored
+        // rooms and messages never arrive.
+        viewModelScope.launch {
+            val effectiveChatId = runCatching {
+                val nameHint = runCatching { contactRepository.getContactById(chatId).name }.getOrDefault("")
+                chatRepository.resolveEffectiveDirectChatId(chatId, nameHint)
+            }.getOrDefault(chatId)
+            if (currentChatId != chatId) return@launch
+            if (effectiveChatId != chatId) {
+                currentChatId = effectiveChatId
+            }
+            startChat(effectiveChatId)
+        }
+    }
+
+    private fun startChat(chatId: String) {
         listenToTyping(chatId)
         _selectedTopicId.value = ChatTopic.GENERAL_TOPIC_ID
         runCatching { _currentChat.value = chatRepository.getChatSnapshotById(chatId) }
         runCatching { observeChatMetadata(chatId) }
         runCatching { attachRealtimeBackgroundNotificationListener(chatId) }
         loadMessages(chatId)
+        // Wire Firestore -> Room sync. observeRealtimeMessages decrypts incoming
+        // documents and inserts them into Room; it previously had no caller, so
+        // incoming messages never reached this screen (only notifications fired).
+        realtimeSyncJob?.cancel()
+        realtimeSyncJob = viewModelScope.launch {
+            try {
+                chatRepository.observeRealtimeMessages(chatId).collect { }
+            } catch (_: Exception) {
+                // Room flow remains the UI source; realtime sync retries on reopen.
+            }
+        }
         // Reset unread count saat obrolan dibuka.
         viewModelScope.launch {
             try { chatRepository.markAsRead(chatId) } catch (_: Exception) {}
@@ -435,6 +465,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
         messageSnapshotListener?.remove()
         chatMetadataJob?.cancel()
         messagesCollectionJob?.cancel()
+        realtimeSyncJob?.cancel()
         typingJob?.cancel()
     }
 }
