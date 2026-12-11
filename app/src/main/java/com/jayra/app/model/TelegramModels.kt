@@ -16,7 +16,9 @@ enum class MessageStatus {
     SENT,
     DELIVERED,
     READ,
-    FAILED
+    FAILED,
+    FAILED_ENCRYPTION,
+    FAILED_NETWORK
 }
 
 enum class MessageType {
@@ -113,7 +115,9 @@ data class Message(
     val linkPreviewDescription: String? = null,
     val linkPreviewImageUrl: String? = null,
     val systemText: String? = null,
-    val disappearingSeconds: Long? = null
+    val disappearingSeconds: Long? = null,
+    /** Human-readable failure reason for FAILED_* statuses (shown on tap of the "!" indicator). */
+    val errorMessage: String? = null
 )
 
 @Immutable

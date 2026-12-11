@@ -141,7 +141,9 @@ fun MessageBubble(
     onCopyClick: () -> Unit,
     onForwardClick: () -> Unit = {},
     onToggleChecklistItem: (String) -> Unit = {},
-    onReactionLongClick: (String) -> Unit = {}
+    onReactionLongClick: (String) -> Unit = {},
+    onFailedStatusClick: () -> Unit = {},
+    onResendClick: () -> Unit = {}
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     var showMenu by remember { mutableStateOf(false) }
@@ -397,13 +399,27 @@ fun MessageBubble(
                             MessageStatus.SENT -> Icon(Icons.Rounded.Done, "Sent", tint = secondary, modifier = Modifier.size(14.dp))
                             MessageStatus.DELIVERED -> Icon(Icons.Rounded.DoneAll, "Delivered", tint = secondary, modifier = Modifier.size(14.dp))
                             MessageStatus.READ -> Icon(Icons.Rounded.DoneAll, "Read", tint = Color(0xFF007AFF), modifier = Modifier.size(14.dp))
-                            MessageStatus.FAILED -> Text("!", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF3B30))
+                            MessageStatus.FAILED,
+                            MessageStatus.FAILED_ENCRYPTION,
+                            MessageStatus.FAILED_NETWORK -> Text(
+                                "!",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFF3B30),
+                                modifier = Modifier.clickable { onFailedStatusClick() }
+                            )
                         }
                     }
                 }
             }
 
             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                if (message.status == MessageStatus.FAILED ||
+                    message.status == MessageStatus.FAILED_ENCRYPTION ||
+                    message.status == MessageStatus.FAILED_NETWORK
+                ) {
+                    DropdownMenuItem(text = { Text("Kirim ulang") }, onClick = { onResendClick(); showMenu = false })
+                }
                 DropdownMenuItem(text = { Text("Reply") }, onClick = { onReplyClick(); showMenu = false })
                 DropdownMenuItem(text = { Text("Teruskan") }, onClick = { onForwardClick(); showMenu = false })
                 DropdownMenuItem(text = { Text("Copy") }, onClick = { onCopyClick(); showMenu = false })

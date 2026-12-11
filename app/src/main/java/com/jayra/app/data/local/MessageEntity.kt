@@ -92,5 +92,8 @@ data class MessageEntity(
     val systemText: String? = null,
 
     @ColumnInfo(name = "disappearingSeconds")
-    val disappearingSeconds: Long? = null
+    val disappearingSeconds: Long? = null,
+
+    @ColumnInfo(name = "errorMessage")
+    val errorMessage: String? = null
 )

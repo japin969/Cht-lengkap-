@@ -88,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -165,6 +166,7 @@ fun ChatRoomScreen(
         onBack = onBack,
         onContactInfoClick = { onContactInfoClick(chatId) },
         onSendMessage = viewModel::onSendMessage,
+        onRetrySend = viewModel::onRetrySend,
         onReaction = viewModel::onReaction,
         onToggleChecklistItem = viewModel::onToggleChecklistItem,
         onReply = viewModel::onReply,
@@ -190,6 +192,7 @@ fun ChatRoomContent(
     onBack: () -> Unit,
     onContactInfoClick: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onRetrySend: (String) -> Unit = {},
     onReaction: (String, String) -> Unit,
     onReply: (Message?) -> Unit,
     onDelete: (String) -> Unit,
@@ -733,7 +736,10 @@ fun ChatRoomContent(
                                                             identityChanged = false
                                                             isTrustingKey = false
                                                             val failedText = uiState.messages.lastOrNull {
-                                                                it.isMine && it.status == MessageStatus.FAILED
+                                                                it.isMine && (
+                                                                    it.status == MessageStatus.FAILED ||
+                                                                        it.status == MessageStatus.FAILED_ENCRYPTION
+                                                                    )
                                                             }?.text
                                                             if (!failedText.isNullOrBlank()) {
                                                                 onSendMessage(failedText)
@@ -787,7 +793,18 @@ fun ChatRoomContent(
                                 },
                                 onReactionLongClick = { emoji ->
                                     reactionDetail = msg to emoji
-                                }
+                                },
+                                onFailedStatusClick = {
+                                    val reason = msg.errorMessage ?: when (msg.status) {
+                                        com.jayra.app.model.MessageStatus.FAILED_ENCRYPTION ->
+                                            "Gagal mengenkripsi pesan."
+                                        com.jayra.app.model.MessageStatus.FAILED_NETWORK ->
+                                            "Gagal terhubung ke server."
+                                        else -> "Gagal mengirim pesan."
+                                    }
+                                    Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+                                },
+                                onResendClick = { onRetrySend(msg.id) }
                             )
                         }
 

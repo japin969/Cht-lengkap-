@@ -33,6 +33,12 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE status = :status ORDER BY timestamp ASC")
     suspend fun getMessagesByStatus(status: String): List<MessageEntity>
 
+    @Query(
+        "SELECT * FROM messages WHERE status IN " +
+            "('FAILED','FAILED_ENCRYPTION','FAILED_NETWORK') ORDER BY timestamp ASC"
+    )
+    suspend fun getFailedMessages(): List<MessageEntity>
+
     @Query("DELETE FROM messages WHERE chatId = :chatId")
     suspend fun deleteMessagesForChat(chatId: String)
 }

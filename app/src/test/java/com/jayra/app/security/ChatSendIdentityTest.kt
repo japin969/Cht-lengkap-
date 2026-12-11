@@ -200,20 +200,20 @@ class ChatSendIdentityTest {
         val repoA = ChatRepository(databaseProvider = { dbA }, firestore = firestore, auth = authA)
         val repoB = ChatRepository(databaseProvider = { dbB }, firestore = firestore, auth = authB)
 
-        // 1) Offline: A sends -> queued locally as FAILED, nothing written remotely.
+        // 1) Offline: A sends -> queued locally as FAILED_NETWORK, nothing written remotely.
         runCatching { repoA.sendMessage(chatId = chatId, text = "Pesan Offline A") }
-        val aOffline = dbA.messageDao().getMessagesByStatus(
-            com.jayra.app.model.MessageStatus.FAILED.name
-        )
+        val aOffline = dbA.messageDao().getFailedMessages()
         assertEquals(1, aOffline.size)
         assertEquals("Pesan Offline A", aOffline.single().text)
-        assertTrue(dbB.messageDao().getMessagesByStatus(com.jayra.app.model.MessageStatus.FAILED.name).isEmpty())
+        assertEquals(
+            com.jayra.app.model.MessageStatus.FAILED_NETWORK.name,
+            aOffline.single().status
+        )
+        assertTrue(dbB.messageDao().getFailedMessages().isEmpty())
 
         // 2) Rapid switch to B (while A's message is still queued): B sends offline too.
         runCatching { repoB.sendMessage(chatId = chatId, text = "Pesan Offline B") }
-        val bOffline = dbB.messageDao().getMessagesByStatus(
-            com.jayra.app.model.MessageStatus.FAILED.name
-        )
+        val bOffline = dbB.messageDao().getFailedMessages()
         assertEquals(1, bOffline.size)
         assertEquals("Pesan Offline B", bOffline.single().text)
 

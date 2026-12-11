@@ -150,7 +150,8 @@ class ChatRepository(
             linkPreviewDescription = msg.linkPreviewDescription,
             linkPreviewImageUrl = msg.linkPreviewImageUrl,
             systemText = msg.systemText,
-            disappearingSeconds = msg.disappearingSeconds
+            disappearingSeconds = msg.disappearingSeconds,
+            errorMessage = msg.errorMessage
         )
 
     private fun toMessage(entity: MessageEntity): Message =
@@ -187,7 +188,8 @@ class ChatRepository(
             linkPreviewDescription = entity.linkPreviewDescription,
             linkPreviewImageUrl = entity.linkPreviewImageUrl,
             systemText = entity.systemText,
-            disappearingSeconds = entity.disappearingSeconds
+            disappearingSeconds = entity.disappearingSeconds,
+            errorMessage = entity.errorMessage
         )
 
     // -------------------------------------------------------------------------
@@ -438,6 +440,7 @@ class ChatRepository(
         // 1. Simpan ke Room dengan status SENDING agar UI segera menampilkan bubble.
         messageDao.insertMessage(toMessageEntity(sendingMsg))
 
+        var failurePhase = "network"
         return try {
             // 2. Kirim ke Firestore (v2 Signal PQXDH jika penerima sudah update).
             // Everything in this block uses Tasks.await (hasRemoteBundle,
@@ -467,6 +470,7 @@ class ChatRepository(
                         com.jayra.app.security.AccountSessionManager.loadAccounts(appCtx)
                             .any { it.uid == receiverId }
                     }.getOrDefault(false)
+                failurePhase = "encryption"
                 val (cipherText, iv) = when {
                     canUseSignalV2 -> {
                         val (sigCipher, sigType) = JayraSignalManager.encryptForUser(
@@ -485,6 +489,7 @@ class ChatRepository(
                     )
                 }
                 val (senderCopyCipher, senderCopyIv) = JayraSignalManager.encryptSenderCopy(uid, trimmed)
+                failurePhase = "network"
                 val peerUserSnap = runCatching {
                     Tasks.await(firestore!!.collection("users").document(receiverId).get())
                 }.getOrNull()
@@ -539,8 +544,22 @@ class ChatRepository(
             markChatRead(chatId)
             deliveredMsg
         } catch (e: Exception) {
-            // 4. Gagal → status FAILED, pesan JANGAN dihapus.
-            val failedMsg = sendingMsg.copy(status = MessageStatus.FAILED)
+            // 4. Gagal → status FAILED_* sesuai fase, pesan JANGAN dihapus.
+            //    Alasan disimpan agar bisa ditampilkan saat "!" diketuk, dan
+            //    selalu di-log dengan fase + identitas untuk diagnosis logcat.
+            val failedStatus = if (failurePhase == "encryption") {
+                MessageStatus.FAILED_ENCRYPTION
+            } else {
+                MessageStatus.FAILED_NETWORK
+            }
+            val reason = describeSendFailure(e, failedStatus)
+            Log.e(
+                "ChatRepo",
+                "sendMessage gagal phase=$failurePhase chatId=$chatId msgId=$msgId " +
+                    "uid=$uid peer=$receiverId status=$failedStatus: ${e.message}",
+                e
+            )
+            val failedMsg = sendingMsg.copy(status = failedStatus, errorMessage = reason)
             messageDao.insertMessage(toMessageEntity(failedMsg))
             throw e
         } finally {
@@ -548,11 +567,37 @@ class ChatRepository(
         }
     }
 
+    private fun describeSendFailure(e: Throwable, status: MessageStatus): String {
+        val detail = (e.message ?: e.javaClass.simpleName).take(160)
+        val friendly = when {
+            e is org.signal.libsignal.protocol.UntrustedIdentityException ->
+                "Kunci keamanan kontak berubah. Ketuk \"Percayai\" di banner keamanan, lalu kirim ulang."
+            e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Server menolak pengiriman (izin/rules). Pastikan rules Firestore terbaru sudah ter-publish, lalu kirim ulang."
+            e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                "Sesi login berakhir. Silakan masuk ulang."
+            e.message?.contains("Kunci E2EE penerima") == true -> e.message!!
+            e is java.io.IOException ->
+                "Tidak ada koneksi / server tidak terjangkau. Pesan akan otomatis dikirim ulang saat online."
+            status == MessageStatus.FAILED_ENCRYPTION ->
+                "Gagal mengenkripsi pesan."
+            else ->
+                "Gagal terhubung ke server."
+        }
+        return "$friendly (${e.javaClass.simpleName}: $detail)"
+    }
+
     suspend fun resendMessage(chatId: String, messageId: String): Message {
         val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(chatId, messageId) }
             ?: throw IllegalStateException("Pesan tidak ditemukan: $messageId")
         val msg = toMessage(entity)
-        require(msg.status == MessageStatus.FAILED) { "Hanya pesan yang gagal dapat dikirim ulang." }
+        require(
+            msg.status == MessageStatus.FAILED ||
+                msg.status == MessageStatus.FAILED_ENCRYPTION ||
+                msg.status == MessageStatus.FAILED_NETWORK
+        ) { "Hanya pesan yang gagal dapat dikirim ulang." }
         val reply = msg.replyToId?.let { replyId ->
             Message(
                 id = replyId,
@@ -578,7 +623,7 @@ class ChatRepository(
         // sendMessage would skip the network block and mark them DELIVERED locally.
         if (firestore == null || auth?.currentUser == null) return@withLock
         val pending = withContext(Dispatchers.IO) {
-            messageDao.getMessagesByStatus(MessageStatus.FAILED.name)
+            messageDao.getFailedMessages()
         }
         for (entity in pending) {
             runCatching { resendMessage(entity.chatId, entity.id) }

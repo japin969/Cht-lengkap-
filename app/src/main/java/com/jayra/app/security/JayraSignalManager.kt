@@ -685,10 +685,22 @@ object JayraSignalManager {
 
     fun hasRemoteBundle(targetUid: String, firestore: FirebaseFirestore): Boolean {
         return runCatching {
-            Tasks.await(
+            val snap = Tasks.await(
                 firestore.collection("users").document(targetUid)
                     .collection("signal_keys").document("bundle").get()
-            ).exists()
+            )
+            // A merely-existing document is not enough: bundles published by
+            // older/broken builds may lack required PQXDH fields, and feeding
+            // those into SessionBuilder fails obscurely. Treat incomplete
+            // bundles as missing so callers surface a clear, retryable error.
+            snap.exists() &&
+                !snap.getString("identityKey").isNullOrBlank() &&
+                !snap.getString("signedPreKeyPublic").isNullOrBlank() &&
+                !snap.getString("signedPreKeySignature").isNullOrBlank() &&
+                !snap.getString("kyberPreKeyPublic").isNullOrBlank() &&
+                !snap.getString("kyberPreKeySignature").isNullOrBlank() &&
+                snap.getLong("registrationId") != null &&
+                snap.getLong("deviceId") != null
         }.getOrDefault(false)
     }
 
@@ -721,9 +733,33 @@ object JayraSignalManager {
         loadSessionIfNeeded(appCtx, myUid, s, addr)
 
         if (savedTrustedId != null && savedTrustedId != targetIdentityB64) {
-            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid", "1")
+            // Identity changed since first handshake (peer reinstalled / vault
+            // restore regenerated keys). For a REMOTE peer this stays a hard
+            // trust decision (banner + Percayai). For another account saved on
+            // THIS device, an identity change after reinstall is expected and
+            // blocking every send forever is wrong: reset the session, trust
+            // the new identity and re-handshake below (fingerprint reset +
+            // bundle process) instead of throwing.
+            val isSameDeviceAccount = try {
+                AccountSessionManager.loadAccounts(appCtx).any { it.uid == targetUid }
+            } catch (_: Exception) {
+                false
+            }
             if (s.containsSession(addr)) s.deleteSession(addr)
-            throw UntrustedIdentityException(targetUid, targetIdentity)
+            EncryptionHelper.removeEncryptedPref(
+                appCtx,
+                "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
+            )
+            if (!isSameDeviceAccount) {
+                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid", "1")
+                throw UntrustedIdentityException(targetUid, targetIdentity)
+            }
+            Log.i(
+                "JayraSignal",
+                "Identity berubah untuk akun perangkat-sama $targetUid; sesi direset & dipercaya ulang"
+            )
+            EncryptionHelper.removeEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
+            s.saveIdentity(addr, targetIdentity)
         }
         if (savedPeerDev != null && savedPeerDev != targetDevId) {
             val oldAddr = SignalProtocolAddress(targetUid, savedPeerDev)
@@ -790,18 +826,22 @@ object JayraSignalManager {
                 }
             }
 
+            fun bundleField(name: String): ByteArray = unb64(
+                snap.getString(name)?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Bundle Signal penerima tidak lengkap: field '$name' kosong. Minta penerima membuka Jayra versi terbaru agar kunci diterbitkan ulang.")
+            )
             val bundle = PreKeyBundle(
                 regId,
                 targetDevId,
                 useOpkId,
                 opkPub,
                 spkIdSnap,
-                ECPublicKey(unb64(snap.getString("signedPreKeyPublic")!!)),
-                unb64(snap.getString("signedPreKeySignature")!!),
+                ECPublicKey(bundleField("signedPreKeyPublic")),
+                bundleField("signedPreKeySignature"),
                 targetIdentity,
                 kpkIdSnap,
-                KEMPublicKey(unb64(snap.getString("kyberPreKeyPublic")!!)),
-                unb64(snap.getString("kyberPreKeySignature")!!)
+                KEMPublicKey(bundleField("kyberPreKeyPublic")),
+                bundleField("kyberPreKeySignature")
             )
             SessionBuilder(s, addr).process(bundle)
             EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_BUNDLE_FP_PREFIX}${myUid}_$targetUid", bundleFp)
