@@ -29,7 +29,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -44,7 +44,21 @@ jobs:
           echo ""
 
       - name: Run Unit Tests
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        # Retry on transient dependency-download failures (e.g. Maven Central
+        # HTTP 429 during configuration-cache serialization), which are not
+        # code failures. Genuine test failures also retry then fail the step.
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew testDebugUnitTest --no-daemon --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "Unit tests failed after 3 attempts."
+              exit 1
+            fi
+            echo "Attempt $attempt failed; retrying in 30s..."
+            sleep 30
+          done
 
       - name: Build Release APK
         run: ./gradlew clean assembleRelease --no-daemon --stacktrace
