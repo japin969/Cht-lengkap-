@@ -93,7 +93,9 @@ import com.jayra.app.security.AccountSessionManager
 import com.jayra.app.data.UserRepository
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.jayra.app.ui.viewmodel.SettingsViewModel
 
 @Composable
@@ -304,32 +306,41 @@ fun SettingsContent(
                                         scope.launch {
                                             switchingAccount = true
                                             val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
+                                            // Tasks.await + Signal key publish must not run on the
+                                            // main thread ("Must not be called on the main
+                                            // application thread"). Sign in first; only touch
+                                            // E2EE keys after login succeeds, all on IO.
+                                            // UI state/toasts below resume on Main.
                                             val res = runCatching {
-                                                com.google.android.gms.tasks.Tasks.await(
-                                                    auth.signInWithEmailAndPassword(newAcctEmail.trim(), newAcctPass)
-                                                )
-                                            }
-                                            res.onSuccess { authRes ->
-                                                val newUser = authRes.user
-                                                if (newUser != null) {
+                                                withContext(Dispatchers.IO) {
+                                                    val authRes = com.google.android.gms.tasks.Tasks.await(
+                                                        auth.signInWithEmailAndPassword(newAcctEmail.trim(), newAcctPass)
+                                                    )
+                                                    val signedInUser = authRes.user
+                                                        ?: throw IllegalStateException("Gagal masuk akun")
                                                     com.jayra.app.security.JayraSignalManager.resetMemoryCache()
+                                                    com.jayra.app.di.AppModule.switchDatabaseForUser(ctx, signedInUser.uid)
                                                     com.jayra.app.di.AppModule.firestore?.let { fs ->
-                                                        com.jayra.app.security.JayraSignalManager.restoreOrPublishKeys(ctx, newUser.uid, fs)
+                                                        com.jayra.app.security.JayraSignalManager.restoreOrPublishKeys(ctx, signedInUser.uid, fs)
                                                     }
                                                     AccountSessionManager.registerCurrentAccount(
                                                         context = ctx,
-                                                        uid = newUser.uid,
-                                                        email = newUser.email.orEmpty(),
-                                                        displayName = newUser.displayName.orEmpty(),
-                                                        jayraId = UserRepository.deriveJayraId(newUser.uid),
+                                                        uid = signedInUser.uid,
+                                                        email = signedInUser.email.orEmpty().ifBlank { newAcctEmail.trim() },
+                                                        displayName = signedInUser.displayName.orEmpty(),
+                                                        jayraId = UserRepository.deriveJayraId(signedInUser.uid),
+                                                        avatarUrl = signedInUser.photoUrl?.toString().orEmpty(),
                                                         passwordForQuickSwitch = newAcctPass
                                                     )
-                                                    Toast.makeText(ctx, "Berhasil beralih ke ${newUser.email}", Toast.LENGTH_SHORT).show()
-                                                    showAddAccountDialog = false
-                                                    newAcctEmail = ""
-                                                    newAcctPass = ""
-                                                    onBack()
+                                                    signedInUser
                                                 }
+                                            }
+                                            res.onSuccess { newUser ->
+                                                Toast.makeText(ctx, "Berhasil beralih ke ${newUser.email}", Toast.LENGTH_SHORT).show()
+                                                showAddAccountDialog = false
+                                                newAcctEmail = ""
+                                                newAcctPass = ""
+                                                onBack()
                                             }.onFailure { err ->
                                                 Toast.makeText(ctx, err.localizedMessage ?: "Gagal masuk akun", Toast.LENGTH_SHORT).show()
                                             }
@@ -386,6 +397,15 @@ fun SettingsContent(
                                                         onBack()
                                                     }.onFailure { e ->
                                                         Toast.makeText(ctx, e.localizedMessage ?: "Masuk ulang diperlukan", Toast.LENGTH_SHORT).show()
+                                                        // No quick-switch credential stored for this slot
+                                                        // (e.g. signed in via Google): offer re-login
+                                                        // with the slot email prefilled instead of
+                                                        // leaving "Beralih" permanently broken.
+                                                        if (e.localizedMessage?.contains("Sesi tersimpan") == true) {
+                                                            newAcctEmail = slot.email
+                                                            newAcctPass = ""
+                                                            showAddAccountDialog = true
+                                                        }
                                                     }
                                                 }
                                             }

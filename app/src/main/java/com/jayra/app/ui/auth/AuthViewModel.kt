@@ -22,6 +22,7 @@ import com.jayra.app.di.AppModule
 import com.jayra.app.model.AuthUiState
 import com.jayra.app.model.Country
 import com.jayra.app.model.UserAccount
+import com.jayra.app.security.AccountSessionManager
 import com.jayra.app.security.EncryptionHelper
 import java.util.Locale
 import com.jayra.app.util.findActivity
@@ -255,6 +256,19 @@ class AuthViewModel(
                                         phoneNumber = phone,
                                         jayraId = jayraId
                                     )
+                                    // Save multi-account slot + quick-switch credential so
+                                    // this account can be re-activated from Settings later.
+                                    runCatching {
+                                        AccountSessionManager.registerCurrentAccount(
+                                            context = context.applicationContext,
+                                            uid = activeUid,
+                                            email = cleanEmail,
+                                            displayName = cleanUsername,
+                                            jayraId = jayraId,
+                                            avatarUrl = auth.currentUser?.photoUrl?.toString().orEmpty(),
+                                            passwordForQuickSwitch = passwordInput
+                                        )
+                                    }
                                     _uiState.value = AuthUiState.Success
                                 },
                                 onFailure = { error ->
@@ -339,6 +353,19 @@ class AuthViewModel(
                                 phoneNumber = resolvedPhone,
                                 jayraId = jayraId
                             )
+                            // Save multi-account slot + quick-switch credential (per-uid)
+                            // so Settings "Beralih" works without re-entering the password.
+                            runCatching {
+                                AccountSessionManager.registerCurrentAccount(
+                                    context = context.applicationContext,
+                                    uid = activeUid,
+                                    email = resolvedEmail,
+                                    displayName = resolvedName,
+                                    jayraId = jayraId,
+                                    avatarUrl = auth.currentUser?.photoUrl?.toString().orEmpty(),
+                                    passwordForQuickSwitch = passwordInput
+                                )
+                            }
                             _uiState.value = AuthUiState.Success
                         } catch (e: CancellationException) {
                             throw e
@@ -400,8 +427,24 @@ class AuthViewModel(
             context = context,
             onAuthenticated = {
                 val currentEmail = auth.currentUser?.email ?: _email.value.trim().ifBlank { "pengguna@jayra.app" }
-                ensureFirestoreAccountExists(fallbackEmail = currentEmail)
+                val googleAccount = ensureFirestoreAccountExists(fallbackEmail = currentEmail)
                 persistEncryptedSession(context)
+                // Register the slot (no password available for Google sign-in:
+                // quick-switch will prompt re-login from Settings instead).
+                val googleUid = auth.currentUser?.uid
+                if (googleUid != null) {
+                    runCatching {
+                        AccountSessionManager.registerCurrentAccount(
+                            context = context.applicationContext,
+                            uid = googleUid,
+                            email = currentEmail,
+                            displayName = googleAccount?.name?.takeIf { it.isNotBlank() }
+                                ?: auth.currentUser?.displayName.orEmpty(),
+                            jayraId = UserRepository.deriveJayraId(googleUid),
+                            avatarUrl = auth.currentUser?.photoUrl?.toString().orEmpty()
+                        )
+                    }
+                }
                 _uiState.value = AuthUiState.Success
             }
         )

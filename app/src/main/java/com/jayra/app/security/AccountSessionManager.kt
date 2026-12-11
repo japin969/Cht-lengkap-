@@ -4,10 +4,12 @@ import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.jayra.app.di.AppModule
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -22,17 +24,76 @@ data class SavedAccountSlot(
 object AccountSessionManager {
     private const val PREF_ACCOUNTS_JSON = "jayra_multi_accounts_v1"
     private const val PREF_CRED_PREFIX = "jayra_acct_cred_v1_"
+    private const val PREF_ACTIVE_UID = "jayra_active_uid_v1"
     private const val MAX_ACCOUNTS = 3
+
+    // Storage backend hooks (production: Keystore-encrypted SharedPreferences via
+    // EncryptionHelper). Tests swap these with an in-memory map so multi-account
+    // isolation can be verified without a device Keystore.
+    internal var prefReader: (Context, String) -> String? = { ctx, key ->
+        EncryptionHelper.getEncryptedPref(ctx, key)
+    }
+    internal var prefWriter: (Context, String, String) -> Unit = { ctx, key, value ->
+        EncryptionHelper.saveEncryptedPref(ctx, key, value)
+    }
+    internal var prefRemover: (Context, String) -> Unit = { ctx, key ->
+        EncryptionHelper.removeEncryptedPref(ctx, key)
+    }
 
     private val _accounts = MutableStateFlow<List<SavedAccountSlot>>(emptyList())
     val accounts: StateFlow<List<SavedAccountSlot>> = _accounts.asStateFlow()
 
-    fun loadAccounts(context: Context): List<SavedAccountSlot> {
+    private fun credentialKey(uid: String): String = "$PREF_CRED_PREFIX$uid"
+
+    private fun saveCredential(context: Context, uid: String, email: String, password: String) {
+        // Stored through prefWriter, which encrypts at rest in production.
+        prefWriter(context.applicationContext, credentialKey(uid), email.trim() + "\n" + password)
+    }
+
+    fun getCredential(context: Context, uid: String): Pair<String, String>? {
+        if (uid.isBlank()) return null
+        val stored = prefReader(context.applicationContext, credentialKey(uid)) ?: return null
+        if (stored.contains("\n")) {
+            val lines = stored.split("\n", limit = 2)
+            val email = lines.getOrElse(0) { "" }
+            val pass = lines.getOrElse(1) { "" }
+            return if (email.isNotBlank() && pass.isNotBlank()) email to pass else null
+        }
+        // Legacy packed format "iv:cipher" (double-encrypted). No writer produces
+        // it anymore; kept readable for credentials saved by older builds.
+        return runCatching {
+            val parts = stored.split(":", limit = 2)
+            require(parts.size == 2) { "Kredensial tersimpan rusak." }
+            val plain = EncryptionHelper.decrypt(parts[1], parts[0])
+            val lines = plain.split("\n", limit = 2)
+            val email = lines.getOrElse(0) { "" }
+            val pass = lines.getOrElse(1) { "" }
+            require(email.isNotBlank() && pass.isNotBlank()) { "Kredensial akun tidak lengkap." }
+            email to pass
+        }.getOrNull()
+    }
+
+    fun hasCredential(context: Context, uid: String): Boolean = getCredential(context, uid) != null
+
+    fun getActiveUid(context: Context): String? {
+        // Cheap in-memory pref read (already-decrypted value is cached by
+        // SharedPreferences); callers that need disk I/O use the suspend APIs.
+        val saved = prefReader(context.applicationContext, PREF_ACTIVE_UID)
+        if (!saved.isNullOrBlank()) return saved
+        return runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+    }
+
+    fun activateAccount(context: Context, uid: String) {
+        if (uid.isBlank()) return
+        prefWriter(context.applicationContext, PREF_ACTIVE_UID, uid)
+    }
+
+    suspend fun loadAccounts(context: Context): List<SavedAccountSlot> = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
-        val raw = EncryptionHelper.getEncryptedPref(appCtx, PREF_ACCOUNTS_JSON).orEmpty()
+        val raw = prefReader(appCtx, PREF_ACCOUNTS_JSON).orEmpty()
         if (raw.isBlank()) {
             _accounts.value = emptyList()
-            return emptyList()
+            return@withContext emptyList()
         }
         val list = runCatching {
             val arr = JSONArray(raw)
@@ -55,10 +116,17 @@ object AccountSessionManager {
             }
         }.getOrDefault(emptyList())
         _accounts.value = list
-        return list
+        list
     }
 
-    fun registerCurrentAccount(
+    /**
+     * Registers [uid] as a saved slot (most-recent first), marks it active, and —
+     * when [passwordForQuickSwitch] is supplied (email/password login) — stores its
+     * quick-switch credential under a per-uid key. Registering without a password
+     * never erases a previously stored credential for the same uid.
+     * Safe to call from the main thread: all I/O runs on [Dispatchers.IO].
+     */
+    suspend fun registerCurrentAccount(
         context: Context,
         uid: String,
         email: String,
@@ -66,8 +134,8 @@ object AccountSessionManager {
         jayraId: String,
         avatarUrl: String = "",
         passwordForQuickSwitch: String? = null
-    ) {
-        if (uid.isBlank()) return
+    ) = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) return@withContext
         val appCtx = context.applicationContext
         val current = loadAccounts(appCtx).filterNot { it.uid == uid }.toMutableList()
         current.add(
@@ -81,32 +149,32 @@ object AccountSessionManager {
             )
         )
         val trimmed = current.take(MAX_ACCOUNTS)
-        val arr = JSONArray()
-        trimmed.forEach { slot ->
-            arr.put(
-                JSONObject().apply {
-                    put("uid", slot.uid)
-                    put("email", slot.email)
-                    put("displayName", slot.displayName)
-                    put("jayraId", slot.jayraId)
-                    put("avatarUrl", slot.avatarUrl)
-                }
-            )
+        // Drop credentials of slots evicted by the 3-account cap.
+        current.drop(MAX_ACCOUNTS).forEach { evicted ->
+            prefRemover(appCtx, credentialKey(evicted.uid))
         }
-        EncryptionHelper.saveEncryptedPref(appCtx, PREF_ACCOUNTS_JSON, arr.toString())
+        writeAccounts(appCtx, trimmed)
         if (!passwordForQuickSwitch.isNullOrBlank() && email.isNotBlank()) {
-            val payload = email.trim() + "\n" + passwordForQuickSwitch
-            val (cipher, iv) = EncryptionHelper.encrypt(payload)
-            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_CRED_PREFIX$uid", "$iv:$cipher")
+            saveCredential(appCtx, uid, email, passwordForQuickSwitch)
         }
+        activateAccount(appCtx, uid)
         _accounts.value = trimmed
     }
 
-    fun removeAccount(context: Context, uid: String) {
+    suspend fun removeAccount(context: Context, uid: String) = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         val updated = loadAccounts(appCtx).filterNot { it.uid == uid }
+        writeAccounts(appCtx, updated)
+        prefRemover(appCtx, credentialKey(uid))
+        if (getActiveUid(appCtx) == uid) {
+            prefRemover(appCtx, PREF_ACTIVE_UID)
+        }
+        _accounts.value = updated
+    }
+
+    private fun writeAccounts(appCtx: Context, slots: List<SavedAccountSlot>) {
         val arr = JSONArray()
-        updated.forEach { slot ->
+        slots.forEach { slot ->
             arr.put(
                 JSONObject().apply {
                     put("uid", slot.uid)
@@ -117,43 +185,43 @@ object AccountSessionManager {
                 }
             )
         }
-        EncryptionHelper.saveEncryptedPref(appCtx, PREF_ACCOUNTS_JSON, arr.toString())
-        EncryptionHelper.removeEncryptedPref(appCtx, "$PREF_CRED_PREFIX$uid")
-        _accounts.value = updated
+        prefWriter(appCtx, PREF_ACCOUNTS_JSON, arr.toString())
     }
 
+    /**
+     * Switches the signed-in account. All network, Keystore, Signal and Room work
+     * runs on [Dispatchers.IO] — Firebase `Tasks.await` (inside
+     * [JayraSignalManager.restoreOrPublishKeys]) and Room `clearAllTables()` both
+     * throw when called on the main thread. E2EE keys are only touched after the
+     * sign-in succeeds.
+     */
     suspend fun switchToAccount(
         context: Context,
         targetUid: String,
         auth: FirebaseAuth = FirebaseAuth.getInstance(),
         firestore: FirebaseFirestore? = AppModule.firestore
-    ): Result<String> {
+    ): Result<String> = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         if (auth.currentUser?.uid == targetUid) {
             JayraSignalManager.resetMemoryCache()
             AppModule.switchDatabaseForUser(appCtx, targetUid)
-            return Result.success(targetUid)
+            activateAccount(appCtx, targetUid)
+            return@withContext Result.success(targetUid)
         }
-        val packed = EncryptionHelper.getEncryptedPref(appCtx, "$PREF_CRED_PREFIX$targetUid")
-            ?: return Result.failure(IllegalStateException("Sesi tersimpan tidak ditemukan. Silakan masuk ulang."))
-        val parts = packed.split(":", limit = 2)
-        if (parts.size != 2) {
-            return Result.failure(IllegalStateException("Kredensial tersimpan rusak."))
-        }
-        return runCatching {
-            val plain = EncryptionHelper.decrypt(parts[1], parts[0])
-            val lines = plain.split("\n", limit = 2)
-            val email = lines.getOrElse(0) { "" }
-            val pass = lines.getOrElse(1) { "" }
-            require(email.isNotBlank() && pass.isNotBlank()) { "Kredensial akun tidak lengkap." }
+        val credential = getCredential(appCtx, targetUid)
+            ?: return@withContext Result.failure(
+                IllegalStateException("Sesi tersimpan tidak ditemukan. Silakan masuk ulang.")
+            )
+        runCatching {
             auth.signOut()
             JayraSignalManager.resetMemoryCache()
-            val res = auth.signInWithEmailAndPassword(email, pass).await()
+            val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
             val newUid = res.user?.uid ?: targetUid
             AppModule.switchDatabaseForUser(appCtx, newUid)
             if (firestore != null) {
                 JayraSignalManager.restoreOrPublishKeys(appCtx, newUid, firestore)
             }
+            activateAccount(appCtx, newUid)
             newUid
         }
     }
