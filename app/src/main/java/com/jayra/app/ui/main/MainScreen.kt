@@ -183,10 +183,12 @@ import com.jayra.app.ui.theme.JayraTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -232,9 +234,14 @@ class MainViewModel(
         observeUnreadChats()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeUnreadChats() {
         viewModelScope.launch {
-            chatRepository.getChats()
+            // Re-subscribe per active account: the badge must always reflect the
+            // currently signed-in account's unread total, never a stale flow
+            // bound to the previous account's database.
+            com.jayra.app.security.AccountSessionManager.activeUserId
+                .flatMapLatest { chatRepository.getChats() }
                 .catch { emit(emptyList()) }
                 .collect { chats ->
                     val totalUnread = chats.sumOf { it.unreadCount }

@@ -63,6 +63,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import com.jayra.app.R
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -395,10 +397,10 @@ fun MessageBubble(
                     if (isOutgoing) {
                         Spacer(Modifier.width(4.dp))
                         when (message.status) {
-                            MessageStatus.SENDING -> Text("...", fontSize = 11.sp, color = secondary)
-                            MessageStatus.SENT -> Icon(Icons.Rounded.Done, "Sent", tint = secondary, modifier = Modifier.size(14.dp))
-                            MessageStatus.DELIVERED -> Icon(Icons.Rounded.DoneAll, "Delivered", tint = secondary, modifier = Modifier.size(14.dp))
-                            MessageStatus.READ -> Icon(Icons.Rounded.DoneAll, "Read", tint = Color(0xFF007AFF), modifier = Modifier.size(14.dp))
+                            MessageStatus.SENDING -> Icon(painterResource(R.drawable.ic_pending_clock), "Pending", tint = secondary, modifier = Modifier.size(14.dp))
+                            MessageStatus.SENT -> Icon(painterResource(R.drawable.ic_check), "Sent", tint = secondary, modifier = Modifier.size(14.dp))
+                            MessageStatus.DELIVERED -> Icon(painterResource(R.drawable.ic_double_check), "Delivered", tint = secondary, modifier = Modifier.size(14.dp))
+                            MessageStatus.READ -> Icon(painterResource(R.drawable.ic_double_check), "Read", tint = Color(0xFF007AFF), modifier = Modifier.size(14.dp))
                             MessageStatus.FAILED,
                             MessageStatus.FAILED_ENCRYPTION,
                             MessageStatus.FAILED_NETWORK -> Text(

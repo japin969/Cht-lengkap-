@@ -217,18 +217,19 @@ class ChatSendIdentityTest {
         assertEquals(1, bOffline.size)
         assertEquals("Pesan Offline B", bOffline.single().text)
 
-        // 3) Connectivity returns; drain queues per account.
+        // 3) Connectivity returns; drain queues per account. Retried sends are
+        // acked by the server -> SENT (DELIVERED/READ come later via receipts).
         online = true
         repoA.retryPendingMessages()
         val aAfter = dbA.messageDao().getMessageById(chatId, aOffline.single().id)
-        assertEquals(com.jayra.app.model.MessageStatus.DELIVERED.name, aAfter?.status)
+        assertEquals(com.jayra.app.model.MessageStatus.SENT.name, aAfter?.status)
 
         repoB.retryPendingMessages()
         val bAfter = dbB.messageDao().getMessageById(chatId, bOffline.single().id)
-        assertEquals(com.jayra.app.model.MessageStatus.DELIVERED.name, bAfter?.status)
+        assertEquals(com.jayra.app.model.MessageStatus.SENT.name, bAfter?.status)
 
         // Each account database contains only its own queued message.
-        assertEquals(1, dbA.messageDao().getMessagesByStatus(com.jayra.app.model.MessageStatus.DELIVERED.name).size)
-        assertEquals(1, dbB.messageDao().getMessagesByStatus(com.jayra.app.model.MessageStatus.DELIVERED.name).size)
+        assertEquals(1, dbA.messageDao().getMessagesByStatus(com.jayra.app.model.MessageStatus.SENT.name).size)
+        assertEquals(1, dbB.messageDao().getMessagesByStatus(com.jayra.app.model.MessageStatus.SENT.name).size)
     }
 }

@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -280,10 +281,66 @@ class ChatRepository(
                             ?: System.currentTimeMillis()
                         val lastSender = data["lastSenderId"] as? String ?: ""
                         val isIncoming = lastSender.isNotBlank() && lastSender != uid
-                        val lastMsgText = (data["lastMessage"] as? String)
-                            ?.takeIf { it.isNotBlank() }
-                            ?: existing?.lastMessage.orEmpty()
-                        val unread = if (existing == null && isIncoming) 1 else (existing?.unreadCount ?: 0)
+                        var lastIsOutgoing = !isIncoming
+                        // The chats document only carries a generic lock placeholder
+                        // preview (never plaintext). It must never overwrite a
+                        // decrypted local preview, and when the local preview is
+                        // stale we decrypt the latest message doc ourselves.
+                        val docPreview = data["lastMessage"] as? String
+                        val isLockPlaceholder = docPreview == "🔒 Pesan terenkripsi"
+                        var lastMsgText = if (isLockPlaceholder) {
+                            existing?.lastMessage.orEmpty()
+                        } else {
+                            docPreview?.takeIf { it.isNotBlank() }
+                                ?: existing?.lastMessage.orEmpty()
+                        }
+                        if (isLockPlaceholder &&
+                            (existing == null || ts > (existing?.lastMessageTime ?: 0L))
+                        ) {
+                            val latestDoc = runCatching {
+                                Tasks.await(
+                                    db.collection("chats").document(doc.id)
+                                        .collection("messages")
+                                        .orderBy("timestamp", Query.Direction.DESCENDING)
+                                        .limit(1)
+                                        .get()
+                                ).documents.firstOrNull() as? QueryDocumentSnapshot
+                            }.getOrNull()
+                            val parsedLatest = latestDoc?.let { parseMessageDocument(doc.id, it) }
+                            if (parsedLatest != null) {
+                                val fetchedText: String? = when {
+                                    parsedLatest.senderId == uid ->
+                                        parsedLatest.text.takeIf { it.isNotBlank() }
+                                    latestDoc.getString("iv")?.startsWith("signal:") == true -> {
+                                        val appCtx = JayraApp.appContextOrNull()
+                                        val sigType = latestDoc.getString("iv")!!
+                                            .removePrefix("signal:").toIntOrNull() ?: 2
+                                        if (appCtx != null && parsedLatest.senderId.isNotBlank()) {
+                                            runCatching {
+                                                JayraSignalManager.decryptFromUser(
+                                                    context = appCtx,
+                                                    myUid = uid,
+                                                    senderUid = parsedLatest.senderId,
+                                                    cipherBase64 = latestDoc.getString("cipherText").orEmpty(),
+                                                    signalType = sigType,
+                                                    firestore = db
+                                                )
+                                            }.getOrNull()
+                                        } else {
+                                            null
+                                        }
+                                    }
+                                    else -> parsedLatest.text.takeIf { it.isNotBlank() }
+                                }
+                                if (!fetchedText.isNullOrBlank() && !fetchedText.startsWith("[Pesan")) {
+                                    lastMsgText = fetchedText
+                                    lastIsOutgoing = parsedLatest.senderId == uid
+                                }
+                            }
+                        }
+                        // Unread is owned by the messages listener (increments only
+                        // for genuinely new incoming ids); never invent counts here.
+                        val unread = existing?.unreadCount ?: 0
                         val entity = ChatEntity(
                             chatId = doc.id,
                             otherUserId = otherId,
@@ -304,7 +361,7 @@ class ChatRepository(
                             draftText = existing?.draftText ?: "",
                             isOnline = existing?.isOnline ?: false,
                             lastMessageStatus = existing?.lastMessageStatus ?: MessageStatus.SENT.name,
-                            lastMessageIsOutgoing = !isIncoming,
+                            lastMessageIsOutgoing = lastIsOutgoing,
                             participants = Converters().listStringToDb(participants) ?: "",
                             timestampMillis = ts
                         )
@@ -535,14 +592,14 @@ class ChatRepository(
                     .let { Tasks.await(it) }
             }
             } // end withContext(IO)
-            // 3. Sukses → sinkronkan ChatList & status SENT → DELIVERED (terkirim ke server).
+            // 3. Sukses → status SENT (server ack saja). DELIVERED/READ hanya
+            // berubah lewat receipt dari penerima (lihat observeReceipts),
+            // tidak dikarang di sisi pengirim.
             updateChatOnSend(chatId, trimmed, now)
             val sentMsg = sendingMsg.copy(status = MessageStatus.SENT)
             messageDao.insertMessage(toMessageEntity(sentMsg))
-            val deliveredMsg = sentMsg.copy(status = MessageStatus.DELIVERED)
-            messageDao.insertMessage(toMessageEntity(deliveredMsg))
             markChatRead(chatId)
-            deliveredMsg
+            sentMsg
         } catch (e: Exception) {
             // 4. Gagal → status FAILED_* sesuai fase, pesan JANGAN dihapus.
             //    Alasan disimpan agar bisa ditampilkan saat "!" diketuk, dan
@@ -642,6 +699,7 @@ class ChatRepository(
             unreadCount = ent.unreadCount,
             isRead = true,
             lastMessageIsOutgoing = true,
+            lastMessageStatus = MessageStatus.SENT.name,
             timestampMillis = now
         ))
     }
@@ -903,11 +961,15 @@ class ChatRepository(
                 }
                 scope.launch(Dispatchers.IO) {
                     try {
+                        val newIncomingIds = mutableListOf<String>()
                         val msgs = docs.mapNotNull { doc ->
                             val parsed = parseMessageDocument(chatId, doc) ?: return@mapNotNull null
                             val ivRaw = doc.getString("iv").orEmpty()
                             val cipherRaw = doc.getString("cipherText") ?: doc.getString("text").orEmpty()
                             val existingLocal = messageDao.getMessageById(chatId, doc.id)
+                            if (existingLocal == null && parsed.senderId != currentUserId) {
+                                newIncomingIds += doc.id
+                            }
                             val finalText = when {
                                 existingLocal != null && existingLocal.text.isNotBlank() &&
                                     !existingLocal.text.startsWith("[Pesan") &&
@@ -935,7 +997,13 @@ class ChatRepository(
                                 }
                                 else -> parsed.text
                             }
-                            parsed.copy(text = finalText)
+                            // Preserve the locally progressed status (DELIVERED/READ
+                            // from receipts, FAILED_* from send attempts): parsed
+                            // documents always carry SENT and must not downgrade it.
+                            val preservedStatus = existingLocal?.let {
+                                runCatching { MessageStatus.valueOf(it.status) }.getOrNull()
+                            } ?: parsed.status
+                            parsed.copy(text = finalText, status = preservedStatus)
                         }
                         val byId = msgs.associateBy { it.id }
                         val resolvedMsgs = msgs.map { m ->
@@ -947,22 +1015,48 @@ class ChatRepository(
                         val sortedMsgs = resolvedMsgs.sortedBy { it.timestampMillis }
                         val entities = sortedMsgs.map { toMessageEntity(it) }
                         messageDao.insertMessages(entities)
-                        val incoming = msgs.filter { it.senderId != currentUserId }
-                        if (incoming.isNotEmpty()) {
-                            val latest = incoming.maxByOrNull { it.timestampMillis }
-                            if (latest != null) {
-                                chatDao.onNewMessage(
-                                    chatId = chatId,
-                                    lastMessage = latest.text,
-                                    lastMessageTime = latest.timestampMillis
-                                )
-                            }
+                        // Delivery receipts for genuinely new incoming messages;
+                        // unread increments only for those (snapshots re-emit the
+                        // same documents and must not inflate the badge).
+                        for (newId in newIncomingIds) {
+                            writeReceipt(chatId, newId, delivered = true, read = false)
+                        }
+                        val latestOverall = msgs.maxByOrNull { it.timestampMillis }
+                        if (latestOverall != null) {
+                            chatDao.onNewMessage(
+                                chatId = chatId,
+                                lastMessage = latestOverall.text,
+                                lastMessageTime = latestOverall.timestampMillis,
+                                increment = newIncomingIds.size,
+                                isOutgoing = latestOverall.senderId == currentUserId
+                            )
                         }
                         trySend(sortedMsgs)
                     } catch (_: Exception) {}
                 }
             }
-        awaitClose { listener.remove() }
+        // Read/delivery receipts from the peer: upgrade own messages
+        // SENT -> DELIVERED -> READ in real time (blue double-check).
+        val receiptsListener = firestore.collection("chats")
+            .document(chatId)
+            .collection("receipts")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+                scope.launch(Dispatchers.IO) {
+                    for (doc in snapshot.documents) {
+                        applyReceiptStatus(
+                            chatId = chatId,
+                            messageId = doc.id,
+                            deliveredAt = doc.getTimestamp("deliveredAt"),
+                            readAt = doc.getTimestamp("readAt")
+                        )
+                    }
+                }
+            }
+        awaitClose {
+            listener.remove()
+            receiptsListener.remove()
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1153,13 +1247,90 @@ class ChatRepository(
         scope.launch { try {} catch (_: Exception) {} }
     }
 
+    /**
+     * Marks the chat read locally (unreadCount = 0, incoming messages READ) and
+     * notifies senders via read receipts in Firestore so their ticks turn blue
+     * in real time. Receipt writes are best-effort and idempotent (merge).
+     */
     suspend fun markAsRead(chatId: String) {
         val uid = currentUserId
-        scope.launch { 
-            try { 
+        val incomingIds = withContext(Dispatchers.IO) {
+            try {
                 chatDao.resetUnreadCount(chatId)
                 chatDao.markAllMessagesStatus(chatId, uid, MessageStatus.READ.name)
-            } catch (_: Exception) {} 
+                messageDao.getMessagesForChat(chatId).first()
+                    .filter { it.senderId != uid }
+                    .map { it.id }
+            } catch (e: Exception) {
+                Log.w("ChatRepo", "markAsRead lokal gagal chat=$chatId: ${e.message}")
+                emptyList()
+            }
+        }
+        for (messageId in incomingIds) {
+            writeReceipt(chatId, messageId, delivered = true, read = true)
+        }
+    }
+
+    /** Writes (merge) a delivery/read receipt for [messageId] as the active account. */
+    internal suspend fun writeReceipt(chatId: String, messageId: String, delivered: Boolean, read: Boolean) {
+        val db = firestore ?: return
+        val uid = auth?.currentUser?.uid ?: return
+        withContext(Dispatchers.IO) {
+            val data = mutableMapOf<String, Any?>(
+                "messageId" to messageId,
+                "readerId" to uid
+            )
+            if (delivered) {
+                data["deliveredAt"] = com.google.firebase.firestore.FieldValue.serverTimestamp()
+            }
+            if (read) {
+                data["readAt"] = com.google.firebase.firestore.FieldValue.serverTimestamp()
+            }
+            runCatching {
+                Tasks.await(
+                    db.collection("chats").document(chatId)
+                        .collection("receipts").document(messageId)
+                        .set(data, SetOptions.merge())
+                )
+            }.onFailure {
+                Log.w("ChatRepo", "Tulis receipt gagal chat=$chatId msg=$messageId: ${it.message}")
+            }
+        }
+    }
+
+    /**
+     * Applies a remote receipt to a locally stored outgoing message: upgrades
+     * SENT → DELIVERED → READ only (never downgrades, never touches FAILED or
+     * other people's messages), and syncs the chat-row preview status when this
+     * message is the latest in the room.
+     */
+    internal suspend fun applyReceiptStatus(
+        chatId: String,
+        messageId: String,
+        deliveredAt: Any?,
+        readAt: Any?
+    ) = withContext(Dispatchers.IO) {
+        val entity = messageDao.getMessageById(chatId, messageId) ?: return@withContext
+        if (entity.senderId != currentUserId) return@withContext
+        fun rank(status: String): Int = when (status) {
+            MessageStatus.SENDING.name -> 0
+            MessageStatus.SENT.name -> 1
+            MessageStatus.DELIVERED.name -> 2
+            MessageStatus.READ.name -> 3
+            else -> -1
+        }
+        val target = when {
+            readAt != null -> MessageStatus.READ
+            deliveredAt != null -> MessageStatus.DELIVERED
+            else -> return@withContext
+        }
+        if (rank(entity.status) < 0 || rank(target.name) <= rank(entity.status)) {
+            return@withContext
+        }
+        messageDao.updateMessageStatus(messageId, target.name)
+        val latest = messageDao.getRecentMessages(chatId, 1).firstOrNull()
+        if (latest?.id == messageId) {
+            chatDao.updateLastMessageStatus(chatId, target.name)
         }
     }
 

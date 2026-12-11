@@ -212,6 +212,12 @@ class ChatRoomViewModel @JvmOverloads constructor(
                                     messageId = msg.id
                                 )
                             }
+                        } else if (newestForeignMessages.isNotEmpty()) {
+                            // Room is being viewed in foreground: mark read now
+                            // (clears badge and sends read receipts to senders).
+                            viewModelScope.launch {
+                                try { chatRepository.markAsRead(chatId) } catch (_: Exception) {}
+                            }
                         }
                     }
 

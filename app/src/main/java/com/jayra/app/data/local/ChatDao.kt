@@ -81,12 +81,17 @@ interface ChatDao {
     @Query("UPDATE chats SET unreadCount = 0 WHERE chatId = :chatId")
     suspend fun resetUnreadCount(chatId: String)
 
-    @Query("UPDATE chats SET lastMessage = :lastMessage, lastMessageTime = :lastMessageTime, unreadCount = unreadCount + 1, isRead = 0 WHERE chatId = :chatId")
+    @Query("UPDATE chats SET lastMessage = :lastMessage, lastMessageTime = :lastMessageTime, unreadCount = unreadCount + :increment, isRead = 0, lastMessageIsOutgoing = :isOutgoing WHERE chatId = :chatId")
     suspend fun onNewMessage(
         chatId: String,
         lastMessage: String,
-        lastMessageTime: Long
+        lastMessageTime: Long,
+        increment: Int = 0,
+        isOutgoing: Boolean = false
     )
+
+    @Query("UPDATE chats SET lastMessageStatus = :status WHERE chatId = :chatId")
+    suspend fun updateLastMessageStatus(chatId: String, status: String)
 
     @Query("UPDATE messages SET status = :newStatus WHERE chatId = :chatId AND senderId != :currentUserId AND status IN ('SENDING', 'SENT', 'DELIVERED')")
     suspend fun markAllMessagesStatus(chatId: String, currentUserId: String, newStatus: String)

@@ -230,9 +230,11 @@ class ChatSendFailureTest {
 
         val sent = repo.sendMessage(chatId = chatId, text = "halo berhasil")
 
-        assertEquals(MessageStatus.DELIVERED, sent.status)
+        // SENT only after server ack; DELIVERED/READ arrive via peer receipts
+        // (see ChatReceiptsTest), never fabricated locally at send time.
+        assertEquals(MessageStatus.SENT, sent.status)
         val stored = onlyMessage()
-        assertEquals(MessageStatus.DELIVERED.name, stored.status)
+        assertEquals(MessageStatus.SENT.name, stored.status)
         assertEquals("halo berhasil", stored.text)
         assertNull(stored.errorMessage)
     }

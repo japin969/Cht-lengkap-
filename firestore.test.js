@@ -704,3 +704,45 @@ test("Chat metadata: membership immutable on update (order-insensitive), sender-
     participants: [ALICE_UID, BOB_UID],
   }));
 });
+
+test("Receipts: recipient can write delivered/read receipts, sender cannot forge, outsiders denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const malloryDb = testEnv.authenticatedContext("mallory_789").firestore();
+  const chatId = "dm_alice_123_bob_456";
+  const chatRef = aliceDb.collection("chats").doc(chatId);
+
+  await assertSucceeds(chatRef.set({
+    id: chatId,
+    participants: [ALICE_UID, BOB_UID],
+    isGroup: false,
+  }));
+
+  const bobReceipt = bobDb.collection("chats").doc(chatId)
+    .collection("receipts").doc("msg_1");
+
+  // Recipient (Bob) creates delivered receipt, then updates it to read.
+  await assertSucceeds(bobReceipt.set({
+    messageId: "msg_1",
+    readerId: BOB_UID,
+    deliveredAt: new Date(),
+  }));
+  await assertSucceeds(bobReceipt.update({ readAt: new Date() }));
+  await assertSucceeds(bobReceipt.get());
+  await assertSucceeds(aliceDb.collection("chats").doc(chatId)
+    .collection("receipts").doc("msg_1").get());
+
+  // Sender cannot forge a receipt as the reader.
+  await assertFails(aliceDb.collection("chats").doc(chatId)
+    .collection("receipts").doc("msg_2")
+    .set({ messageId: "msg_2", readerId: BOB_UID, readAt: new Date() }));
+  // Sender cannot rewrite Bob's receipt fields (readerId immutable).
+  await assertFails(bobReceipt.update({ readerId: ALICE_UID }));
+
+  // Non-participant has no access at all.
+  await assertFails(malloryDb.collection("chats").doc(chatId)
+    .collection("receipts").doc("msg_1").get());
+  await assertFails(malloryDb.collection("chats").doc(chatId)
+    .collection("receipts").doc("msg_3")
+    .set({ messageId: "msg_3", readerId: "mallory_789", deliveredAt: new Date() }));
+});

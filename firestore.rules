@@ -326,6 +326,48 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isValidId(chatId) && isValidId(messageId) && existing().senderId == request.auth.uid;
       }
+
+      // 3b. Read/delivery receipts (/chats/{chatId}/receipts/{messageId})
+      // Written by the recipient (readerId == caller): deliveredAt when the
+      // message lands on their device, readAt when they open the chat. The
+      // sender listens here to upgrade SENT -> DELIVERED -> READ ticks.
+      match /receipts/{messageId} {
+        function chatParticipant() {
+          return exists(/databases/$(database)/documents/chats/$(chatId)) &&
+                 request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+        }
+
+        function isValidReceipt(data) {
+          return data.messageId is string && data.messageId == messageId &&
+                 data.readerId is string && data.readerId == request.auth.uid &&
+                 (!('deliveredAt' in data) || data.deliveredAt == null || isValidServerTimestamp(data.deliveredAt)) &&
+                 (!('readAt' in data) || data.readAt == null || isValidServerTimestamp(data.readAt));
+        }
+
+        allow get: if isSignedIn() && isValidId(chatId) && isValidId(messageId) && chatParticipant();
+        allow list: if isSignedIn() && isValidId(chatId) && chatParticipant();
+
+        allow create: if isSignedIn() &&
+                         isValidId(chatId) &&
+                         isValidId(messageId) &&
+                         chatParticipant() &&
+                         incoming().keys().hasAll(['messageId', 'readerId']) &&
+                         incoming().keys().hasOnly(['messageId', 'readerId', 'deliveredAt', 'readAt']) &&
+                         isValidReceipt(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(chatId) &&
+                         isValidId(messageId) &&
+                         chatParticipant() &&
+                         existing().readerId == request.auth.uid &&
+                         incoming().messageId == existing().messageId &&
+                         incoming().readerId == existing().readerId &&
+                         incoming().keys().hasOnly(['messageId', 'readerId', 'deliveredAt', 'readAt']) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deliveredAt', 'readAt']) &&
+                         isValidReceipt(incoming());
+
+        allow delete: if false;
+      }
     }
 
     // 4. Groups Collection (/groups/{groupId})
