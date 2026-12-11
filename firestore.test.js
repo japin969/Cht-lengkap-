@@ -56,31 +56,52 @@ test("Unauthenticated user: cannot read or create user registration document", a
 
 test("Authenticated owner: can register own user account with valid schema", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  // Current schema: /users/{uid} is a PUBLIC profile (no email/phone/country);
+  // PII lives in the owner-only /private subcollection.
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
+      name: "Alice",
+      telegramId: "12345678",
+      createdAt: new Date(),
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
+
+  // Legacy payload carrying PII fields on the public profile is rejected.
+  await assertFails(
+    aliceDb.collection("users").doc("alice_legacy").set({
+      userId: "alice_legacy",
       email: "alice@example.com",
       phoneNumber: "+628152961500",
       country: "Indonesia",
       createdAt: new Date(),
     })
   );
-  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
 });
 
-test("PII Isolation: authenticated user cannot read another user's profile", async () => {
+test("PII Isolation: signed-in peer can read public profile but never the private subcollection", async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await context.firestore().collection("users").doc(BOB_UID).set({
       userId: BOB_UID,
-      email: "bob@example.com",
-      phoneNumber: "+12025550199",
-      country: "Amerika Serikat",
+      name: "Bob",
+      telegramId: "87654321",
       createdAt: new Date(),
     });
+    await context.firestore().collection("users").doc(BOB_UID)
+      .collection("private").doc("account").set({
+        userId: BOB_UID,
+        email: "bob@example.com",
+        phoneNumber: "+12025550199",
+      });
   });
 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  await assertFails(aliceDb.collection("users").doc(BOB_UID).get());
+  await assertSucceeds(aliceDb.collection("users").doc(BOB_UID).get());
+  await assertFails(aliceDb.collection("users").doc(BOB_UID)
+    .collection("private").doc("account").get());
+  await assertFails(testEnv.unauthenticatedContext().firestore()
+    .collection("users").doc(BOB_UID).get());
 });
 
 test("Shadow Field Guard: rejects registration with unauthorized extra fields", async () => {
@@ -569,3 +590,117 @@ test("Voice Trimming: participant can send trimmed voice note metadata while inv
 });
 
 
+
+test("Signal vault: owner can store/restore identity vault, peers and unauthenticated cannot", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const vaultRef = aliceDb.collection("users").doc(ALICE_UID)
+    .collection("signal_vault").doc("primary");
+  const payload = {
+    identityBlob: "blobbase64",
+    identityIv: "ivbase64",
+    registrationId: 42,
+    deviceId: 482910,
+    updatedAt: 1700000000000,
+  };
+
+  await assertSucceeds(vaultRef.set(payload));
+  await assertSucceeds(vaultRef.get());
+  await assertSucceeds(vaultRef.set(payload, { merge: true }));
+
+  const bobVaultRef = bobDb.collection("users").doc(ALICE_UID)
+    .collection("signal_vault").doc("primary");
+  await assertFails(bobVaultRef.get());
+  await assertFails(bobVaultRef.set(payload));
+  await assertFails(testEnv.unauthenticatedContext().firestore()
+    .collection("users").doc(ALICE_UID).collection("signal_vault").doc("primary").get());
+
+  // Schema guard: extra fields / wrong types rejected.
+  await assertFails(vaultRef.set({ ...payload, extra: "nope" }));
+  await assertFails(vaultRef.set({ ...payload, deviceId: "482910" }));
+});
+
+test("Signal bundle: peer can claim advertised OPK exactly once without altering keys", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const malloryDb = testEnv.authenticatedContext("mallory_789").firestore();
+  const bundleRef = aliceDb.collection("users").doc(ALICE_UID)
+    .collection("signal_keys").doc("bundle");
+  const bundle = {
+    registrationId: 42,
+    deviceId: 482910,
+    identityKey: "i".repeat(44),
+    signedPreKeyId: 7,
+    signedPreKeyPublic: "e".repeat(44),
+    signedPreKeySignature: "s".repeat(88),
+    kyberPreKeyId: 9,
+    kyberPreKeyPublic: "k".repeat(2100),
+    kyberPreKeySignature: "q".repeat(88),
+    preKeyId: 25,
+    preKeyPublic: "p".repeat(44),
+  };
+
+  await assertSucceeds(bundleRef.set(bundle));
+
+  const bobBundleRef = bobDb.collection("users").doc(ALICE_UID)
+    .collection("signal_keys").doc("bundle");
+  await assertSucceeds(bobBundleRef.get());
+  await assertSucceeds(bobBundleRef.update({
+    opkClaimedBy: BOB_UID,
+    opkClaimedAt: new Date(),
+  }));
+
+  // Second claim (any peer) must fail; key fields are immutable for non-owners.
+  await assertFails(malloryDb.collection("users").doc(ALICE_UID)
+    .collection("signal_keys").doc("bundle")
+    .update({ opkClaimedBy: "mallory_789", opkClaimedAt: new Date() }));
+  await assertFails(bobBundleRef.update({
+    opkClaimedBy: BOB_UID,
+    opkClaimedAt: new Date(),
+    identityKey: "x".repeat(44),
+  }));
+  await assertFails(bobBundleRef.update({ identityKey: "x".repeat(44) }));
+});
+
+test("Chat metadata: membership immutable on update (order-insensitive), sender-copy message fields allowed", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const chatId = "dm_alice_123_bob_456";
+  const chatRef = aliceDb.collection("chats").doc(chatId);
+
+  await assertSucceeds(chatRef.set({
+    id: chatId,
+    participants: [ALICE_UID, BOB_UID],
+    isGroup: false,
+    lastMessage: "",
+  }));
+
+  // Reordered same membership + metadata merge (the app's per-send chatMeta shape).
+  await assertSucceeds(bobDb.collection("chats").doc(chatId).set({
+    participants: [BOB_UID, ALICE_UID],
+    lastSenderId: BOB_UID,
+    lastMessage: "🔒 Pesan terenkripsi",
+    lastMessageTime: 1700000000000,
+    timestampMillis: 1700000000000,
+    isGroup: false,
+    updatedAt: new Date(),
+  }, { merge: true }));
+
+  // Membership changes are denied even for participants.
+  await assertFails(chatRef.update({ participants: [ALICE_UID] }));
+  await assertFails(chatRef.update({ participants: [ALICE_UID, BOB_UID, "mallory_789"] }));
+
+  // Signal message with sender-copy fields (app shape) is accepted.
+  await assertSucceeds(chatRef.collection("messages").doc("sig_msg_1").set({
+    senderId: ALICE_UID,
+    receiverId: BOB_UID,
+    cipherText: "c2lnbmFsLWNpcGhlcnRleHQtaGVyZQ==",
+    iv: "signal:3",
+    senderCipherText: "c2VuZGVyLWNvcHktaGVyZQ==",
+    senderIv: "c2VuZGVyLWl2LWhlcmU=",
+    timestamp: new Date(),
+    timestampFormatted: "10:20 AM",
+    topicId: "general",
+    participants: [ALICE_UID, BOB_UID],
+  }));
+});

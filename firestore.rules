@@ -110,6 +110,41 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(userId);
         allow list: if false;
         allow create, update, delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        // Single-use one-time pre-key claim: a peer may atomically mark the
+        // currently advertised OPK as claimed (and nothing else) exactly once.
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         request.auth.uid != userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['opkClaimedBy', 'opkClaimedAt']) &&
+                         incoming().opkClaimedBy == request.auth.uid &&
+                         (!('opkClaimedBy' in existing()) || existing().opkClaimedBy == '') &&
+                         incoming().identityKey == existing().identityKey &&
+                         incoming().preKeyId == existing().preKeyId &&
+                         incoming().preKeyPublic == existing().preKeyPublic &&
+                         isValidServerTimestamp(incoming().opkClaimedAt);
+      }
+
+      // 1c2. Signal identity vault (/users/{userId}/signal_vault/{docId}) - strictly owner-only.
+      // Previously this path had no match block, so vault reads/writes were always
+      // denied and identity restore after reinstall could never work.
+      match /signal_vault/{docId} {
+        function isValidSignalVault(data) {
+          return data.keys().hasOnly(['identityBlob', 'identityIv', 'registrationId', 'deviceId', 'updatedAt']) &&
+                 data.identityBlob is string && data.identityBlob.size() >= 1 && data.identityBlob.size() <= 4096 &&
+                 data.identityIv is string && data.identityIv.size() >= 1 && data.identityIv.size() <= 128 &&
+                 data.registrationId is int && data.registrationId >= 1 && data.registrationId <= 16380 &&
+                 data.deviceId is int && data.deviceId > 0 &&
+                 data.updatedAt is int;
+        }
+
+        allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow list: if false;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 request.auth.uid == userId &&
+                                 isValidSignalVault(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       }
 
       // 1d. Private Contact Notes & Birthdays (/users/{userId}/notes/{contactId})
@@ -195,10 +230,15 @@ service cloud.firestore {
                        isValidId(chatId) &&
                        isValidChatRoom(incoming()) &&
                        request.auth.uid in existing().participants &&
+                       // Membership is fixed at creation (order-insensitive): a
+                       // participant must not kick the peer or inject a third
+                       // party by rewriting participants on update.
+                       incoming().participants.hasAll(existing().participants) &&
+                       existing().participants.hasAll(incoming().participants) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                          'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
-                         'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead',
+                         'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
                          'hasTopics', 'isArchived', 'archived', 'participants'
                        ]);
 
@@ -229,6 +269,8 @@ service cloud.firestore {
                request.auth.uid in data.participants &&
                (!('receiverId' in data) || (data.receiverId is string && data.receiverId.size() <= 128)) &&
                (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
+               (!('senderCipherText' in data) || (data.senderCipherText is string && data.senderCipherText.size() >= 1 && data.senderCipherText.size() <= 8192)) &&
+               (!('senderIv' in data) || (data.senderIv is string && data.senderIv.size() >= 1 && data.senderIv.size() <= 256)) &&
                (!('iv' in data) || (data.iv is string && data.iv.size() <= 256)) &&
                (!('timestampFormatted' in data) || (data.timestampFormatted is string && data.timestampFormatted.size() <= 64)) &&
                (!('topicId' in data) || (data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 64)) &&
@@ -257,6 +299,7 @@ service cloud.firestore {
                          incoming().keys().hasAll(['senderId', 'cipherText', 'timestamp', 'participants']) &&
                          incoming().keys().hasOnly([
                            'senderId', 'receiverId', 'senderName', 'cipherText', 'iv', 'timestamp',
+                           'senderCipherText', 'senderIv',
                            'timestampFormatted', 'topicId', 'replyToId', 'replyToText',
                            'replyToSender', 'forwardedFrom', 'checklistTitle',
                            'checklistItems', 'allowOthersToToggle',

@@ -15,7 +15,6 @@ import com.jayra.app.model.Message
 import com.jayra.app.model.MessageStatus
 import com.jayra.app.model.RichTextEditorConfig
 import com.jayra.app.model.RichTextFormatOption
-import com.jayra.app.security.EncryptionHelper
 import com.jayra.app.util.LocalNotificationManager
 import com.jayra.app.util.MarkdownParser
 import com.google.firebase.firestore.DocumentChange
@@ -69,6 +68,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private var typingJob: Job? = null
     private var chatMetadataJob: Job? = null
     private var messagesCollectionJob: Job? = null
+    private var realtimeSyncJob: Job? = null
     private var messageSnapshotListener: ListenerRegistration? = null
     private val notifiedMessageIds = mutableSetOf<String>()
 
@@ -144,15 +144,10 @@ class ChatRoomViewModel @JvmOverloads constructor(
                             val senderId = doc.getString("senderId") ?: ""
                             if (senderId.isNotBlank() && senderId != chatRepository.currentUserId) {
                                 if (LocalNotificationManager.isAppInBackground(appContext)) {
-                                    val cipherText = doc.getString("cipherText")
-                                        ?: doc.getString("text")
-                                        ?: ""
-                                    val iv = doc.getString("iv") ?: ""
-                                    val plainText = if (iv.isNotBlank()) {
-                                        EncryptionHelper.decrypt(cipherText, iv)
-                                    } else {
-                                        cipherText
-                                    }
+                                    // Never decrypt (or echo ciphertext) in a notification:
+                                    // Signal payloads cannot be opened here, and legacy
+                                    // decryption threw inside the snapshot listener.
+                                    val plainText = "Pesan baru. Buka Jayra untuk membaca."
                                     val fallbackSender = contactRepository.getContactById(chatId).name
                                     val senderName = doc.getString("senderName")
                                         ?.takeIf { it.isNotBlank() }
@@ -181,6 +176,17 @@ class ChatRoomViewModel @JvmOverloads constructor(
         cachedContact = contact
         val appContext = getApplication<Application>().applicationContext
         var isFirstEmission = true
+
+        // Wire Firestore -> Room sync (decrypt + insert). Previously nothing called
+        // observeRealtimeMessages, so incoming messages never reached this screen.
+        realtimeSyncJob?.cancel()
+        realtimeSyncJob = viewModelScope.launch {
+            try {
+                chatRepository.observeRealtimeMessages(chatId).collect { }
+            } catch (_: Exception) {
+                // Room flow remains the UI source; sync retries on reopen.
+            }
+        }
 
         messagesCollectionJob?.cancel()
         messagesCollectionJob = viewModelScope.launch {
@@ -417,6 +423,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
         messageSnapshotListener?.remove()
         chatMetadataJob?.cancel()
         messagesCollectionJob?.cancel()
+        realtimeSyncJob?.cancel()
         typingJob?.cancel()
     }
 }

@@ -420,15 +420,15 @@ class ChatRepository(
                 val myResolvedName = myUserSnap?.getString("name")?.takeIf { it.isNotBlank() }
                     ?: myUserSnap?.getString("username")?.takeIf { it.isNotBlank() }
                     ?: (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Pengguna Jayra")
-                val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct()
+                val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct().sorted()
+                // NOTE: "participantNames" and plaintext "lastMessage" must never be
+                // written here: participantNames is rejected by firestore.rules
+                // (every send then failed), and a plaintext preview on the chat
+                // document defeats E2EE for anyone who can read the room metadata.
                 val chatMeta = mapOf(
                     "participants" to participants,
-                    "participantNames" to mapOf(
-                        uid to myResolvedName,
-                        receiverId to peerResolvedName
-                    ),
                     "lastSenderId" to uid,
-                    "lastMessage" to trimmed,
+                    "lastMessage" to "🔒 Pesan terenkripsi",
                     "lastMessageTime" to now,
                     "timestampMillis" to now,
                     "isGroup" to false,
@@ -658,7 +658,7 @@ class ChatRepository(
         timeString: String, topicId: String,
         replyToId: String?, replyToText: String?, replyToSender: String?
     ): Map<String, Any?> {
-        val participants = listOf(senderId, receiverId).filter { it.isNotBlank() }.distinct()
+        val participants = listOf(senderId, receiverId).filter { it.isNotBlank() }.distinct().sorted()
         val data = mutableMapOf<String, Any?>(
             "senderId" to senderId,
             "receiverId" to receiverId,
@@ -737,6 +737,11 @@ class ChatRepository(
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
+                if (docs.isNotEmpty() && oldestMessageCursor[chatId] == null) {
+                    // Seed the pagination cursor so loadOlderMessages works.
+                    oldestMessageCursor[chatId] = docs.first()
+                    exhaustedMessageHistory.remove(chatId)
+                }
                 scope.launch(Dispatchers.IO) {
                     try {
                         val msgs = docs.mapNotNull { doc ->
@@ -759,7 +764,8 @@ class ChatRepository(
                                                 myUid = currentUserId,
                                                 senderUid = parsed.senderId,
                                                 cipherBase64 = cipherRaw,
-                                                signalType = sigType
+                                                signalType = sigType,
+                                                firestore = firestore
                                             )
                                         } catch (_: Exception) {
                                             "[Pesan terenkripsi]"

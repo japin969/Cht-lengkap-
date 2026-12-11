@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import android.util.Log
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.sync.Mutex
@@ -49,6 +50,7 @@ object JayraSignalManager {
     private const val PREF_TRUSTED_ID_PREFIX = "sig_trust_v2_"
     private const val PREF_PEER_DEVID_PREFIX = "sig_peer_dev_v2_"
     private const val PREF_ID_CHANGED_PREFIX = "sig_id_chg_v2_"
+    private const val PREF_BUNDLE_FP_PREFIX = "sig_bundle_fp_v2_"
 
     private const val OPK_BATCH_SIZE = 25
     private const val SPK_ROTATE_MILLIS = 7L * 24L * 60L * 60L * 1000L
@@ -336,6 +338,14 @@ object JayraSignalManager {
                 }
                 val newAddr = SignalProtocolAddress(targetUid, latestDevId)
                 if (s.containsSession(newAddr)) s.deleteSession(newAddr)
+                EncryptionHelper.removeEncryptedPref(
+                    appCtx,
+                    "${PREF_SESSION_PREFIX}${myUid}_${newAddr.name}_${newAddr.deviceId}"
+                )
+                EncryptionHelper.removeEncryptedPref(
+                    appCtx,
+                    "${PREF_BUNDLE_FP_PREFIX}${myUid}_$targetUid"
+                )
                 s.saveIdentity(newAddr, IdentityKey(unb64(latestIdB64)))
                 EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$targetUid", latestIdB64)
                 EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$targetUid", latestDevId.toString())
@@ -373,7 +383,7 @@ object JayraSignalManager {
         val opkIds = loadActiveOpkIds(appCtx, uid)
         val opk = opkIds.firstOrNull()?.let { id -> runCatching { s.loadPreKey(id) }.getOrNull() }
 
-        val bundle = mapOf(
+        val bundle = mutableMapOf<String, Any>(
             "registrationId" to s.localRegistrationId,
             "deviceId" to devId,
             "identityKey" to b64(s.identityKeyPair.publicKey.serialize()),
@@ -386,6 +396,20 @@ object JayraSignalManager {
             "preKeyId" to (opk?.id ?: Medium.MAX_VALUE),
             "preKeyPublic" to (opk?.let { b64(it.keyPair.publicKey.serialize()) } ?: "")
         )
+        // Reset the single-use OPK claim only when a NEW one-time pre-key is being
+        // advertised. Republishing the same OPK (e.g. on app start) must not clear
+        // a claim whose PreKey message has not been decrypted yet.
+        val existingBundle = runCatching {
+            Tasks.await(
+                firestore.collection("users").document(uid)
+                    .collection("signal_keys").document("bundle").get()
+            )
+        }.getOrNull()
+        val existingPreKeyId = existingBundle?.getLong("preKeyId")?.toInt()
+        if (opk == null || existingPreKeyId == null || existingPreKeyId != opk.id) {
+            bundle["opkClaimedBy"] = ""
+            bundle["opkClaimedAt"] = FieldValue.serverTimestamp()
+        }
         Tasks.await(
             firestore.collection("users").document(uid)
                 .collection("signal_keys").document("bundle")
@@ -440,6 +464,23 @@ object JayraSignalManager {
             if (s.containsSession(oldAddr)) s.deleteSession(oldAddr)
         }
 
+        // Session fingerprint: if the peer's published bundle changed (reinstall
+        // with restored identity but fresh pre-keys, rotation, new device), the
+        // stored session is bound to dead keys. Reset it so this send starts a
+        // fresh PQXDH session (PreKey message) instead of WHISPER ciphertext the
+        // peer can never decrypt.
+        val spkIdSnap = (snap.getLong("signedPreKeyId") ?: 1L).toInt()
+        val kpkIdSnap = (snap.getLong("kyberPreKeyId") ?: 1L).toInt()
+        val bundleFp = "$targetIdentityB64|$targetDevId|$regId|$spkIdSnap|$kpkIdSnap"
+        val savedFp = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_BUNDLE_FP_PREFIX}${myUid}_$targetUid")
+        if (savedFp != null && savedFp != bundleFp) {
+            if (s.containsSession(addr)) s.deleteSession(addr)
+            EncryptionHelper.removeEncryptedPref(
+                appCtx,
+                "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
+            )
+        }
+
         EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$targetUid", targetIdentityB64)
         EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$targetUid", targetDevId.toString())
         s.saveIdentity(addr, targetIdentity)
@@ -447,21 +488,59 @@ object JayraSignalManager {
         if (!s.containsSession(addr)) {
             val opkId = (snap.getLong("preKeyId") ?: Medium.MAX_VALUE.toLong()).toInt()
             val opkStr = snap.getString("preKeyPublic").orEmpty()
-            val opkPub = if (opkStr.isNotBlank()) ECPublicKey(unb64(opkStr)) else null
+            var opkPub = if (opkStr.isNotBlank()) ECPublicKey(unb64(opkStr)) else null
+            var useOpkId = if (opkPub != null) opkId else Medium.MAX_VALUE
+
+            // Claim the advertised one-time pre-key exactly once (transaction).
+            // Previously every new session reused the same OPK, so a second
+            // sender's PreKey message failed to decrypt after the first one
+            // consumed the private key. If already claimed, establish the PQXDH
+            // session without an OPK instead of reusing a burned key.
+            if (opkPub != null) {
+                val bundleRef = firestore.collection("users").document(targetUid)
+                    .collection("signal_keys").document("bundle")
+                val claimed = runCatching {
+                    Tasks.await(firestore.runTransaction { tx ->
+                        val cur = tx.get(bundleRef)
+                        val alreadyClaimedBy = cur.getString("opkClaimedBy").orEmpty()
+                        val curPreKeyId = (cur.getLong("preKeyId") ?: -1L).toInt()
+                        if (cur.exists() && alreadyClaimedBy.isEmpty() && curPreKeyId == opkId) {
+                            tx.update(
+                                bundleRef,
+                                mapOf(
+                                    "opkClaimedBy" to myUid,
+                                    "opkClaimedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                }.getOrDefault(false)
+                if (!claimed) {
+                    opkPub = null
+                    useOpkId = Medium.MAX_VALUE
+                }
+            }
+
             val bundle = PreKeyBundle(
                 regId,
                 targetDevId,
-                if (opkPub != null) opkId else Medium.MAX_VALUE,
+                useOpkId,
                 opkPub,
-                (snap.getLong("signedPreKeyId") ?: 1L).toInt(),
+                spkIdSnap,
                 ECPublicKey(unb64(snap.getString("signedPreKeyPublic")!!)),
                 unb64(snap.getString("signedPreKeySignature")!!),
                 targetIdentity,
-                (snap.getLong("kyberPreKeyId") ?: 1L).toInt(),
+                kpkIdSnap,
                 KEMPublicKey(unb64(snap.getString("kyberPreKeyPublic")!!)),
                 unb64(snap.getString("kyberPreKeySignature")!!)
             )
             SessionBuilder(s, addr).process(bundle)
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_BUNDLE_FP_PREFIX}${myUid}_$targetUid", bundleFp)
+        } else if (savedFp == null) {
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_BUNDLE_FP_PREFIX}${myUid}_$targetUid", bundleFp)
         }
 
         val cipher = SessionCipher(s, addr)
@@ -480,7 +559,30 @@ object JayraSignalManager {
     ): String = mutex.withLock {
         val appCtx = context.applicationContext
         val s = getOrCreateStore(appCtx, myUid)
-        val peerDevId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$senderUid")?.toIntOrNull() ?: 1
+        var peerDevId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$senderUid")?.toIntOrNull() ?: 1
+        // Resolve the sender's real deviceId from their published bundle. The
+        // saved pref is only set when WE have sent to them before; guessing "1"
+        // stored sessions under a wrong address and broke later WHISPER decrypts.
+        if (firestore != null) {
+            runCatching {
+                Tasks.await(
+                    firestore.collection("users").document(senderUid)
+                        .collection("signal_keys").document("bundle").get()
+                )
+            }.getOrNull()?.let { bundleSnap ->
+                if (bundleSnap.exists()) {
+                    val devFromBundle = (bundleSnap.getLong("deviceId") ?: 0L).toInt()
+                    if (devFromBundle > 0) {
+                        peerDevId = devFromBundle
+                        EncryptionHelper.saveEncryptedPref(
+                            appCtx,
+                            "${PREF_PEER_DEVID_PREFIX}${myUid}_$senderUid",
+                            devFromBundle.toString()
+                        )
+                    }
+                }
+            }
+        }
         val addr = SignalProtocolAddress(senderUid, peerDevId)
         loadSessionIfNeeded(appCtx, myUid, s, addr)
 
