@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import com.jayra.app.di.AppModule
 import com.jayra.app.model.Story
 import com.google.firebase.Firebase
@@ -53,10 +55,13 @@ class StoryRepository(
                     .snapshots()
                     .map { snapshot ->
                         snapshot.documents.mapNotNull { doc ->
-                            val raw = doc.toObject(
-                                Story::class.java,
-                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                            )
+                            val raw = runCatching {
+                                doc.toObject(
+                                    Story::class.java,
+                                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                                )
+                            }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                                .getOrNull()
                             raw?.copy(
                                 id = doc.id,
                                 userName = raw.userName.ifBlank { "Pengguna Jayra" },
@@ -93,10 +98,13 @@ class StoryRepository(
         return try {
             val snapshot = docRef.get().await()
             val story = if (snapshot.exists()) {
-                val raw = snapshot.toObject(
-                    Story::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                )
+                val raw = runCatching {
+                    snapshot.toObject(
+                        Story::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                    .getOrThrow()
                 raw?.copy(
                     id = snapshot.id,
                     userName = raw.userName.ifBlank { "Pengguna Jayra" },
@@ -232,10 +240,13 @@ class StoryRepository(
             if (!snapshot.exists()) {
                 return Result.success(Unit)
             }
-            val current = snapshot.toObject(
-                Story::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            ) ?: return Result.success(Unit)
+            val current = runCatching {
+                snapshot.toObject(
+                    Story::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                .getOrThrow() ?: return Result.success(Unit)
 
             if (uid in current.viewerIds && current.isViewed) {
                 return Result.success(Unit)

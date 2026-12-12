@@ -211,7 +211,7 @@ class ChatRepository(
         chatSyncListener?.remove()
         JayraApp.appContextOrNull()?.let { appCtx ->
             scope.launch(Dispatchers.IO) {
-                try { JayraSignalManager.ensureKeysPublished(appCtx, uid, db) } catch (_: Exception) {}
+                try { JayraSignalManager.ensureKeysPublished(appCtx, uid, db) } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
             }
         }
         chatSyncListener = db.collection("chats")
@@ -1086,7 +1086,7 @@ class ChatRepository(
                             }
                         }
                         trySend(sortedMsgs)
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
                 }
             }
         // Read/delivery receipts from the peer: upgrade own messages
@@ -1254,7 +1254,7 @@ class ChatRepository(
                 if (firestore != null) {
                     // Placeholder: reaksi tidak disimpan Room pada iterasi ini.
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
         }
     }
 
@@ -1265,7 +1265,7 @@ class ChatRepository(
                     firestore.collection("chats").document(chatId)
                         .collection("messages").document(messageId).delete()
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
         }
     }
 
@@ -1278,27 +1278,27 @@ class ChatRepository(
     fun clearDummyChats() {}
 
     suspend fun toggleFavorite(chatId: String) {
-        scope.launch { try {} catch (_: Exception) {} }
+        scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
     }
 
     suspend fun archiveChat(chatId: String) {
-        scope.launch { try { chatDao.deleteChat(chatId) } catch (_: Exception) {} }
+        scope.launch { try { chatDao.deleteChat(chatId) } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
     }
 
     suspend fun unarchiveChat(chatId: String) {
-        scope.launch { try {} catch (_: Exception) {} }
+        scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
     }
 
     suspend fun deleteChat(chatId: String) {
-        scope.launch { try { chatDao.deleteChat(chatId) } catch (_: Exception) {} }
+        scope.launch { try { chatDao.deleteChat(chatId) } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
     }
 
     suspend fun togglePin(chatId: String) {
-        scope.launch { try {} catch (_: Exception) {} }
+        scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
     }
 
     suspend fun toggleMute(chatId: String) {
-        scope.launch { try {} catch (_: Exception) {} }
+        scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
     }
 
     /**
@@ -1437,7 +1437,7 @@ class ChatRepository(
                 withContext(Dispatchers.IO) {
                     Tasks.await(db.collection("chats").document(chatId).set(payload, SetOptions.merge()))
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
         }
         return chatId
     }
@@ -1491,7 +1491,7 @@ class ChatRepository(
 
     fun setTyping(chatId: String, userId: String, isTyping: Boolean) {
         scope.launch {
-            try { } catch (_: Exception) {}
+            try { } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
         }
     }
 

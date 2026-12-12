@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import com.jayra.app.di.AppModule
 import com.jayra.app.model.Community
 import com.google.firebase.Firebase
@@ -72,10 +74,13 @@ class CommunityRepository(
                     .snapshots()
                     .map { snapshot ->
                         snapshot.documents.mapNotNull { doc ->
-                            doc.toObject(
-                                Community::class.java,
-                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                            )?.copy(id = doc.id)
+                            runCatching {
+                                doc.toObject(
+                                    Community::class.java,
+                                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                                )
+                            }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                                .getOrNull()?.copy(id = doc.id)
                         }
                     }
                     .catch { error ->
@@ -106,10 +111,13 @@ class CommunityRepository(
         return try {
             val snapshot = docRef.get().await()
             val community = if (snapshot.exists()) {
-                snapshot.toObject(
-                    Community::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                )?.copy(id = snapshot.id)
+                runCatching {
+                    snapshot.toObject(
+                        Community::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                    .getOrThrow()?.copy(id = snapshot.id)
             } else {
                 null
             }

@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import android.content.Context
 import com.jayra.app.JayraApp
 import com.jayra.app.R
@@ -75,8 +77,9 @@ class AuthRepository(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Best-effort PBKDF2 cloud vault sync during login/signup
+            Log.e("FirebaseError", e.message ?: e.toString(), e)
         }
     }
 
@@ -189,8 +192,9 @@ class AuthRepository(
             ).await()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Best-effort FirebaseAuth profile sync
+            Log.e("FirebaseError", e.message ?: e.toString(), e)
         }
     }
 
@@ -199,10 +203,13 @@ class AuthRepository(
         val docRef = firestore.collection("users").document(uid)
         return try {
             val snapshot = docRef.get().await()
-            val account = snapshot.toObject(
-                UserAccount::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            )
+            val account = runCatching {
+                snapshot.toObject(
+                    UserAccount::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                .getOrThrow()
             Result.success(account)
         } catch (e: CancellationException) {
             throw e
@@ -218,10 +225,13 @@ class AuthRepository(
         emitAll(
             docRef.snapshots()
                 .map { snapshot ->
-                    snapshot.toObject(
-                        UserAccount::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    runCatching {
+                        snapshot.toObject(
+                            UserAccount::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                        .getOrNull()
                 }
                 .catch { error ->
                     if (error is Exception) {

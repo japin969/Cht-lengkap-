@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import com.jayra.app.model.Channel
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -58,7 +60,9 @@ class ChannelRepository(
                         trySend(fallback)
                         return@addSnapshotListener
                     }
-                    val remote = snapshot.toObject(Channel::class.java)?.copy(id = snapshot.id)
+                    val remote = runCatching { snapshot.toObject(Channel::class.java) }
+                        .onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                        .getOrNull()?.copy(id = snapshot.id)
                     if (remote != null) {
                         trySend(remote)
                     } else {
@@ -103,7 +107,7 @@ class ChannelRepository(
         }
         try {
             firestore?.collection("channels")?.document(channelId)?.update("muted", muted)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun updateCustomNotification(channelId: String, enabled: Boolean) {
@@ -113,7 +117,7 @@ class ChannelRepository(
         }
         try {
             firestore?.collection("channels")?.document(channelId)?.update("customNotification", enabled)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun updateSignatures(channelId: String, enabled: Boolean) {
@@ -123,7 +127,7 @@ class ChannelRepository(
         }
         try {
             firestore?.collection("channels")?.document(channelId)?.update("signaturesEnabled", enabled)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun leaveChannel(channelId: String, userId: String) {
@@ -137,13 +141,13 @@ class ChannelRepository(
         try {
             firestore?.collection("channels")?.document(channelId)
                 ?.update("subscribers", FieldValue.arrayRemove(userId))
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun deleteChannel(channelId: String) {
         _localChannels.update { map -> map - channelId }
         try {
             firestore?.collection("channels")?.document(channelId)?.delete()
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 }

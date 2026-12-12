@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import android.content.Context
 import android.widget.Toast
 import com.jayra.app.model.CallLog
@@ -50,7 +52,9 @@ class CallRepository(
                         return@addSnapshotListener
                     }
                     val remote = snapshot.documents.mapNotNull { doc ->
-                        doc.toObject(CallLog::class.java)?.copy(id = doc.id)
+                        runCatching { doc.toObject(CallLog::class.java) }
+                            .onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                            .getOrNull()?.copy(id = doc.id)
                     }
                     if (remote.isNotEmpty()) {
                         trySend(remote)
@@ -74,7 +78,7 @@ class CallRepository(
         _localCalls.update { listOf(callLog) + it }
         try {
             firestore?.collection("calls")?.document(callLog.id)?.set(callLog)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     fun startCall(context: Context, participantId: String, participantName: String, type: CallType) {
@@ -104,7 +108,7 @@ class CallRepository(
 
         try {
             firestore?.collection("calls")?.document(newCall.id)?.set(newCall)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     fun startGroupVoiceCall(context: Context, groupId: String, groupName: String) {
@@ -139,13 +143,13 @@ class CallRepository(
         _localCalls.update { list -> list.filter { it.id != callId } }
         try {
             firestore?.collection("calls")?.document(callId)?.delete()
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun blockContact(userId: String) {
         try {
             firestore?.collection("users")?.document(userId)?.update("blocked", true)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     fun endCall() {

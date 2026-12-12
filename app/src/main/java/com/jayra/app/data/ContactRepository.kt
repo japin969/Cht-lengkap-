@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import android.content.Context
 import android.widget.Toast
 import com.jayra.app.model.Contact
@@ -51,7 +53,9 @@ class ContactRepository(
                         return@addSnapshotListener
                     }
                     val remote = snapshot.documents.mapNotNull { doc ->
-                        doc.toObject(User::class.java)?.copy(id = doc.id)
+                        runCatching { doc.toObject(User::class.java) }
+                            .onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                            .getOrNull()?.copy(id = doc.id)
                     }
                     _userContacts.value = remote
                     trySend(remote)
@@ -96,11 +100,13 @@ class ContactRepository(
             if (!userDoc.exists()) {
                 return Result.failure(IllegalStateException("Pengguna dengan ID $cleanId tidak ditemukan."))
             }
-            val user = userDoc.toObject(User::class.java)?.copy(
-                id = userDoc.id,
-                phoneNumber = "",
-                telegramId = userDoc.getString("telegramId").orEmpty().ifBlank { cleanId }
-            ) ?: return Result.failure(IllegalStateException("Data profil pengguna tidak valid."))
+            val user = runCatching { userDoc.toObject(User::class.java) }
+                .onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                .getOrThrow()?.copy(
+                    id = userDoc.id,
+                    phoneNumber = "",
+                    telegramId = userDoc.getString("telegramId").orEmpty().ifBlank { cleanId }
+                ) ?: return Result.failure(IllegalStateException("Data profil pengguna tidak valid."))
             Result.success(user)
         } catch (e: Exception) {
             Result.failure(e)
@@ -152,7 +158,7 @@ class ContactRepository(
             firestore?.collection("users")?.document(uid)
                 ?.collection("contacts")?.document(sanitized.id)
                 ?.set(payload)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun deleteContact(userId: String, context: Context? = null) {
@@ -166,7 +172,7 @@ class ContactRepository(
         try {
             firestore?.collection("users")?.document(uid)
                 ?.collection("contacts")?.document(userId)?.delete()
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun toggleMuteContact(userId: String) {
@@ -182,7 +188,7 @@ class ContactRepository(
             firestore?.collection("users")?.document(uid)
                 ?.collection("contacts")?.document(userId)
                 ?.update("isMuted", isMuted)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun blockContact(userId: String, context: Context? = null) {
@@ -199,7 +205,7 @@ class ContactRepository(
             firestore?.collection("users")?.document(uid)
                 ?.collection("contacts")?.document(userId)
                 ?.update("blocked", true)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     fun getContact(contactId: String): Flow<Map<String, Contact>> = _contacts.asStateFlow()
@@ -243,7 +249,7 @@ class ContactRepository(
         }
         try {
             firestore?.collection("users")?.document(contactId)?.update("muted", muted)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     fun toggleSaveToCamera(contactId: String, enabled: Boolean) {
@@ -253,7 +259,7 @@ class ContactRepository(
         }
         try {
             firestore?.collection("users")?.document(contactId)?.update("saveToCamera", enabled)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     fun toggleDisappearing(contactId: String) {
