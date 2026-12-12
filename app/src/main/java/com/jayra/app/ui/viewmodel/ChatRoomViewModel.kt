@@ -56,6 +56,11 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private val _currentChat = MutableStateFlow<Chat?>(null)
     val currentChat: StateFlow<Chat?> = _currentChat.asStateFlow()
 
+    private val _peerStatus = MutableStateFlow("")
+    val peerStatus: StateFlow<String> = _peerStatus.asStateFlow()
+    private var peerPresenceJob: Job? = null
+    private var peerPresenceUid: String? = null
+
     private val _topics = MutableStateFlow(ChatTopic.DEFAULT_TOPICS)
     val topics: StateFlow<List<ChatTopic>> = _topics.asStateFlow()
 
@@ -98,6 +103,21 @@ class ChatRoomViewModel @JvmOverloads constructor(
                 val nowTopicsEnabled = chat?.let { it.isGroup && it.hasTopics } ?: false
                 if (previousTopicsEnabled != nowTopicsEnabled && allMessagesForChat.isNotEmpty()) {
                     applyTopicFilterAndEmitState()
+                }
+                // Live presence for the peer (skipped for groups/self chats).
+                val peerUid = chat?.otherUserId?.takeIf { it.isNotBlank() && it != chatRepository.currentUserId }
+                if (peerUid != null && peerUid != peerPresenceUid) {
+                    peerPresenceUid = peerUid
+                    peerPresenceJob?.cancel()
+                    peerPresenceJob = viewModelScope.launch {
+                        try {
+                            chatRepository.observePresence(peerUid).collect { label ->
+                                _peerStatus.value = label
+                            }
+                        } catch (_: Exception) {
+                            // Presence is best-effort; header falls back to contact status.
+                        }
+                    }
                 }
             }
         }

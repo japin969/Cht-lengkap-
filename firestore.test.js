@@ -4,6 +4,7 @@ const {
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
 let testEnv;
@@ -745,4 +746,37 @@ test("Receipts: recipient can write delivered/read receipts, sender cannot forge
   await assertFails(malloryDb.collection("chats").doc(chatId)
     .collection("receipts").doc("msg_3")
     .set({ messageId: "msg_3", readerId: "mallory_789", deliveredAt: new Date() }));
+});
+
+test("Presence: owner can publish presence/lastSeen, invalid values rejected, peers cannot write", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceRef = aliceDb.collection("users").doc(ALICE_UID);
+
+  await assertSucceeds(aliceRef.set({
+    userId: ALICE_UID,
+    name: "Alice",
+    createdAt: new Date(),
+  }));
+
+  // Heartbeat shape used by PresenceManager (merge set on own doc).
+  await assertSucceeds(aliceRef.set({
+    presence: "online",
+    lastSeen: new Date(),
+  }, { merge: true }));
+  await assertSucceeds(aliceRef.set({
+    presence: "offline",
+    lastSeen: new Date(),
+  }, { merge: true }));
+
+  // Invalid presence value rejected.
+  await assertFails(aliceRef.set({ presence: "invisible" }, { merge: true }));
+
+  // Bob cannot write Alice's presence (update rule requires owner uid).
+  await assertFails(bobDb.collection("users").doc(ALICE_UID)
+    .set({ presence: "offline", lastSeen: new Date() }, { merge: true }));
+
+  // Presence is readable by signed-in peers (public profile get).
+  const snap = await bobDb.collection("users").doc(ALICE_UID).get();
+  assert.equal(snap.data().presence, "offline");
 });

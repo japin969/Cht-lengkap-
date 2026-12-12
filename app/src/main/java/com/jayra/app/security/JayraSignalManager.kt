@@ -417,6 +417,19 @@ object JayraSignalManager {
 
     internal fun isValidDeviceId(devId: Int): Boolean = devId in 1..MAX_DEVICE_ID
 
+    /**
+     * Session-stability fingerprint of a peer bundle. Changes only when the
+     * peer's identity, device id, registration id or signed pre-key actually
+     * changes (reinstall / rotation) — NOT on Kyber rotation, which happens
+     * after every handshake decrypt on the recipient side.
+     */
+    internal fun bundleFingerprint(
+        identityB64: String,
+        devId: Int,
+        registrationId: Int,
+        signedPreKeyPublicB64: String
+    ): String = "$identityB64|$devId|$registrationId|$signedPreKeyPublicB64"
+
     internal fun sanitizeDeviceId(candidate: Int?): Int =
         candidate?.takeIf { isValidDeviceId(it) }
             ?: (SecureRandom().nextInt(MAX_DEVICE_ID) + 1)
@@ -796,7 +809,19 @@ object JayraSignalManager {
         // peer can never decrypt.
         val spkIdSnap = (snap.getLong("signedPreKeyId") ?: 1L).toInt()
         val kpkIdSnap = (snap.getLong("kyberPreKeyId") ?: 1L).toInt()
-        val bundleFp = "$targetIdentityB64|$targetDevId|$regId|$spkIdSnap|$kpkIdSnap"
+        // Fingerprint deliberately EXCLUDES the Kyber pre-key id: the recipient
+        // rotates Kyber after every PreKey decrypt, so including it reset the
+        // sender's session on nearly every direction change and WHISPER
+        // messages from the previous session then failed to decrypt
+        // ("[Pesan terenkripsi]"). The signed pre-key PUBLIC KEY is included
+        // instead of its id so reinstalls that regenerate pre-keys (vault v1)
+        // still trigger exactly one reset.
+        val bundleFp = bundleFingerprint(
+            identityB64 = targetIdentityB64,
+            devId = targetDevId,
+            registrationId = regId,
+            signedPreKeyPublicB64 = snap.getString("signedPreKeyPublic").orEmpty()
+        )
         val savedFp = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_BUNDLE_FP_PREFIX}${myUid}_$targetUid")
         if (savedFp != null && savedFp != bundleFp) {
             if (s.containsSession(addr)) s.deleteSession(addr)

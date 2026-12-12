@@ -149,6 +149,7 @@ fun ChatRoomScreen(
     val currentChat by viewModel.currentChat.collectAsStateWithLifecycle()
     val topics by viewModel.topics.collectAsStateWithLifecycle()
     val selectedTopicId by viewModel.selectedTopicId.collectAsStateWithLifecycle()
+    val peerStatus by viewModel.peerStatus.collectAsStateWithLifecycle()
     val isLoadingOlderMessages by viewModel.isLoadingOlderMessages.collectAsStateWithLifecycle()
     val hasOlderMessages by viewModel.hasOlderMessages.collectAsStateWithLifecycle()
 
@@ -180,7 +181,8 @@ fun ChatRoomScreen(
         onSeedDemo = { viewModel.seedDemoMessages() },
         onLoadOlderMessages = viewModel::loadOlderMessages,
         isLoadingOlderMessages = isLoadingOlderMessages,
-        hasOlderMessages = hasOlderMessages
+        hasOlderMessages = hasOlderMessages,
+        peerStatus = peerStatus
     )
 }
 
@@ -214,7 +216,8 @@ fun ChatRoomContent(
     onSeedDemo: () -> Unit = {},
     onLoadOlderMessages: () -> Unit = {},
     isLoadingOlderMessages: Boolean = false,
-    hasOlderMessages: Boolean = false
+    hasOlderMessages: Boolean = false,
+    peerStatus: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -347,10 +350,12 @@ fun ChatRoomContent(
     val contactName = currentChat?.name?.takeIf { it.isNotBlank() && it != "Contact" && it != "Chat" }
         ?: contact?.name?.takeIf { it.isNotBlank() && it != "Contact" }
         ?: "Chat"
-    val contactStatus = contact?.status ?: if (currentChat?.isGroup == true) {
-        "${currentChat.participants.size.coerceAtLeast(2)} anggota"
-    } else {
-        "online"
+    val contactStatus = peerStatus.ifBlank {
+        contact?.status ?: if (currentChat?.isGroup == true) {
+            "${currentChat.participants.size.coerceAtLeast(2)} anggota"
+        } else {
+            "online"
+        }
     }
     val showTopicTabs = currentChat?.isGroup == true && currentChat.hasTopics
 
@@ -437,7 +442,7 @@ fun ChatRoomContent(
                         Text(
                             text = contactStatus,
                             fontSize = 12.sp,
-                            color = if (contact?.status?.contains("online", ignoreCase = true) == true) Color(0xFF34C759) else if (isDark) Color(0xFF98989F) else Color(0xFF8E8E93),
+                            color = if (contactStatus.contains("online", ignoreCase = true)) Color(0xFF34C759) else if (isDark) Color(0xFF98989F) else Color(0xFF8E8E93),
                             maxLines = 1
                         )
                     }

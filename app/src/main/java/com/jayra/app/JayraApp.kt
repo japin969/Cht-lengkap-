@@ -47,6 +47,24 @@ class JayraApp : Application(), ImageLoaderFactory {
             Timber.w(error, "AppModule.init gagal pada startup awal")
         }
 
+        // Presence heartbeat tied to process foreground/background.
+        runCatching {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
+                object : androidx.lifecycle.DefaultLifecycleObserver {
+                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                        com.jayra.app.security.PresenceManager.onForeground(
+                            applicationContext,
+                            com.jayra.app.di.AppModule.firestore
+                        )
+                    }
+
+                    override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+                        com.jayra.app.security.PresenceManager.onBackground()
+                    }
+                }
+            )
+        }
+
         if (!isRunningUnitTest()) {
             val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler(

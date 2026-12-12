@@ -1023,13 +1023,38 @@ class ChatRepository(
                         }
                         val latestOverall = msgs.maxByOrNull { it.timestampMillis }
                         if (latestOverall != null) {
-                            chatDao.onNewMessage(
-                                chatId = chatId,
-                                lastMessage = latestOverall.text,
-                                lastMessageTime = latestOverall.timestampMillis,
-                                increment = newIncomingIds.size,
-                                isOutgoing = latestOverall.senderId == currentUserId
-                            )
+                            // Single source of truth guard: never regress the chat-list
+                            // preview with an older snapshot echo, and never overwrite a
+                            // real decrypted preview with a "[Pesan...]" placeholder
+                            // from a transient decrypt failure. Unread still increments
+                            // by the genuinely-new count either way.
+                            val existingChat = chatDao.getChat(chatId).firstOrNull()
+                            val existingPreviewUsable = !existingChat?.lastMessage.isNullOrBlank() &&
+                                !existingChat.lastMessage.startsWith("[Pesan") &&
+                                !existingChat.lastMessage.startsWith("🔒")
+                            val isPlaceholderText = latestOverall.text.startsWith("[Pesan")
+                            val isNewerOrFirst = existingChat == null ||
+                                latestOverall.timestampMillis >= existingChat.lastMessageTime
+                            if ((isNewerOrFirst && !isPlaceholderText) ||
+                                (isNewerOrFirst && !existingPreviewUsable) ||
+                                existingChat == null
+                            ) {
+                                chatDao.onNewMessage(
+                                    chatId = chatId,
+                                    lastMessage = latestOverall.text,
+                                    lastMessageTime = latestOverall.timestampMillis,
+                                    increment = newIncomingIds.size,
+                                    isOutgoing = latestOverall.senderId == currentUserId
+                                )
+                            } else if (newIncomingIds.isNotEmpty() && existingChat != null) {
+                                chatDao.onNewMessage(
+                                    chatId = chatId,
+                                    lastMessage = existingChat.lastMessage,
+                                    lastMessageTime = existingChat.lastMessageTime,
+                                    increment = newIncomingIds.size,
+                                    isOutgoing = existingChat.lastMessageIsOutgoing
+                                )
+                            }
                         }
                         trySend(sortedMsgs)
                     } catch (_: Exception) {}
@@ -1439,6 +1464,29 @@ class ChatRepository(
         scope.launch {
             try { } catch (_: Exception) {}
         }
+    }
+
+    /** Live presence label ("online" / "last seen ...") for [targetUid] from their user doc. */
+    fun observePresence(targetUid: String): Flow<String> = callbackFlow {
+        val db = firestore
+        if (db == null || targetUid.isBlank()) {
+            trySend("")
+            awaitClose { }
+            return@callbackFlow
+        }
+        val registration = db.collection("users").document(targetUid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                val presence = snapshot.getString("presence")
+                val lastSeenMs = snapshot.getTimestamp("lastSeen")?.toDate()?.time
+                    ?: snapshot.getLong("lastSeen")
+                trySend(
+                    com.jayra.app.security.PresenceManager.resolvePresenceLabel(
+                        presence, lastSeenMs, System.currentTimeMillis()
+                    )
+                )
+            }
+        awaitClose { registration.remove() }
     }
 
     fun observeTyping(chatId: String): Flow<List<String>> = flowOf(emptyList())

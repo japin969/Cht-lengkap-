@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+    <!-- Default deny: cleartext disabled everywhere, system trust anchors only.
+         User-installed CAs are NOT trusted for the base config, so a MITM with a
+         user CA cannot intercept API/Firebase traffic. The two legacy API
+         domains below keep their dedicated trust anchors (still HTTPS-only:
+         their domain-configs do not permit cleartext). -->
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
-            <certificates src="user" />
         </trust-anchors>
     </base-config>
     <domain-config>

@@ -18,9 +18,14 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.slot
 import io.mockk.unmockkObject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -233,6 +238,104 @@ class ChatReceiptsTest {
             MessageStatus.READ.name,
             dbA.messageDao().getMessageById(chatId, sent.id)?.status
         )
+    }
+
+    /**
+     * List/room single-source-of-truth: a server snapshot arriving via the
+     * realtime listener is decrypted, persisted to Room, reflected in the chat
+     * list preview + unread count — and re-emitting the same snapshot does not
+     * inflate unread or regress the preview.
+     */
+    @Test
+    fun testChatListSyncsWithRoom() = runBlocking {
+        insertChatRow(dbB, uidA, "Alice")
+
+        // Decryption succeeds (async) — UI must end up with plaintext, not placeholder.
+        coEvery {
+            JayraSignalManager.decryptFromUser(any(), eq(uidB), eq(uidA), eq("ciphertext"), any(), any())
+        } returns "halo dari server"
+
+        val docData = mapOf<String, Any?>(
+            "senderId" to uidA,
+            "receiverId" to uidB,
+            "cipherText" to "ciphertext",
+            "iv" to "signal:3",
+            "senderCipherText" to "copy",
+            "senderIv" to "iv",
+            "timestamp" to com.google.firebase.Timestamp(java.util.Date(5_000L)),
+            "timestampFormatted" to "10:00 AM",
+            "participants" to listOf(uidA, uidB)
+        )
+        val docMock = mockk<com.google.firebase.firestore.QueryDocumentSnapshot> {
+            every { id } returns "m1"
+            every { data } returns docData
+            every { getString(any()) } answers { docData[firstArg<String>()] as? String }
+        }
+        val snapshot = mockk<com.google.firebase.firestore.QuerySnapshot> {
+            every { documents } returns listOf(docMock)
+        }
+
+        val messageListenerSlot = slot<com.google.firebase.firestore.EventListener<com.google.firebase.firestore.QuerySnapshot>>()
+        val messagesQuery = mockk<com.google.firebase.firestore.Query>(relaxed = true) {
+            every { limitToLast(any<Long>()) } returns this
+            every { addSnapshotListener(capture(messageListenerSlot)) } returns
+                mockk<com.google.firebase.firestore.ListenerRegistration>(relaxed = true)
+        }
+        val messagesColl = mockk<CollectionReference>(relaxed = true) {
+            every { orderBy(any<String>(), any<com.google.firebase.firestore.Query.Direction>()) } returns messagesQuery
+        }
+        val receiptDocLive = mockk<DocumentReference> {
+            every { set(any<Map<String, Any?>>(), any<SetOptions>()) } returns Tasks.forResult(null)
+        }
+        val receiptsColl = mockk<CollectionReference>(relaxed = true) {
+            every { document(any<String>()) } returns receiptDocLive
+            every { addSnapshotListener(any<com.google.firebase.firestore.EventListener<com.google.firebase.firestore.QuerySnapshot>>()) } returns
+                mockk<com.google.firebase.firestore.ListenerRegistration>(relaxed = true)
+        }
+        val chatDocLive = mockk<DocumentReference>(relaxed = true) {
+            every { collection("messages") } returns messagesColl
+            every { collection("receipts") } returns receiptsColl
+        }
+        val chatsCollLive = mockk<CollectionReference>(relaxed = true) {
+            every { document(chatId) } returns chatDocLive
+            every { whereArrayContains(any<String>(), any<Any>()) } returns
+                mockk<com.google.firebase.firestore.Query>(relaxed = true) {
+                    every { addSnapshotListener(any<com.google.firebase.firestore.EventListener<com.google.firebase.firestore.QuerySnapshot>>()) } returns
+                        mockk<com.google.firebase.firestore.ListenerRegistration>(relaxed = true)
+                }
+        }
+        val liveFirestore = mockk<FirebaseFirestore>(relaxed = true) {
+            every { collection("chats") } returns chatsCollLive
+        }
+        val liveRepoB = ChatRepository(
+            databaseProvider = { dbB }, firestore = liveFirestore,
+            auth = authFor(uidB, "b@jayra.app", "Bob")
+        )
+
+        val emission = async { liveRepoB.observeRealtimeMessages(chatId).take(1).first() }
+        // Wait until the listener is registered, then deliver the snapshot.
+        var spins = 0
+        while (!messageListenerSlot.isCaptured && spins++ < 50) delay(50)
+        assertTrue(messageListenerSlot.isCaptured)
+        messageListenerSlot.captured.onEvent(snapshot, null)
+        val messages = withTimeout(5_000) { emission.await() }
+
+        // Room (single source of truth) holds decrypted plaintext.
+        val stored = dbB.messageDao().getMessageById(chatId, "m1")
+        assertEquals("halo dari server", stored?.text)
+        assertEquals(listOf("halo dari server"), messages.map { it.text })
+
+        // Chat list row preview + unread synced from the same Room write.
+        val row = liveRepoB.getChats().first().single()
+        assertEquals("halo dari server", row.lastMessage)
+        assertEquals(1, row.unreadCount)
+
+        // Re-emitting the identical snapshot must not re-increment unread.
+        messageListenerSlot.captured.onEvent(snapshot, null)
+        delay(400)
+        val row2 = dbB.chatDao().getAllChats().first().single()
+        assertEquals(1, row2.unreadCount)
+        assertEquals("halo dari server", row2.lastMessage)
     }
 
     @Test

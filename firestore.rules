@@ -62,7 +62,9 @@ service cloud.firestore {
              (!('muted' in data) || data.muted is bool) &&
              (!('blocked' in data) || data.blocked is bool) &&
              (!('saveToCamera' in data) || data.saveToCamera is bool) &&
-             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() >= 1 && data.fcmToken.size() <= 4096));
+             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() >= 1 && data.fcmToken.size() <= 4096)) &&
+             (!('presence' in data) || data.presence == null || (data.presence is string && data.presence in ['online', 'offline'])) &&
+             (!('lastSeen' in data) || data.lastSeen == null || data.lastSeen is int || isValidServerTimestamp(data.lastSeen));
     }
 
     match /users/{userId} {
@@ -77,7 +79,7 @@ service cloud.firestore {
                          'id', 'userId', 'telegramId', 'contacts', 'name', 'bio', 'username',
                          'avatarUrl', 'disappearingDuration', 'two_step_email', 'biometric_enabled',
                          'two_step_enabled', 'isMuted', 'muted', 'blocked', 'saveToCamera',
-                         'fcmToken', 'createdAt', 'updatedAt'
+                         'fcmToken', 'presence', 'lastSeen', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidUserAccount(incoming());
 
@@ -90,7 +92,7 @@ service cloud.firestore {
                          'id', 'telegramId', 'contacts', 'name', 'bio', 'username',
                          'avatarUrl', 'disappearingDuration', 'two_step_email', 'biometric_enabled',
                          'two_step_enabled', 'isMuted', 'muted', 'blocked', 'saveToCamera',
-                         'fcmToken', 'updatedAt'
+                         'fcmToken', 'presence', 'lastSeen', 'updatedAt'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
