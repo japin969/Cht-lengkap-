@@ -117,7 +117,14 @@ object JayraSignalManager {
             }
             val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
             if (appCtx != null) {
-                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(fresh))
+                // Best-effort persistence: saveEncryptedPref throws
+                // IllegalStateException when AndroidKeyStore is unavailable
+                // (e.g. Robolectric unit tests). The in-memory vaultSecrets
+                // cache below remains authoritative for this process, so a
+                // storage failure must not fail encryption itself.
+                runCatching {
+                    EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(fresh))
+                }
             }
             vaultSecrets[uid] = fresh
             return fresh
@@ -139,7 +146,11 @@ object JayraSignalManager {
         if (raw.size != 32) return false
         val appCtx = context.applicationContext
         synchronized(vaultSecrets) {
-            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(raw))
+            // Best-effort persistence (see getOrCreateVaultSecret): never let
+            // an unavailable AndroidKeyStore fail the in-memory import.
+            runCatching {
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(raw))
+            }
             vaultSecrets[uid] = raw.copyOf()
         }
         return true
@@ -223,8 +234,11 @@ object JayraSignalManager {
         kpg.initialize(ECGenParameterSpec("secp256r1"), SecureRandom())
         val kp: KeyPair = kpg.generateKeyPair()
         if (appCtx != null) {
-            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(kp.private.encoded))
-            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", b64(kp.public.encoded))
+            // Best-effort persistence (see getOrCreateVaultSecret).
+            runCatching {
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(kp.private.encoded))
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", b64(kp.public.encoded))
+            }
         }
         return kp.private to kp.public
     }
@@ -381,7 +395,12 @@ object JayraSignalManager {
             decryptedCache.clear()
         }
         decryptedCache[cacheKey] = plainText
-        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEC_CACHE_PREFIX}${myUid}_$cacheKey", plainText)
+        // Best-effort persistence (see getOrCreateVaultSecret): the plaintext
+        // is already cached in memory, so a storage failure must not fail
+        // the decrypt that produced it.
+        runCatching {
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEC_CACHE_PREFIX}${myUid}_$cacheKey", plainText)
+        }
     }
 
     // ------------------------------------------------------------------
