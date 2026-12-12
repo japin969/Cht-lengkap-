@@ -132,12 +132,24 @@ service cloud.firestore {
       // denied and identity restore after reinstall could never work.
       match /signal_vault/{docId} {
         function isValidSignalVault(data) {
-          return data.keys().hasOnly(['identityBlob', 'identityIv', 'registrationId', 'deviceId', 'updatedAt']) &&
-                 data.identityBlob is string && data.identityBlob.size() >= 1 && data.identityBlob.size() <= 524288 &&
-                 data.identityIv is string && data.identityIv.size() >= 1 && data.identityIv.size() <= 128 &&
-                 data.registrationId is int && data.registrationId >= 1 && data.registrationId <= 16380 &&
-                 data.deviceId is int && data.deviceId > 0 &&
-                 data.updatedAt is int;
+          return data.keys().size() >= 1 &&
+                 data.keys().hasOnly([
+                   'identityBlob', 'identityIv', 'registrationId', 'deviceId', 'updatedAt',
+                   'wrappedVaultSecret', 'wrappedVaultIv', 'vaultSalt',
+                   'vaultEcPrivBlob', 'vaultEcPrivIv', 'vaultEcPub', 'vaultVersion'
+                 ]) &&
+                 (!('identityBlob' in data) || (data.identityBlob is string && data.identityBlob.size() >= 1 && data.identityBlob.size() <= 524288)) &&
+                 (!('identityIv' in data) || (data.identityIv is string && data.identityIv.size() >= 1 && data.identityIv.size() <= 128)) &&
+                 (!('registrationId' in data) || (data.registrationId is int && data.registrationId >= 1 && data.registrationId <= 16380)) &&
+                 (!('deviceId' in data) || (data.deviceId is int && data.deviceId > 0)) &&
+                 (!('updatedAt' in data) || data.updatedAt is int) &&
+                 (!('wrappedVaultSecret' in data) || (data.wrappedVaultSecret is string && data.wrappedVaultSecret.size() >= 1 && data.wrappedVaultSecret.size() <= 512)) &&
+                 (!('wrappedVaultIv' in data) || (data.wrappedVaultIv is string && data.wrappedVaultIv.size() >= 1 && data.wrappedVaultIv.size() <= 128)) &&
+                 (!('vaultSalt' in data) || (data.vaultSalt is string && data.vaultSalt.size() >= 1 && data.vaultSalt.size() <= 128)) &&
+                 (!('vaultEcPrivBlob' in data) || (data.vaultEcPrivBlob is string && data.vaultEcPrivBlob.size() >= 1 && data.vaultEcPrivBlob.size() <= 2048)) &&
+                 (!('vaultEcPrivIv' in data) || (data.vaultEcPrivIv is string && data.vaultEcPrivIv.size() >= 1 && data.vaultEcPrivIv.size() <= 128)) &&
+                 (!('vaultEcPub' in data) || (data.vaultEcPub is string && data.vaultEcPub.size() >= 1 && data.vaultEcPub.size() <= 512)) &&
+                 (!('vaultVersion' in data) || data.vaultVersion is int);
         }
 
         allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -273,6 +285,9 @@ service cloud.firestore {
                (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
                (!('senderCipherText' in data) || (data.senderCipherText is string && data.senderCipherText.size() >= 1 && data.senderCipherText.size() <= 8192)) &&
                (!('senderIv' in data) || (data.senderIv is string && data.senderIv.size() >= 1 && data.senderIv.size() <= 256)) &&
+               (!('recipientVaultCipher' in data) || (data.recipientVaultCipher is string && data.recipientVaultCipher.size() >= 1 && data.recipientVaultCipher.size() <= 8192)) &&
+               (!('recipientVaultIv' in data) || (data.recipientVaultIv is string && data.recipientVaultIv.size() >= 1 && data.recipientVaultIv.size() <= 256)) &&
+               (!('recipientVaultEphemeralPub' in data) || (data.recipientVaultEphemeralPub is string && data.recipientVaultEphemeralPub.size() >= 1 && data.recipientVaultEphemeralPub.size() <= 512)) &&
                (!('iv' in data) || (data.iv is string && data.iv.size() <= 256)) &&
                (!('timestampFormatted' in data) || (data.timestampFormatted is string && data.timestampFormatted.size() <= 64)) &&
                (!('topicId' in data) || (data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 64)) &&
@@ -302,6 +317,7 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'senderId', 'receiverId', 'senderName', 'cipherText', 'iv', 'timestamp',
                            'senderCipherText', 'senderIv',
+                           'recipientVaultCipher', 'recipientVaultIv', 'recipientVaultEphemeralPub',
                            'timestampFormatted', 'topicId', 'replyToId', 'replyToText',
                            'replyToSender', 'forwardedFrom', 'checklistTitle',
                            'checklistItems', 'allowOthersToToggle',

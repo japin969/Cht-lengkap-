@@ -1,8 +1,10 @@
 package com.jayra.app.data
 
 import android.content.Context
+import com.jayra.app.JayraApp
 import com.jayra.app.R
 import com.jayra.app.model.UserAccount
+import com.jayra.app.security.JayraSignalManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.ActionCodeSettings
 import com.google.firebase.auth.FirebaseAuth
@@ -13,12 +15,14 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 class AuthRepository(
     private val firestore: FirebaseFirestore,
@@ -40,6 +44,7 @@ class AuthRepository(
             val result = auth.signInWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid
                 ?: return Result.failure(IllegalStateException("Firebase Auth tidak mengembalikan user"))
+            syncVaultBestEffort(uid, password)
             Result.success(uid)
         } catch (e: CancellationException) {
             throw e
@@ -53,11 +58,25 @@ class AuthRepository(
             val result = auth.createUserWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid
                 ?: return Result.failure(IllegalStateException("Firebase Auth tidak mengembalikan user"))
+            syncVaultBestEffort(uid, password)
             Result.success(uid)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private suspend fun syncVaultBestEffort(uid: String, password: String) {
+        val appCtx = JayraApp.appContextOrNull() ?: return
+        try {
+            withContext(Dispatchers.IO) {
+                JayraSignalManager.syncPasswordWrappedVault(appCtx, uid, password, firestore)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort PBKDF2 cloud vault sync during login/signup
         }
     }
 

@@ -326,6 +326,16 @@ class ChatRepository(
                                                     firestore = db
                                                 )
                                             }.getOrNull()
+                                                ?: run {
+                                                    val rvCipher = latestDoc.getString("recipientVaultCipher").orEmpty()
+                                                    val rvIv = latestDoc.getString("recipientVaultIv").orEmpty()
+                                                    val rvEph = latestDoc.getString("recipientVaultEphemeralPub").orEmpty()
+                                                    if (rvCipher.isNotBlank() && rvIv.isNotBlank() && rvEph.isNotBlank()) {
+                                                        runCatching {
+                                                            JayraSignalManager.decryptRecipientVaultCopy(uid, rvCipher, rvIv, rvEph)
+                                                        }.getOrNull()
+                                                    } else null
+                                                }
                                         } else {
                                             null
                                         }
@@ -546,6 +556,11 @@ class ChatRepository(
                     )
                 }
                 val (senderCopyCipher, senderCopyIv) = JayraSignalManager.encryptSenderCopy(uid, trimmed)
+                val recipientVaultTriple = if (receiverId != uid) {
+                    JayraSignalManager.getRemoteVaultPublicKey(receiverId, firestore!!)?.let { remotePub ->
+                        runCatching { JayraSignalManager.encryptRecipientVaultCopy(remotePub, trimmed) }.getOrNull()
+                    }
+                } else null
                 failurePhase = "network"
                 val peerUserSnap = runCatching {
                     Tasks.await(firestore!!.collection("users").document(receiverId).get())
@@ -583,6 +598,11 @@ class ChatRepository(
                 ).toMutableMap().apply {
                     put("senderCipherText", senderCopyCipher)
                     put("senderIv", senderCopyIv)
+                    if (recipientVaultTriple != null) {
+                        put("recipientVaultCipher", recipientVaultTriple.first)
+                        put("recipientVaultIv", recipientVaultTriple.second)
+                        put("recipientVaultEphemeralPub", recipientVaultTriple.third)
+                    }
                 }
                 firestore.collection("chats")
                     .document(chatId)
@@ -989,7 +1009,16 @@ class ChatRepository(
                                                 firestore = firestore
                                             )
                                         } catch (_: Exception) {
-                                            "[Pesan terenkripsi]"
+                                            val rvCipher = doc.getString("recipientVaultCipher").orEmpty()
+                                            val rvIv = doc.getString("recipientVaultIv").orEmpty()
+                                            val rvEph = doc.getString("recipientVaultEphemeralPub").orEmpty()
+                                            if (rvCipher.isNotBlank() && rvIv.isNotBlank() && rvEph.isNotBlank()) {
+                                                runCatching {
+                                                    JayraSignalManager.decryptRecipientVaultCopy(currentUserId, rvCipher, rvIv, rvEph)
+                                                }.getOrElse { "[Pesan terenkripsi]" }
+                                            } else {
+                                                "[Pesan terenkripsi]"
+                                            }
                                         }
                                     } else {
                                         "[Pesan terenkripsi]"

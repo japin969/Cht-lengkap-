@@ -265,7 +265,11 @@ object AccountSessionManager {
                 AppModule.switchDatabaseForUser(appCtx, newUid)
                 AppModule.contactRepository.resetForAccountSwitch()
                 if (firestore != null) {
-                    JayraSignalManager.restoreOrPublishKeys(appCtx, newUid, firestore)
+                    runCatching {
+                        JayraSignalManager.syncPasswordWrappedVault(appCtx, newUid, credential.second, firestore)
+                    }.onFailure {
+                        JayraSignalManager.restoreOrPublishKeys(appCtx, newUid, firestore)
+                    }
                 }
                 activateAccount(appCtx, newUid)
                 PresenceManager.onAccountSwitch(newUid)

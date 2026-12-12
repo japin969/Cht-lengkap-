@@ -7,6 +7,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.jayra.app.JayraApp
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.signal.libsignal.protocol.IdentityKey
@@ -32,9 +33,24 @@ import org.signal.libsignal.protocol.state.impl.InMemorySignalProtocolStore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.signal.libsignal.protocol.util.Medium
+import java.security.KeyFactory
+import java.security.KeyPair
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.PublicKey
 import java.security.SecureRandom
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 object JayraSignalManager {
     private const val PREF_DEVICE_ID = "sig_dev_id_v2"
@@ -54,37 +70,109 @@ object JayraSignalManager {
     private const val PREF_ID_CHANGED_PREFIX = "sig_id_chg_v2_"
     private const val PREF_BUNDLE_FP_PREFIX = "sig_bundle_fp_v2_"
     private const val PREF_SESSION_PEERS_PREFIX = "sig_session_peers_v2_"
+    private const val PREF_VAULT_SECRET_PREFIX = "sig_vault_secret_v2_"
+    private const val PREF_VAULT_EC_PRIV_PREFIX = "sig_vault_ec_priv_v2_"
+    private const val PREF_VAULT_EC_PUB_PREFIX = "sig_vault_ec_pub_v2_"
+    private const val PREF_DEC_CACHE_PREFIX = "sig_dec_cache_v2_"
+    private const val PBKDF2_ITERATIONS = 100_000
     private const val VAULT_V2_MAX_SESSION_BYTES = 250_000
+    private const val MAX_MEMORY_CACHE_ENTRIES = 512
 
     private const val OPK_BATCH_SIZE = 25
     private const val SPK_ROTATE_MILLIS = 7L * 24L * 60L * 60L * 1000L
 
     private val mutex = Mutex()
+    private val vaultSecrets = ConcurrentHashMap<String, ByteArray>()
+    private val decryptedCache = ConcurrentHashMap<String, String>()
+
     @Volatile private var cachedUid: String? = null
     @Volatile private var store: InMemorySignalProtocolStore? = null
 
     fun resetMemoryCache() {
         cachedUid = null
         store = null
+        decryptedCache.clear()
     }
 
-    private fun deriveAccountVaultKey(uid: String): javax.crypto.SecretKey {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("JAYRA_SIGNAL_SVR_VAULT_V1:$uid".toByteArray(Charsets.UTF_8))
-        return javax.crypto.spec.SecretKeySpec(digest, "AES")
+    fun clearAllCachesForTest() {
+        resetMemoryCache()
+        vaultSecrets.clear()
     }
 
-    fun encryptWithAccountKey(uid: String, plainBytes: ByteArray): Pair<String, String> {
+    private fun getOrCreateVaultSecret(uid: String, context: Context? = JayraApp.appContextOrNull()): ByteArray {
+        require(uid.isNotBlank()) { "UID tidak boleh kosong untuk vault E2EE" }
+        vaultSecrets[uid]?.let { return it }
+        synchronized(vaultSecrets) {
+            vaultSecrets[uid]?.let { return it }
+            val appCtx = context?.applicationContext
+            if (appCtx != null) {
+                val savedB64 = EncryptionHelper.getEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid")
+                if (!savedB64.isNullOrBlank()) {
+                    val decoded = runCatching { unb64(savedB64) }.getOrNull()
+                    if (decoded != null && decoded.size == 32) {
+                        vaultSecrets[uid] = decoded
+                        return decoded
+                    }
+                }
+            }
+            val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
+            if (appCtx != null) {
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(fresh))
+            }
+            vaultSecrets[uid] = fresh
+            return fresh
+        }
+    }
+
+    fun initVault(context: Context, uid: String) {
+        if (uid.isBlank() || uid == "user_telegram_me") return
+        getOrCreateVaultSecret(uid, context.applicationContext)
+    }
+
+    fun exportVaultRecoveryKey(context: Context, uid: String): String {
+        val secret = getOrCreateVaultSecret(uid, context.applicationContext)
+        return b64(secret)
+    }
+
+    fun importVaultRecoveryKey(context: Context, uid: String, recoveryKeyB64: String): Boolean {
+        val raw = runCatching { unb64(recoveryKeyB64.trim()) }.getOrNull() ?: return false
+        if (raw.size != 32) return false
+        val appCtx = context.applicationContext
+        synchronized(vaultSecrets) {
+            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(raw))
+            vaultSecrets[uid] = raw.copyOf()
+        }
+        return true
+    }
+
+    private fun deriveAccountVaultKey(uid: String, context: Context? = JayraApp.appContextOrNull()): SecretKey {
+        val masterSecret = getOrCreateVaultSecret(uid, context)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(masterSecret, "HmacSHA256"))
+        val derived = mac.doFinal("JAYRA_E2EE_VAULT_V2:$uid".toByteArray(Charsets.UTF_8))
+        return SecretKeySpec(derived, "AES")
+    }
+
+    fun encryptWithAccountKey(
+        uid: String,
+        plainBytes: ByteArray,
+        context: Context? = JayraApp.appContextOrNull()
+    ): Pair<String, String> {
         val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, deriveAccountVaultKey(uid), javax.crypto.spec.GCMParameterSpec(128, iv))
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, deriveAccountVaultKey(uid, context), GCMParameterSpec(128, iv))
         val out = cipher.doFinal(plainBytes)
         return b64(out) to b64(iv)
     }
 
-    fun decryptWithAccountKey(uid: String, cipherB64: String, ivB64: String): ByteArray {
-        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, deriveAccountVaultKey(uid), javax.crypto.spec.GCMParameterSpec(128, unb64(ivB64)))
+    fun decryptWithAccountKey(
+        uid: String,
+        cipherB64: String,
+        ivB64: String,
+        context: Context? = JayraApp.appContextOrNull()
+    ): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, deriveAccountVaultKey(uid, context), GCMParameterSpec(128, unb64(ivB64)))
         return cipher.doFinal(unb64(cipherB64))
     }
 
@@ -94,6 +182,206 @@ object JayraSignalManager {
 
     fun decryptSenderCopy(myUid: String, cipherB64: String, ivB64: String): String {
         return String(decryptWithAccountKey(myUid, cipherB64, ivB64), Charsets.UTF_8)
+    }
+
+    fun deriveKeyFromPassword(password: String, salt: ByteArray, iterations: Int = PBKDF2_ITERATIONS): SecretKey {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(password.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val block1 = ByteArray(salt.size + 4)
+        System.arraycopy(salt, 0, block1, 0, salt.size)
+        block1[salt.size] = 0
+        block1[salt.size + 1] = 0
+        block1[salt.size + 2] = 0
+        block1[salt.size + 3] = 1
+        var u = mac.doFinal(block1)
+        val out = u.copyOf()
+        for (i in 1 until iterations) {
+            u = mac.doFinal(u)
+            for (j in out.indices) {
+                out[j] = (out[j].toInt() xor u[j].toInt()).toByte()
+            }
+        }
+        return SecretKeySpec(out, "AES")
+    }
+
+    private fun getOrCreateVaultEcKeyPair(uid: String, context: Context? = JayraApp.appContextOrNull()): Pair<PrivateKey, PublicKey> {
+        val appCtx = context?.applicationContext
+        val kf = KeyFactory.getInstance("EC")
+        if (appCtx != null) {
+            val privB64 = EncryptionHelper.getEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid")
+            val pubB64 = EncryptionHelper.getEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid")
+            if (!privB64.isNullOrBlank() && !pubB64.isNullOrBlank()) {
+                val restored = runCatching {
+                    val priv = kf.generatePrivate(PKCS8EncodedKeySpec(unb64(privB64)))
+                    val pub = kf.generatePublic(X509EncodedKeySpec(unb64(pubB64)))
+                    priv to pub
+                }.getOrNull()
+                if (restored != null) return restored
+            }
+        }
+        val kpg = KeyPairGenerator.getInstance("EC")
+        kpg.initialize(ECGenParameterSpec("secp256r1"), SecureRandom())
+        val kp: KeyPair = kpg.generateKeyPair()
+        if (appCtx != null) {
+            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(kp.private.encoded))
+            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", b64(kp.public.encoded))
+        }
+        return kp.private to kp.public
+    }
+
+    fun getVaultPublicKeyB64(uid: String, context: Context? = JayraApp.appContextOrNull()): String {
+        val (_, pub) = getOrCreateVaultEcKeyPair(uid, context)
+        return b64(pub.encoded)
+    }
+
+    fun getRemoteVaultPublicKey(peerUid: String, firestore: FirebaseFirestore): String? {
+        if (peerUid.isBlank()) return null
+        val snap = runCatching {
+            Tasks.await(
+                firestore.collection("users").document(peerUid)
+                    .collection("signal_keys").document("bundle").get(),
+                8,
+                TimeUnit.SECONDS
+            )
+        }.getOrNull()
+        return snap?.getString("vaultEcPub")?.takeIf { it.isNotBlank() }
+    }
+
+    fun encryptRecipientVaultCopy(
+        recipientVaultPubB64: String,
+        plainText: String
+    ): Triple<String, String, String> {
+        val kf = KeyFactory.getInstance("EC")
+        val recipientPub = kf.generatePublic(X509EncodedKeySpec(unb64(recipientVaultPubB64)))
+        val kpg = KeyPairGenerator.getInstance("EC")
+        kpg.initialize(ECGenParameterSpec("secp256r1"), SecureRandom())
+        val ephKp = kpg.generateKeyPair()
+
+        val ka = KeyAgreement.getInstance("ECDH")
+        ka.init(ephKp.private)
+        ka.doPhase(recipientPub, true)
+        val shared = ka.generateSecret()
+
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec("JAYRA_RECIPIENT_VAULT_V1".toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val aesKey = SecretKeySpec(mac.doFinal(shared), "AES")
+
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, aesKey, GCMParameterSpec(128, iv))
+        val out = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        return Triple(b64(out), b64(iv), b64(ephKp.public.encoded))
+    }
+
+    fun decryptRecipientVaultCopy(
+        myUid: String,
+        cipherB64: String,
+        ivB64: String,
+        ephemeralPubB64: String,
+        context: Context? = JayraApp.appContextOrNull()
+    ): String {
+        val (myPriv, _) = getOrCreateVaultEcKeyPair(myUid, context)
+        val kf = KeyFactory.getInstance("EC")
+        val ephPub = kf.generatePublic(X509EncodedKeySpec(unb64(ephemeralPubB64)))
+
+        val ka = KeyAgreement.getInstance("ECDH")
+        ka.init(myPriv)
+        ka.doPhase(ephPub, true)
+        val shared = ka.generateSecret()
+
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec("JAYRA_RECIPIENT_VAULT_V1".toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val aesKey = SecretKeySpec(mac.doFinal(shared), "AES")
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, aesKey, GCMParameterSpec(128, unb64(ivB64)))
+        val plainBytes = cipher.doFinal(unb64(cipherB64))
+        return String(plainBytes, Charsets.UTF_8)
+    }
+
+    suspend fun syncPasswordWrappedVault(
+        context: Context,
+        uid: String,
+        password: String,
+        firestore: FirebaseFirestore
+    ) {
+        if (uid.isBlank() || uid == "user_telegram_me" || password.isBlank()) return
+        val appCtx = context.applicationContext
+        val vaultRef = firestore.collection("users").document(uid)
+            .collection("signal_vault").document("primary")
+        val snap = runCatching { Tasks.await(vaultRef.get()) }.getOrNull()
+        val wrappedCipher = snap?.getString("wrappedVaultSecret")
+        val wrappedIv = snap?.getString("wrappedVaultIv")
+        val saltB64 = snap?.getString("vaultSalt")
+
+        if (!wrappedCipher.isNullOrBlank() && !wrappedIv.isNullOrBlank() && !saltB64.isNullOrBlank()) {
+            val restored = runCatching {
+                val kek = deriveKeyFromPassword(password, unb64(saltB64))
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, kek, GCMParameterSpec(128, unb64(wrappedIv)))
+                val rawSecret = cipher.doFinal(unb64(wrappedCipher))
+                require(rawSecret.size == 32)
+                synchronized(vaultSecrets) {
+                    EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(rawSecret))
+                    vaultSecrets[uid] = rawSecret
+                }
+                val ecBlob = snap.getString("vaultEcPrivBlob")
+                val ecIv = snap.getString("vaultEcPrivIv")
+                val ecPub = snap.getString("vaultEcPub")
+                if (!ecBlob.isNullOrBlank() && !ecIv.isNullOrBlank() && !ecPub.isNullOrBlank()) {
+                    val ecPrivBytes = decryptWithAccountKey(uid, ecBlob, ecIv, appCtx)
+                    EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(ecPrivBytes))
+                    EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", ecPub)
+                }
+                true
+            }.getOrDefault(false)
+            if (restored) {
+                restoreOrPublishKeys(appCtx, uid, firestore)
+                return
+            }
+        }
+
+        val secret = getOrCreateVaultSecret(uid, appCtx)
+        val (ecPriv, ecPub) = getOrCreateVaultEcKeyPair(uid, appCtx)
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val kek = deriveKeyFromPassword(password, salt)
+        val wrapIv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val wrapCipher = Cipher.getInstance("AES/GCM/NoPadding")
+        wrapCipher.init(Cipher.ENCRYPT_MODE, kek, GCMParameterSpec(128, wrapIv))
+        val wrappedBytes = wrapCipher.doFinal(secret)
+        val (ecPrivBlob, ecPrivIv) = encryptWithAccountKey(uid, ecPriv.encoded, appCtx)
+
+        runCatching {
+            Tasks.await(
+                vaultRef.set(
+                    mapOf(
+                        "wrappedVaultSecret" to b64(wrappedBytes),
+                        "wrappedVaultIv" to b64(wrapIv),
+                        "vaultSalt" to b64(salt),
+                        "vaultEcPrivBlob" to ecPrivBlob,
+                        "vaultEcPrivIv" to ecPrivIv,
+                        "vaultEcPub" to b64(ecPub.encoded),
+                        "vaultVersion" to 3
+                    ),
+                    SetOptions.merge()
+                )
+            )
+        }.onFailure { Log.e("JayraSignal", "Password vault sync failed uid=$uid", it) }
+        restoreOrPublishKeys(appCtx, uid, firestore)
+    }
+
+    private fun computeDecryptCacheKey(myUid: String, senderUid: String, cipherBase64: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$myUid|$senderUid|$cipherBase64".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
+    private fun rememberDecryptedPlaintext(appCtx: Context, myUid: String, cacheKey: String, plainText: String) {
+        if (decryptedCache.size >= MAX_MEMORY_CACHE_ENTRIES) {
+            decryptedCache.clear()
+        }
+        decryptedCache[cacheKey] = plainText
+        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEC_CACHE_PREFIX}${myUid}_$cacheKey", plainText)
     }
 
     // ------------------------------------------------------------------
@@ -693,7 +981,8 @@ object JayraSignalManager {
             "kyberPreKeyPublic" to b64(kpk.keyPair.publicKey.serialize()),
             "kyberPreKeySignature" to b64(kpk.signature),
             "preKeyId" to (opk?.id ?: Medium.MAX_VALUE),
-            "preKeyPublic" to (opk?.let { b64(it.keyPair.publicKey.serialize()) } ?: "")
+            "preKeyPublic" to (opk?.let { b64(it.keyPair.publicKey.serialize()) } ?: ""),
+            "vaultEcPub" to getVaultPublicKeyB64(uid, appCtx)
         )
         // Reset the single-use OPK claim only when a NEW one-time pre-key is being
         // advertised. Republishing the same OPK (e.g. on app start) must not clear
@@ -912,6 +1201,14 @@ object JayraSignalManager {
         firestore: FirebaseFirestore? = null
     ): String = mutex.withLock {
         val appCtx = context.applicationContext
+        val cacheKey = computeDecryptCacheKey(myUid, senderUid, cipherBase64)
+        decryptedCache[cacheKey]?.let { return@withLock it }
+        EncryptionHelper.getEncryptedPref(appCtx, "${PREF_DEC_CACHE_PREFIX}${myUid}_$cacheKey")
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { cached ->
+                decryptedCache[cacheKey] = cached
+                return@withLock cached
+            }
         val s = getOrCreateStore(appCtx, myUid)
         var peerDevId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$senderUid")
             ?.toIntOrNull()?.takeIf { isValidDeviceId(it) } ?: 1
@@ -984,6 +1281,8 @@ object JayraSignalManager {
         }
 
         persistSession(appCtx, myUid, s, addr)
-        String(plainBytes, Charsets.UTF_8)
+        val plainText = String(plainBytes, Charsets.UTF_8)
+        rememberDecryptedPlaintext(appCtx, myUid, cacheKey, plainText)
+        plainText
     }
 }

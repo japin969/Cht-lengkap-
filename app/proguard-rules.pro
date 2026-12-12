@@ -50,3 +50,13 @@
 # Signal Protocol (libsignal-android)
 -keep class org.signal.libsignal.** { *; }
 -dontwarn org.signal.libsignal.**
+
+
+# 8. Preserve Enums & No-Arg Constructors for Firestore / R8
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keepclassmembers class com.jayra.app.model.** {
+    public <init>(...);
+}
