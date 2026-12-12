@@ -1388,6 +1388,34 @@ class ChatRepository(
         }
     }
 
+    /**
+     * One-shot receipt catch-up for a chat (used from the chat list, where no
+     * realtime receipts listener is attached): fetches the receipts collection
+     * once and upgrades local outgoing statuses SENT -> DELIVERED -> READ so
+     * list-row ticks turn blue without having to open the room first.
+     */
+    suspend fun syncReceipts(chatId: String) {
+        val db = firestore ?: return
+        withContext(Dispatchers.IO) {
+            val snapshot = runCatching {
+                Tasks.await(
+                    db.collection("chats").document(chatId)
+                        .collection("receipts").get()
+                )
+            }.onFailure {
+                Log.w("ChatRepo", "syncReceipts gagal chat=$chatId: ${it.message}")
+            }.getOrNull() ?: return@withContext
+            for (doc in snapshot.documents) {
+                applyReceiptStatus(
+                    chatId = chatId,
+                    messageId = doc.id,
+                    deliveredAt = doc.getTimestamp("deliveredAt"),
+                    readAt = doc.getTimestamp("readAt")
+                )
+            }
+        }
+    }
+
     fun privateChatId(uidA: String, uidB: String): String {
         val sorted = listOf(uidA.trim(), uidB.trim()).sorted()
         return "dm_${sorted[0]}_${sorted[1]}"

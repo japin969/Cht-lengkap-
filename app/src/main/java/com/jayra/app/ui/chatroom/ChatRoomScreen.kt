@@ -1,5 +1,7 @@
 package com.jayra.app.ui.chatroom
 
+import android.app.Activity
+import android.view.WindowManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -66,6 +68,7 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -76,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -265,6 +269,16 @@ fun ChatRoomContent(
     var reactionDetail by remember { mutableStateOf<Pair<Message, String>?>(null) }
     val listState = rememberLazyListState()
     var initialPositioned by remember(chatId) { mutableStateOf(false) }
+
+    // Screenshot/screen-record protection while a chat is open (single-activity
+    // Compose app: toggle the window flag for this destination only).
+    DisposableEffect(chatId) {
+        val activity = context as? Activity
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     var pendingOlderAnchor by remember(chatId) {
         mutableStateOf<Triple<Int, Int, Int>?>(null)
     }
@@ -642,6 +656,9 @@ fun ChatRoomContent(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
+                            // Hidden until the initial scroll-to-bottom lands, so
+                            // the list never flashes the oldest messages at top.
+                            .alpha(if (initialPositioned) 1f else 0f)
                             .padding(horizontal = 8.dp),
                         verticalArrangement = Arrangement.Top
                     ) {
@@ -675,6 +692,60 @@ fun ChatRoomContent(
                                     )
                                 }
                             }
+                            DateSeparator(dateText = "Today")
+                        }
+
+                        items(
+                            items = uiState.messages,
+                            key = { it.id },
+                            contentType = { "message_item" }
+                        ) { msg ->
+                            val isOutgoing = msg.isMine
+                            MessageBubble(
+                                message = msg,
+                                isOutgoing = isOutgoing,
+                                onReactionClick = { emoji -> onReaction(msg.id, emoji) },
+                                onReplyClick = { onReply(msg) },
+                                onDeleteClick = { onDelete(msg.id) },
+                                onCopyClick = {
+                                    SecurityRepository.copyWithAutoClear(
+                                        context = context,
+                                        label = "Jayra message",
+                                        text = msg.text,
+                                        scope = scope
+                                    )
+                                },
+                                onForwardClick = { onForwardMessage(chatId, msg.id) },
+                                onToggleChecklistItem = { itemId ->
+                                    onToggleChecklistItem(msg.id, itemId)
+                                },
+                                onReactionLongClick = { emoji ->
+                                    reactionDetail = msg to emoji
+                                },
+                                onFailedStatusClick = {
+                                    val reason = msg.errorMessage ?: when (msg.status) {
+                                        com.jayra.app.model.MessageStatus.FAILED_ENCRYPTION ->
+                                            "Gagal mengenkripsi pesan."
+                                        com.jayra.app.model.MessageStatus.FAILED_NETWORK ->
+                                            "Gagal terhubung ke server."
+                                        else -> "Gagal mengirim pesan."
+                                    }
+                                    Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+                                },
+                                onResendClick = { onRetrySend(msg.id) }
+                            )
+                        }
+
+                        if (uiState.isTyping) {
+                            item {
+                                TypingIndicatorBubble()
+                            }
+                        }
+
+                        item {
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
                             if (identityChanged) {
                                 androidx.compose.material3.Surface(
                                     shape = RoundedCornerShape(16.dp),
@@ -684,7 +755,8 @@ fun ChatRoomContent(
                                         com.jayra.app.ui.theme.IOSYellow.copy(alpha = 0.65f)
                                     ),
                                     modifier = Modifier
-                                        .fillMaxWidth()
+                                        .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -769,60 +841,6 @@ fun ChatRoomContent(
                                     }
                                 }
                             }
-                            DateSeparator(dateText = "Today")
-                        }
-
-                        items(
-                            items = uiState.messages,
-                            key = { it.id },
-                            contentType = { "message_item" }
-                        ) { msg ->
-                            val isOutgoing = msg.isMine
-                            MessageBubble(
-                                message = msg,
-                                isOutgoing = isOutgoing,
-                                onReactionClick = { emoji -> onReaction(msg.id, emoji) },
-                                onReplyClick = { onReply(msg) },
-                                onDeleteClick = { onDelete(msg.id) },
-                                onCopyClick = {
-                                    SecurityRepository.copyWithAutoClear(
-                                        context = context,
-                                        label = "Jayra message",
-                                        text = msg.text,
-                                        scope = scope
-                                    )
-                                },
-                                onForwardClick = { onForwardMessage(chatId, msg.id) },
-                                onToggleChecklistItem = { itemId ->
-                                    onToggleChecklistItem(msg.id, itemId)
-                                },
-                                onReactionLongClick = { emoji ->
-                                    reactionDetail = msg to emoji
-                                },
-                                onFailedStatusClick = {
-                                    val reason = msg.errorMessage ?: when (msg.status) {
-                                        com.jayra.app.model.MessageStatus.FAILED_ENCRYPTION ->
-                                            "Gagal mengenkripsi pesan."
-                                        com.jayra.app.model.MessageStatus.FAILED_NETWORK ->
-                                            "Gagal terhubung ke server."
-                                        else -> "Gagal mengirim pesan."
-                                    }
-                                    Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
-                                },
-                                onResendClick = { onRetrySend(msg.id) }
-                            )
-                        }
-
-                        if (uiState.isTyping) {
-                            item {
-                                TypingIndicatorBubble()
-                            }
-                        }
-
-                        item {
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
-                    }
                 }
             }
 

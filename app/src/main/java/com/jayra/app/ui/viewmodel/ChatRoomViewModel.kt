@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -191,7 +192,9 @@ class ChatRoomViewModel @JvmOverloads constructor(
     }
 
     fun loadMessages(chatId: String) {
-        _uiState.value = ChatRoomUiState.Loading
+        // Offline-first: do NOT force Loading over cached Room messages.
+        // The collector below seeds from the Room cache first and only shows
+        // Loading when the cache is actually empty (no bubble flicker).
         val contact = contactRepository.getContactById(chatId)
         cachedContact = contact
         val appContext = getApplication<Application>().applicationContext
@@ -211,6 +214,16 @@ class ChatRoomViewModel @JvmOverloads constructor(
         messagesCollectionJob?.cancel()
         messagesCollectionJob = viewModelScope.launch {
             try {
+                // Seed instantly from Room (local cache) before collecting the
+                // live flow: cached bubbles render immediately, network sync
+                // continues in realtimeSyncJob above without clearing them.
+                val cached = chatRepository.getMessages(chatId).first()
+                if (cached.isEmpty()) {
+                    _uiState.value = ChatRoomUiState.Loading
+                } else {
+                    allMessagesForChat = cached
+                    applyTopicFilterAndEmitState()
+                }
                 chatRepository.getMessages(chatId).collect { messages ->
                     if (isFirstEmission) {
                         isFirstEmission = false
@@ -451,5 +464,6 @@ class ChatRoomViewModel @JvmOverloads constructor(
         messagesCollectionJob?.cancel()
         realtimeSyncJob?.cancel()
         typingJob?.cancel()
+        peerPresenceJob?.cancel()
     }
 }
