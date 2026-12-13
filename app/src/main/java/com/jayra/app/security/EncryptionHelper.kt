@@ -75,10 +75,16 @@ object EncryptionHelper {
         val secretKey = getSecretKey()
             ?: throw IllegalStateException("AndroidKeyStore master key unavailable")
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
-        val spec = GCMParameterSpec(TAG_LENGTH, iv)
+        val ivBytes = runCatching { Base64.decode(ivBase64, Base64.NO_WRAP) }
+            .getOrElse { throw IllegalStateException("IV bukan Base64 valid", it) }
+        val cipherBytes = runCatching { Base64.decode(cipherTextBase64, Base64.NO_WRAP) }
+            .getOrElse { throw IllegalStateException("Ciphertext bukan Base64 valid", it) }
+        require(ivBytes.size == 12) { "IV tidak valid: ${ivBytes.size} byte (wajib 12)" }
+        require(cipherBytes.size >= TAG_LENGTH / 8) {
+            "Ciphertext terlalu pendek: ${cipherBytes.size} byte (minimum ${TAG_LENGTH / 8} byte tag)"
+        }
+        val spec = GCMParameterSpec(TAG_LENGTH, ivBytes)
         cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
-        val cipherBytes = Base64.decode(cipherTextBase64, Base64.NO_WRAP)
         val decryptedBytes = cipher.doFinal(cipherBytes)
         return String(decryptedBytes, Charsets.UTF_8)
     }
@@ -104,12 +110,16 @@ object EncryptionHelper {
     }
 
     fun getEncryptedPref(context: Context, key: String): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cipher = prefs.getString("${key}_cipher", null) ?: return null
+        val iv = prefs.getString("${key}_iv", null) ?: return null
         return try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val cipher = prefs.getString("${key}_cipher", null) ?: return null
-            val iv = prefs.getString("${key}_iv", null) ?: return null
             decrypt(cipher, iv)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // Data exists but cannot be decrypted (e.g. AndroidKeyStore key
+            // rotated/invalidated): make it loud instead of silently
+            // treating the value as absent and regenerating over it.
+            android.util.Log.e("CHAT_ERROR", "getEncryptedPref gagal decrypt key=$key: ${e.message}", e)
             null
         }
     }

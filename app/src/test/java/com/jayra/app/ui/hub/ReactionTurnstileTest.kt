@@ -125,6 +125,9 @@ class ReactionTurnstileTest {
         assertTrue(js, normalized.contains("emoji:\"❤️,👍\""))
         assertTrue(js, js.contains("AndroidBridge.onApiSuccess"))
         assertTrue(js, js.contains("AndroidBridge.onApiError"))
+        // Form-encoded body per current API contract.
+        assertTrue(js, js.contains("application/x-www-form-urlencoded"))
+        assertTrue(js, js.contains("new URLSearchParams"))
 
         // Double quotes in user input must be escaped, not injected raw
         // (JSONObject.quote escapes them, so the JS string cannot break out).

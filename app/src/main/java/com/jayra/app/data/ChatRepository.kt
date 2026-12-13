@@ -310,13 +310,33 @@ class ChatRepository(
 
     fun ensureRealtimeChatSync() {
         val db = firestore ?: return
-        val uid = auth?.currentUser?.uid ?: return
+        val firebaseUser = auth?.currentUser
+        if (firebaseUser == null) {
+            // Never register Firestore listeners while signed out: they only
+            // produce misleading PERMISSION_DENIED spam. Surface a clear
+            // auth error instead (banner shows the raw message).
+            reportSyncError(IllegalStateException("Belum login: pengguna Firebase belum ter-autentikasi"))
+            return
+        }
+        val uid = firebaseUser.uid
         if (chatSyncUid == uid && chatSyncListener != null) return
         chatSyncUid = uid
         chatSyncListener?.remove()
         JayraApp.appContextOrNull()?.let { appCtx ->
             scope.launch(Dispatchers.IO) {
                 try {
+                    // Proactively refresh the ID token (cached if still
+                    // valid) so sync does not run with an expired token,
+                    // which Firestore rejects as PERMISSION_DENIED.
+                    runCatching {
+                        com.google.android.gms.tasks.Tasks.await(
+                            firebaseUser.getIdToken(false),
+                            10,
+                            java.util.concurrent.TimeUnit.SECONDS
+                        )
+                    }.onFailure {
+                        Log.e("CHAT_ERROR", it.message ?: it.toString(), it)
+                    }
                     JayraSignalManager.ensureKeysPublished(appCtx, uid, db)
                     if (JayraSignalManager.hasLocalVaultSecret(uid, appCtx)) {
                         retryDecryptLockedMessages()
@@ -1098,6 +1118,12 @@ class ChatRepository(
     fun observeRealtimeMessages(rawChatId: String): Flow<List<Message>> = callbackFlow {
         val chatId = resolveCanonicalChatId(rawChatId)
         if (firestore == null || chatId.isBlank()) {
+            trySend(emptyList())
+            awaitClose {}
+            return@callbackFlow
+        }
+        if (auth?.currentUser == null) {
+            reportSyncError(IllegalStateException("Belum login: pengguna Firebase belum ter-autentikasi"))
             trySend(emptyList())
             awaitClose {}
             return@callbackFlow

@@ -203,9 +203,27 @@ object JayraSignalManager {
         ivB64: String,
         context: Context? = JayraApp.appContextOrNull()
     ): ByteArray {
+        val (cipherBytes, ivBytes) = decodeGcmCiphertext(cipherB64, ivB64, "Vault")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, deriveAccountVaultKey(uid, context), GCMParameterSpec(128, unb64(ivB64)))
-        return cipher.doFinal(unb64(cipherB64))
+        cipher.init(Cipher.DECRYPT_MODE, deriveAccountVaultKey(uid, context), GCMParameterSpec(128, ivBytes))
+        return cipher.doFinal(cipherBytes)
+    }
+
+    /**
+     * Validates GCM ciphertext/IV lengths before touching Cipher, converting
+     * opaque provider errors (e.g. IllegalBlockSizeException on truncated
+     * input) into a diagnosable message with the actual sizes.
+     */
+    private fun decodeGcmCiphertext(cipherB64: String, ivB64: String, label: String): Pair<ByteArray, ByteArray> {
+        val cipherBytes = runCatching { unb64(cipherB64) }
+            .getOrElse { throw IllegalStateException("$label ciphertext bukan Base64 valid", it) }
+        val ivBytes = runCatching { unb64(ivB64) }
+            .getOrElse { throw IllegalStateException("$label IV bukan Base64 valid", it) }
+        require(ivBytes.size == 12) { "$label IV tidak valid: ${ivBytes.size} byte (wajib 12)" }
+        require(cipherBytes.size >= 16) {
+            "$label ciphertext terlalu pendek: ${cipherBytes.size} byte (minimum 16 byte tag)"
+        }
+        return cipherBytes to ivBytes
     }
 
     /**
@@ -350,9 +368,10 @@ object JayraSignalManager {
         mac.init(SecretKeySpec("JAYRA_RECIPIENT_VAULT_V1".toByteArray(Charsets.UTF_8), "HmacSHA256"))
         val aesKey = SecretKeySpec(mac.doFinal(shared), "AES")
 
+        val (cipherBytes, ivBytes) = decodeGcmCiphertext(cipherB64, ivB64, "RecipientVault")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, aesKey, GCMParameterSpec(128, unb64(ivB64)))
-        val plainBytes = cipher.doFinal(unb64(cipherB64))
+        cipher.init(Cipher.DECRYPT_MODE, aesKey, GCMParameterSpec(128, ivBytes))
+        val plainBytes = cipher.doFinal(cipherBytes)
         return String(plainBytes, Charsets.UTF_8)
     }
 
@@ -1159,6 +1178,24 @@ object JayraSignalManager {
         }.getOrDefault(false)
     }
 
+    private fun resetSessionForPeer(appCtx: Context, myUid: String, targetUid: String) {
+        runCatching {
+            val s = getOrCreateStore(appCtx, myUid)
+            val devId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_PEER_DEVID_PREFIX}${myUid}_$targetUid")
+                ?.toIntOrNull()?.takeIf { isValidDeviceId(it) } ?: 1
+            val addr = SignalProtocolAddress(targetUid, devId)
+            if (s.containsSession(addr)) s.deleteSession(addr)
+            EncryptionHelper.removeEncryptedPref(
+                appCtx,
+                "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
+            )
+            EncryptionHelper.removeEncryptedPref(
+                appCtx,
+                "${PREF_BUNDLE_FP_PREFIX}${myUid}_$targetUid"
+            )
+        }
+    }
+
     suspend fun encryptForUser(
         context: Context,
         myUid: String,
@@ -1166,6 +1203,27 @@ object JayraSignalManager {
         plainText: String,
         firestore: FirebaseFirestore
     ): Pair<String, Int> = mutex.withLock {
+        try {
+            encryptForUserLocked(context, myUid, targetUid, plainText, firestore)
+        } catch (e: Exception) {
+            // Corrupted/stale session state can surface from the native
+            // Signal layer as opaque crypto errors (e.g.
+            // IllegalBlockSizeException). Reset the peer session and retry
+            // once with a fresh PQXDH handshake (latest bundle/keys)
+            // instead of failing the send permanently.
+            Log.e("CHAT_ERROR", e.message ?: e.toString(), e)
+            resetSessionForPeer(context.applicationContext, myUid, targetUid)
+            encryptForUserLocked(context, myUid, targetUid, plainText, firestore)
+        }
+    }
+
+    private suspend fun encryptForUserLocked(
+        context: Context,
+        myUid: String,
+        targetUid: String,
+        plainText: String,
+        firestore: FirebaseFirestore
+    ): Pair<String, Int> {
         val appCtx = context.applicationContext
         val s = getOrCreateStore(appCtx, myUid)
 
@@ -1329,7 +1387,7 @@ object JayraSignalManager {
         val cipher = SessionCipher(s, addr)
         val encrypted = cipher.encrypt(plainText.toByteArray(Charsets.UTF_8))
         persistSession(appCtx, myUid, s, addr)
-        Pair(b64(encrypted.serialize()), encrypted.type)
+        return Pair(b64(encrypted.serialize()), encrypted.type)
     }
 
     suspend fun decryptFromUser(

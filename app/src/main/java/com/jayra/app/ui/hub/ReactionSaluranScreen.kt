@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,8 +70,8 @@ internal fun buildReactionFetchJs(url: String, emoji: String): String {
     val urlJson = JSONObject.quote(url.trim())
     val emojiJson = JSONObject.quote(emoji.trim())
     return "(function(){fetch('$REACTION_API_URL',{method:'POST'," +
-        "headers:{'Content-Type':'application/json'}," +
-        "body:JSON.stringify({url:$urlJson,emoji:$emojiJson})})" +
+        "headers:{'Content-Type':'application/x-www-form-urlencoded'}," +
+        "body:new URLSearchParams({url:$urlJson,emoji:$emojiJson}).toString()})" +
         ".then(async res=>{const text=await res.text();let data={};" +
         "try{data=text?JSON.parse(text):{};}catch(e){}" +
         "if(!res.ok){throw new Error('API Error: '+res.status+' '+String(text).slice(0,300));}" +
@@ -190,14 +189,21 @@ fun ReactionSaluranScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
         Text(
-            text = "Verifikasi Cloudflare berjalan otomatis di latar belakang. Tombol kirim aktif setelah token diterima.",
+            text = "Verifikasi Turnstile",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Centang kotak “Verifikasi bahwa Anda adalah manusia” di dalam kotak di bawah ini. Tombol kirim aktif setelah verifikasi berhasil.",
             fontSize = 12.sp,
             color = Color(0xFF8E8E93)
         )
         Spacer(modifier = Modifier.height(8.dp))
-        // Ghost (headless) WebView: invisible, but fully loaded with JS +
-        // DOM storage so Cloudflare can issue a Turnstile token and the
-        // same-origin fetch() below runs inside its page context.
+        // Visible WebView (manual Turnstile): the user taps the checkbox
+        // themselves; the watcher script only observes the resulting
+        // cf-turnstile-response token, it never clicks anything.
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
@@ -219,13 +225,15 @@ fun ReactionSaluranScreen(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(1.dp)
-                .alpha(0f)
+                .height(150.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White)
+                .border(1.dp, Color(0xFF2C2C2E), RoundedCornerShape(14.dp))
         )
         if (!canSubmit && !isLoading) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Menunggu verifikasi otomatis…",
+                text = "Menunggu Anda menyelesaikan verifikasi di kotak atas…",
                 fontSize = 12.sp,
                 color = Color(0xFF6E6E73)
             )
