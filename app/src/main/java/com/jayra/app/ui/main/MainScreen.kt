@@ -940,6 +940,7 @@ private fun MainNavigationGraph(
                         "komik" -> navController.navigate("komik_home")
                         "donghua" -> navController.navigate("donghua_home")
                         "donghub" -> navController.navigate("donghub_home")
+                        "reaction_saluran" -> navController.navigate("reaction_saluran")
                     }
                 }
             )
@@ -971,6 +972,11 @@ private fun MainNavigationGraph(
                 onDonghubClick = { url ->
                     navController.navigate("donghub_detail?url=$url")
                 }
+            )
+        }
+        composable("reaction_saluran") {
+            com.jayra.app.ui.hub.ReactionSaluranScreen(
+                onBack = { navController.popBackStack() }
             )
         }
 

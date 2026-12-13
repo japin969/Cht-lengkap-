@@ -1,5 +1,6 @@
 package com.jayra.app.model
 
+import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
 
 enum class ChatFilter(val label: String) {
@@ -28,6 +29,7 @@ enum class MessageType {
     CHECKLIST
 }
 
+@Keep
 enum class CallType {
     INCOMING,
     OUTGOING,
@@ -145,6 +147,8 @@ data class GroupPermissions(
 )
 
 @Immutable
+@Keep
+@com.google.firebase.firestore.IgnoreExtraProperties
 data class Group(
     val id: String = "",
     val name: String = "",
@@ -180,6 +184,8 @@ data class Group(
 }
 
 @Immutable
+@Keep
+@com.google.firebase.firestore.IgnoreExtraProperties
 data class Channel(
     val id: String = "",
     val name: String = "",
@@ -198,6 +204,8 @@ data class Channel(
 )
 
 @Immutable
+@Keep
+@com.google.firebase.firestore.IgnoreExtraProperties
 data class User(
     val id: String = "",
     val name: String = "",
@@ -210,6 +218,13 @@ data class User(
     val isAppLockEnabled: Boolean = false,
     val language: String = "Indonesia",
     val isOnline: Boolean = false,
+    // PresenceManager stores `lastSeen` as a server Timestamp in the same
+    // users/{uid} document, which Firestore cannot convert to Long during
+    // toObject(User) ("Failed to convert a value of type ...Timestamp to long").
+    // Presence is read separately via getTimestamp() in observePresence(),
+    // so this local-only property is excluded from Firestore mapping.
+    @field:com.google.firebase.firestore.Exclude
+    @get:com.google.firebase.firestore.Exclude
     val lastSeen: Long = System.currentTimeMillis(),
     val lastSeenFormatted: String = "online",
     val contacts: List<String> = emptyList(),
@@ -218,6 +233,8 @@ data class User(
 )
 
 @Immutable
+@Keep
+@com.google.firebase.firestore.IgnoreExtraProperties
 data class CallLog(
     val id: String = "",
     val callId: String = id,
@@ -810,6 +827,7 @@ sealed interface AuthUiState {
     data class Error(val message: String) : AuthUiState
 }
 
+@Keep
 @com.google.firebase.firestore.IgnoreExtraProperties
 data class UserAccount(
     @com.google.firebase.firestore.DocumentId val id: String = "",
@@ -972,6 +990,7 @@ data class RichTextEditorConfig(
 // ================= FASE 22: COMMUNITIES & TOPIC TABS =================
 
 @Immutable
+@Keep
 @com.google.firebase.firestore.IgnoreExtraProperties
 data class Community(
     val id: String = "",
@@ -1029,6 +1048,7 @@ data class CommunitiesStrings(
 // ================= FASE 23: STORY ALBUMS =================
 
 @Immutable
+@Keep
 @com.google.firebase.firestore.IgnoreExtraProperties
 data class Story(
     val id: String = "",
@@ -1100,6 +1120,7 @@ data class StoryStrings(
 // ================= FASE 24: NOTES FOR CONTACTS & BIRTHDAYS =================
 
 @Immutable
+@Keep
 @com.google.firebase.firestore.IgnoreExtraProperties
 data class ContactNote(
     val contactId: String = "",

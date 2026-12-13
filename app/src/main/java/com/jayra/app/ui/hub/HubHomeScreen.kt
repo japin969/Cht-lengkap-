@@ -215,6 +215,7 @@ private fun CategoryThumb(category: HubCategory) {
                     HubCategoryStyle.DONGHUA -> drawDonghuaIllustration()
                     HubCategoryStyle.DONGHUB -> drawDonghubIllustration()
                     HubCategoryStyle.WINBU -> drawWinbuIllustration()
+                    HubCategoryStyle.REACTION -> drawReactionIllustration()
                 }
             }
 
@@ -444,6 +445,45 @@ private fun DrawScope.drawWinbuIllustration() {
         close()
     }
     drawPath(play, color = Color.White)
+}
+
+private fun DrawScope.drawReactionIllustration() {
+    val w = size.width
+    val h = size.height
+    // Latar hijau lembut khas WhatsApp dengan gelembung chat putih
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFFD8F3DC), Color(0xFFFFFFFF), Color(0xFFB7E4C7))
+        )
+    )
+    val bubbleColor = Color(0xFF25D366)
+    drawRoundRect(
+        color = bubbleColor,
+        topLeft = Offset(w * 0.16f, h * 0.22f),
+        size = Size(w * 0.68f, h * 0.52f),
+        cornerRadius = CornerRadius(18f, 18f)
+    )
+    // Ekor gelembung
+    val tail = Path().apply {
+        moveTo(w * 0.24f, h * 0.72f)
+        lineTo(w * 0.18f, h * 0.90f)
+        lineTo(w * 0.42f, h * 0.73f)
+        close()
+    }
+    drawPath(tail, color = bubbleColor)
+    // Hati reaction di dalam gelembung
+    val heart = Color(0xFFFF3B5C)
+    val cx = w * 0.5f
+    val cy = h * 0.46f
+    val r = w * 0.13f
+    drawCircle(heart, radius = r * 0.62f, center = Offset(cx - r * 0.55f, cy - r * 0.35f))
+    drawCircle(heart, radius = r * 0.62f, center = Offset(cx + r * 0.55f, cy - r * 0.35f))
+    val heartPath = Path().apply {
+        moveTo(cx - r * 1.12f, cy - r * 0.1f)
+        quadraticBezierTo(cx, cy + r * 1.25f, cx + r * 1.12f, cy - r * 0.1f)
+        close()
+    }
+    drawPath(heartPath, color = heart)
 }
 
 @Composable

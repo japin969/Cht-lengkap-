@@ -111,6 +111,23 @@ class ChatReceiptsTest {
                 lastReceiptId = firstArg()
                 receiptDoc
             }
+            every { get() } answers {
+                val docs = serverReceipts.map { (msgId, fields) ->
+                    mockk<com.google.firebase.firestore.QueryDocumentSnapshot> {
+                        every { id } returns msgId
+                        every { getTimestamp(any<String>()) } answers {
+                            if (fields.containsKey(firstArg<String>())) {
+                                com.google.firebase.Timestamp(java.util.Date(1_000L))
+                            } else {
+                                null
+                            }
+                        }
+                    }
+                }
+                mockk<com.google.firebase.firestore.QuerySnapshot> {
+                    every { documents } returns docs
+                }.let { Tasks.forResult(it) }
+            }
         }
 
         val chatDoc = mockk<DocumentReference> {
@@ -238,6 +255,69 @@ class ChatReceiptsTest {
             MessageStatus.READ.name,
             dbA.messageDao().getMessageById(chatId, sent.id)?.status
         )
+    }
+
+    /**
+     * Chat-list tick catch-up: syncReceipts (one-shot receipts fetch used from
+     * the list screen, where no realtime receipts listener runs) upgrades the
+     * latest outgoing message SENT -> DELIVERED -> READ in Room, which also
+     * syncs the chat-row preview status.
+     */
+    @Test
+    fun testSyncReceiptsUpgradesListTickWithoutOpeningChat() = runBlocking {
+        insertChatRow(dbA, uidB, "Bob")
+        val sent = repoA.sendMessage(chatId = chatId, text = "Halo dari A")
+        assertEquals(MessageStatus.SENT.name, dbA.messageDao().getMessageById(chatId, sent.id)?.status)
+
+        // Peer delivered + read on their device (server-side receipts only;
+        // A never opens the room, so applyReceiptStatus via listener never runs).
+        repoB.writeReceipt(chatId, sent.id, delivered = true, read = false)
+        repoA.syncReceipts(chatId)
+        assertEquals(
+            MessageStatus.DELIVERED.name,
+            dbA.messageDao().getMessageById(chatId, sent.id)?.status
+        )
+
+        repoB.writeReceipt(chatId, sent.id, delivered = true, read = true)
+        repoA.syncReceipts(chatId)
+        assertEquals(
+            MessageStatus.READ.name,
+            dbA.messageDao().getMessageById(chatId, sent.id)?.status
+        )
+        assertEquals(
+            MessageStatus.READ.name,
+            dbA.chatDao().getAllChats().first().single().lastMessageStatus
+        )
+    }
+
+    /**
+     * Auto-trust notice: when encryptForUser auto-trusts a changed peer
+     * identity (flag set), sendMessage must insert exactly one centered
+     * system notice into Room and clear the flag — no manual trust button,
+     * no UntrustedIdentityException reaching the UI.
+     */
+    @Test
+    fun testAutoTrustedIdentityInsertsSystemNoticeOnce() = runBlocking {
+        insertChatRow(dbA, uidB, "Bob")
+        var identityChangedFlag = true
+        every { JayraSignalManager.hasIdentityChanged(any(), any(), any()) } answers { identityChangedFlag }
+        every { JayraSignalManager.acknowledgeIdentityChange(any(), any(), any()) } answers {
+            identityChangedFlag = false
+            Unit
+        }
+
+        repoA.sendMessage(chatId = chatId, text = "halo")
+
+        val afterFirst = dbA.messageDao().getMessagesForChat(chatId).first()
+        val notices = afterFirst.filter { !it.systemText.isNullOrBlank() }
+        assertEquals(1, notices.size)
+        assertTrue(notices.single().systemText!!.contains("Kode keamanan berubah"))
+        assertEquals("system", notices.single().senderId)
+
+        // Flag was acknowledged: a second send must not duplicate the notice.
+        repoA.sendMessage(chatId = chatId, text = "kedua")
+        val afterSecond = dbA.messageDao().getMessagesForChat(chatId).first()
+        assertEquals(1, afterSecond.count { !it.systemText.isNullOrBlank() })
     }
 
     /**

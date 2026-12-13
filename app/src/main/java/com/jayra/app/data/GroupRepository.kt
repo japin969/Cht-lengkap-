@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import com.jayra.app.model.Group
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -77,7 +79,9 @@ class GroupRepository(
                         trySend(fallback)
                         return@addSnapshotListener
                     }
-                    val remote = snapshot.toObject(Group::class.java)?.copy(id = snapshot.id)
+                    val remote = runCatching { snapshot.toObject(Group::class.java) }
+                        .onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                        .getOrNull()?.copy(id = snapshot.id)
                     if (remote != null) {
                         trySend(remote)
                     } else {
@@ -122,7 +126,7 @@ class GroupRepository(
         }
         try {
             firestore?.collection("groups")?.document(groupId)?.update("muted", muted)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun updateCustomNotification(groupId: String, enabled: Boolean) {
@@ -132,7 +136,7 @@ class GroupRepository(
         }
         try {
             firestore?.collection("groups")?.document(groupId)?.update("customNotification", enabled)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun updateLocked(groupId: String, locked: Boolean) {
@@ -142,7 +146,7 @@ class GroupRepository(
         }
         try {
             firestore?.collection("groups")?.document(groupId)?.update("locked", locked)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun updateDescription(groupId: String, description: String) {
@@ -152,7 +156,7 @@ class GroupRepository(
         }
         try {
             firestore?.collection("groups")?.document(groupId)?.update("description", description)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun leaveGroup(groupId: String, userId: String) {
@@ -166,7 +170,7 @@ class GroupRepository(
         try {
             firestore?.collection("groups")?.document(groupId)
                 ?.update("members", FieldValue.arrayRemove(userId))
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun addMembers(groupId: String, userIds: List<String>) {
@@ -182,7 +186,7 @@ class GroupRepository(
         try {
             firestore?.collection("groups")?.document(groupId)
                 ?.update("members", FieldValue.arrayUnion(*userIds.toTypedArray()))
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun removeMember(groupId: String, userId: String) {
@@ -200,7 +204,7 @@ class GroupRepository(
         try {
             firestore?.collection("groups")?.document(groupId)
                 ?.update("members", FieldValue.arrayRemove(userId))
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun toggleAdmin(groupId: String, userId: String) {
@@ -214,7 +218,7 @@ class GroupRepository(
             val currentAdmins = _localGroups.value[groupId]?.adminIds ?: emptyList()
             firestore?.collection("groups")?.document(groupId)
                 ?.update("adminIds", currentAdmins)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun createGroup(
@@ -294,7 +298,7 @@ class GroupRepository(
                 updates["avatarUrl"] = avatarUrl
             }
             firestore?.collection("groups")?.document(groupId)?.update(updates)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun updateGroupPermission(groupId: String, permissionKey: String, role: String) {
@@ -307,7 +311,7 @@ class GroupRepository(
         try {
             firestore?.collection("groups")?.document(groupId)
                 ?.update("permissions.$permissionKey", role)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun updateSensitiveContent(groupId: String, enabled: Boolean) {
@@ -318,7 +322,7 @@ class GroupRepository(
         try {
             firestore?.collection("groups")?.document(groupId)
                 ?.update("sensitiveContent", enabled)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun updateDisappearingDuration(groupId: String, duration: String) {
@@ -329,7 +333,7 @@ class GroupRepository(
         try {
             firestore?.collection("groups")?.document(groupId)
                 ?.update("disappearingDuration", duration)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     suspend fun deleteGroup(groupId: String) {
@@ -338,7 +342,7 @@ class GroupRepository(
         }
         try {
             firestore?.collection("groups")?.document(groupId)?.delete()
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 }
 

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -803,11 +804,16 @@ fun ChatRowContent(
                         fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                         color = if (chat.hasDraft) IOSRed else if (com.jayra.app.ui.theme.LocalJayraDarkTheme.current) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f)
                     )
-                    when (chat.lastMessageStatus) {
-                        MessageStatus.SENT -> Icon(Icons.Rounded.Check, null, tint = IOSGray2, modifier = Modifier.size(14.dp))
-                        MessageStatus.DELIVERED -> Icon(Icons.Rounded.DoneAll, null, tint = Color(0xFF8E8E93), modifier = Modifier.size(14.dp))
-                        MessageStatus.READ -> Icon(Icons.Rounded.DoneAll, null, tint = IOSBlue, modifier = Modifier.size(14.dp))
-                        else -> {}
+                    // Receipt ticks are sender-side only: incoming previews show
+                    // just the unread badge, never a check mark.
+                    if (chat.lastMessageIsOutgoing && !chat.hasDraft) {
+                        when (chat.lastMessageStatus) {
+                            MessageStatus.SENDING -> Icon(Icons.Rounded.Schedule, null, tint = IOSGray2, modifier = Modifier.size(14.dp))
+                            MessageStatus.SENT -> Icon(Icons.Rounded.Check, null, tint = IOSGray2, modifier = Modifier.size(14.dp))
+                            MessageStatus.DELIVERED -> Icon(Icons.Rounded.DoneAll, null, tint = Color(0xFF8E8E93), modifier = Modifier.size(14.dp))
+                            MessageStatus.READ -> Icon(Icons.Rounded.DoneAll, null, tint = IOSBlue, modifier = Modifier.size(14.dp))
+                            else -> {}
+                        }
                     }
                     if (chat.unreadCount > 0) {
                         Spacer(Modifier.width(8.dp))

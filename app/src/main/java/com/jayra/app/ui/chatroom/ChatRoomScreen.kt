@@ -76,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -265,6 +266,8 @@ fun ChatRoomContent(
     var reactionDetail by remember { mutableStateOf<Pair<Message, String>?>(null) }
     val listState = rememberLazyListState()
     var initialPositioned by remember(chatId) { mutableStateOf(false) }
+
+    // (Screenshot blocking intentionally disabled: users may capture chats.)
     var pendingOlderAnchor by remember(chatId) {
         mutableStateOf<Triple<Int, Int, Int>?>(null)
     }
@@ -634,7 +637,7 @@ fun ChatRoomContent(
                                 com.jayra.app.security.JayraSignalManager.hasIdentityChanged(context, myUid, peerUid)
                         )
                     }
-                    var isTrustingKey by remember { mutableStateOf(false) }
+
                     if (showE2EESheet) {
                         E2EESecuritySheet(chatId = chatId, onDismiss = { showE2EESheet = false })
                     }
@@ -642,6 +645,9 @@ fun ChatRoomContent(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
+                            // Hidden until the initial scroll-to-bottom lands, so
+                            // the list never flashes the oldest messages at top.
+                            .alpha(if (initialPositioned) 1f else 0f)
                             .padding(horizontal = 8.dp),
                         verticalArrangement = Arrangement.Top
                     ) {
@@ -673,100 +679,6 @@ fun ChatRoomContent(
                                         fontSize = 12.sp,
                                         color = com.jayra.app.ui.theme.IOSSecondaryLabelDark
                                     )
-                                }
-                            }
-                            if (identityChanged) {
-                                androidx.compose.material3.Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (isDark) Color(0xFF2C2208) else Color(0xFFFFF8E1),
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        0.75.dp,
-                                        com.jayra.app.ui.theme.IOSYellow.copy(alpha = 0.65f)
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Lock,
-                                                contentDescription = null,
-                                                tint = com.jayra.app.ui.theme.IOSYellow,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = "Kode keamanan Anda dengan $contactName telah berubah.",
-                                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (isDark) Color(0xFFFFF3CD) else Color(0xFF3A2E00),
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = "Ini mungkin terjadi karena $contactName menginstal ulang Jayra atau mengganti perangkat. Verifikasi atau percayai kunci baru untuk melanjutkan chat.",
-                                            fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp,
-                                            color = if (isDark) Color(0xFFE5D4A1) else Color(0xFF5C4B12)
-                                        )
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-                                        ) {
-                                            androidx.compose.material3.OutlinedButton(
-                                                onClick = { showE2EESheet = true },
-                                                shape = RoundedCornerShape(10.dp),
-                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Lihat Kode",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-                                                )
-                                            }
-                                            androidx.compose.material3.Button(
-                                                enabled = !isTrustingKey,
-                                                onClick = {
-                                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                                        isTrustingKey = true
-                                                        val fs = runCatching { com.google.firebase.firestore.FirebaseFirestore.getInstance() }.getOrNull()
-                                                        com.jayra.app.security.JayraSignalManager.trustLatestIdentity(context, myUid, peerUid, fs)
-                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                                            identityChanged = false
-                                                            isTrustingKey = false
-                                                            val failedText = uiState.messages.lastOrNull {
-                                                                it.isMine && (
-                                                                    it.status == MessageStatus.FAILED ||
-                                                                        it.status == MessageStatus.FAILED_ENCRYPTION
-                                                                    )
-                                                            }?.text
-                                                            if (!failedText.isNullOrBlank()) {
-                                                                onSendMessage(failedText)
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                                    containerColor = Color(0xFF34C759),
-                                                    contentColor = Color.White
-                                                ),
-                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (isTrustingKey) "Memproses..." else "Percayai",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
                             DateSeparator(dateText = "Today")
@@ -809,7 +721,8 @@ fun ChatRoomContent(
                                     }
                                     Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
                                 },
-                                onResendClick = { onRetrySend(msg.id) }
+                                onResendClick = { onRetrySend(msg.id) },
+                                onSystemMessageClick = { showE2EESheet = true }
                             )
                         }
 
@@ -823,6 +736,71 @@ fun ChatRoomContent(
                             Spacer(modifier = Modifier.height(8.dp))
                         }
                     }
+                            if (identityChanged) {
+                                androidx.compose.material3.Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isDark) Color(0xFF2C2208) else Color(0xFFFFF8E1),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        0.75.dp,
+                                        com.jayra.app.ui.theme.IOSYellow.copy(alpha = 0.65f)
+                                    ),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = com.jayra.app.ui.theme.IOSYellow,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Kode keamanan Anda dengan $contactName telah berubah.",
+                                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isDark) Color(0xFFFFF3CD) else Color(0xFF3A2E00),
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Ini mungkin terjadi karena $contactName menginstal ulang Jayra atau mengganti perangkat. Kunci baru telah dipercaya otomatis agar chat tetap berjalan — verifikasi kode keamanan bila Anda ragu.",
+                                            fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            color = if (isDark) Color(0xFFE5D4A1) else Color(0xFF5C4B12)
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                                        ) {
+                                            androidx.compose.material3.OutlinedButton(
+                                                onClick = { showE2EESheet = true },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Lihat Kode",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+                                                )
+                                            }
+                                            // No manual "Percayai" button: identity
+                                            // changes are auto-trusted in the
+                                            // background (TOFU) by JayraSignalManager
+                                            // and surfaced as a system notice in the
+                                            // chat. This banner is informational only.
+                                        }
+                                    }
+                                }
+                            }
                 }
             }
 

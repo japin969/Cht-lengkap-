@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import android.content.Context
 import com.jayra.app.JayraApp
 import com.jayra.app.model.NotificationSettings
@@ -168,7 +170,9 @@ class UserRepository(
                     if (error != null || snapshot == null || !snapshot.exists()) {
                         return@addSnapshotListener
                     }
-                    val remote = snapshot.toObject(User::class.java) ?: return@addSnapshotListener
+                    val remote = runCatching { snapshot.toObject(User::class.java) }
+                        .onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                        .getOrNull() ?: return@addSnapshotListener
                     _currentUser.update { cached ->
                         val sameUser = cached.id == snapshot.id
                         val resolvedUsername = remote.username.trim().removePrefix("@").lowercase()
@@ -273,7 +277,7 @@ class UserRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-            } catch (_: Exception) {}
+            } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
         }
     }
 
@@ -281,7 +285,7 @@ class UserRepository(
         _currentUser.update { it.copy(avatarUrl = photoUrl) }
         try {
             firestore?.collection("users")?.document(currentUserId)?.update("avatarUrl", photoUrl)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     fun setAppLock(enabled: Boolean) {
@@ -306,7 +310,7 @@ class UserRepository(
         _privacySettings.update { it.copy(disappearingDuration = duration) }
         try {
             firestore?.collection("users")?.document(currentUserId)?.update("disappearingDuration", duration)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
     }
 
     fun updateLanguage(language: String) {

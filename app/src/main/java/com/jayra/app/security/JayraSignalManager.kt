@@ -138,7 +138,14 @@ object JayraSignalManager {
             }
             val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
             if (appCtx != null) {
-                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(fresh))
+                // Best-effort persistence: saveEncryptedPref throws
+                // IllegalStateException when AndroidKeyStore is unavailable
+                // (e.g. Robolectric unit tests). The in-memory vaultSecrets
+                // cache below remains authoritative for this process, so a
+                // storage failure must not fail encryption itself.
+                runCatching {
+                    EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(fresh))
+                }
             }
             vaultSecrets[uid] = fresh
             return fresh
@@ -160,7 +167,11 @@ object JayraSignalManager {
         if (raw.size != 32) return false
         val appCtx = context.applicationContext
         synchronized(vaultSecrets) {
-            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(raw))
+            // Best-effort persistence (see getOrCreateVaultSecret): never let
+            // an unavailable AndroidKeyStore fail the in-memory import.
+            runCatching {
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(raw))
+            }
             vaultSecrets[uid] = raw.copyOf()
         }
         return true
@@ -195,6 +206,28 @@ object JayraSignalManager {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, deriveAccountVaultKey(uid, context), GCMParameterSpec(128, unb64(ivB64)))
         return cipher.doFinal(unb64(cipherB64))
+    }
+
+    /**
+     * Normalizes the advertised one-time pre-key pair from a peer bundle to
+     * libsignal's both-or-neither rule. libsignal's native PreKeyBundle takes
+     * a primitive int id where "neither" is `preKeyId = NULL_PRE_KEY_ID (-1)`
+     * together with a null public key; pairing any other id (the old code
+     * used [Medium.MAX_VALUE], the Firestore "none" sentinel) with a null
+     * public key threw "Must supply both or neither of prekey and
+     * prekey_id" and failed the send.
+     *
+     * @return the real pre-key id when a public key is present AND the id is
+     * usable, otherwise [PreKeyBundle.NULL_PRE_KEY_ID].
+     */
+    internal fun resolveOneTimePreKeyId(advertisedId: Int?, hasPublicKey: Boolean): Int {
+        return if (hasPublicKey && advertisedId != null &&
+            advertisedId != Medium.MAX_VALUE && advertisedId != PreKeyBundle.NULL_PRE_KEY_ID
+        ) {
+            advertisedId
+        } else {
+            PreKeyBundle.NULL_PRE_KEY_ID
+        }
     }
 
     fun encryptSenderCopy(myUid: String, plainText: String): Pair<String, String> {
@@ -244,8 +277,11 @@ object JayraSignalManager {
         kpg.initialize(ECGenParameterSpec("secp256r1"), SecureRandom())
         val kp: KeyPair = kpg.generateKeyPair()
         if (appCtx != null) {
-            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(kp.private.encoded))
-            EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", b64(kp.public.encoded))
+            // Best-effort persistence (see getOrCreateVaultSecret).
+            runCatching {
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(kp.private.encoded))
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", b64(kp.public.encoded))
+            }
         }
         return kp.private to kp.public
     }
@@ -430,7 +466,12 @@ object JayraSignalManager {
             decryptedCache.clear()
         }
         decryptedCache[cacheKey] = plainText
-        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEC_CACHE_PREFIX}${myUid}_$cacheKey", plainText)
+        // Best-effort persistence (see getOrCreateVaultSecret): the plaintext
+        // is already cached in memory, so a storage failure must not fail
+        // the decrypt that produced it.
+        runCatching {
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_DEC_CACHE_PREFIX}${myUid}_$cacheKey", plainText)
+        }
     }
 
     // ------------------------------------------------------------------
@@ -987,13 +1028,19 @@ object JayraSignalManager {
         targetUid: String,
         firestore: FirebaseFirestore?
     ): Boolean = mutex.withLock {
+        // Never throw into UI callers: a failed trust refresh returns false
+        // instead of crashing (the previous manual Percayai button could
+        // hang forever on an unbounded await and leave its spinner stuck).
+        try {
         val appCtx = context.applicationContext
         val s = getOrCreateStore(appCtx, myUid)
         if (firestore != null) {
             val snap = runCatching {
                 Tasks.await(
                     firestore.collection("users").document(targetUid)
-                        .collection("signal_keys").document("bundle").get()
+                        .collection("signal_keys").document("bundle").get(),
+                    10,
+                    TimeUnit.SECONDS
                 )
             }.getOrNull()
             val latestIdB64 = snap?.getString("identityKey")
@@ -1022,6 +1069,10 @@ object JayraSignalManager {
         }
         EncryptionHelper.removeEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
         true
+        } catch (e: Exception) {
+            Log.e("JayraSignal", "trustLatestIdentity gagal uid=$targetUid", e)
+            false
+        }
     }
 
     fun getSafetyNumber(context: Context, myUid: String, targetUid: String): String? {
@@ -1140,32 +1191,23 @@ object JayraSignalManager {
         loadSessionIfNeeded(appCtx, myUid, s, addr)
 
         if (savedTrustedId != null && savedTrustedId != targetIdentityB64) {
-            // Identity changed since first handshake (peer reinstalled / vault
-            // restore regenerated keys). For a REMOTE peer this stays a hard
-            // trust decision (banner + Percayai). For another account saved on
-            // THIS device, an identity change after reinstall is expected and
-            // blocking every send forever is wrong: reset the session, trust
-            // the new identity and re-handshake below (fingerprint reset +
-            // bundle process) instead of throwing.
-            val isSameDeviceAccount = try {
-                AccountSessionManager.loadAccounts(appCtx).any { it.uid == targetUid }
-            } catch (_: Exception) {
-                false
-            }
+            // Identity changed since first handshake (peer reinstalled / new
+            // device). WhatsApp-style handling: never block or crash the send
+            // on a manual trust decision. Reset the dead session, auto-trust
+            // the new identity (TOFU) so the re-handshake below uses the
+            // latest keys, and flag the change so the caller can drop a
+            // non-blocking system notice into the chat (ChatRepository).
+            // Runs on the caller's IO dispatcher under the Signal mutex.
             if (s.containsSession(addr)) s.deleteSession(addr)
             EncryptionHelper.removeEncryptedPref(
                 appCtx,
                 "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
             )
-            if (!isSameDeviceAccount) {
-                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid", "1")
-                throw UntrustedIdentityException(targetUid, targetIdentity)
-            }
             Log.i(
                 "JayraSignal",
-                "Identity berubah untuk akun perangkat-sama $targetUid; sesi direset & dipercaya ulang"
+                "Identity berubah untuk $targetUid; sesi direset & kunci baru dipercaya otomatis (TOFU)"
             )
-            EncryptionHelper.removeEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid", "1")
             s.saveIdentity(addr, targetIdentity)
         }
         if (savedPeerDev != null && isValidDeviceId(savedPeerDev) && savedPeerDev != targetDevId) {
@@ -1207,10 +1249,20 @@ object JayraSignalManager {
         s.saveIdentity(addr, targetIdentity)
 
         if (!s.containsSession(addr)) {
-            val opkId = (snap.getLong("preKeyId") ?: Medium.MAX_VALUE.toLong()).toInt()
+            val advertisedOpkId = snap.getLong("preKeyId")?.toInt()
             val opkStr = snap.getString("preKeyPublic").orEmpty()
-            var opkPub = if (opkStr.isNotBlank()) ECPublicKey(unb64(opkStr)) else null
-            var useOpkId = if (opkPub != null) opkId else Medium.MAX_VALUE
+            var opkPub = if (opkStr.isNotBlank()) {
+                runCatching { ECPublicKey(unb64(opkStr)) }.getOrNull()
+            } else {
+                null
+            }
+            // libsignal PreKeyBundle requires BOTH prekey and prekey_id or
+            // NEITHER ("Must supply both or neither of prekey and prekey_id").
+            // The old code sent id=Medium.MAX_VALUE with a null public key
+            // whenever the peer had no (unclaimed) OPK, failing the send.
+            var useOpkId: Int = resolveOneTimePreKeyId(advertisedOpkId, opkPub != null)
+            if (useOpkId == PreKeyBundle.NULL_PRE_KEY_ID) opkPub = null
+            val opkId = useOpkId
 
             // Claim the advertised one-time pre-key exactly once (transaction).
             // Previously every new session reused the same OPK, so a second
@@ -1241,8 +1293,14 @@ object JayraSignalManager {
                 }.getOrDefault(false)
                 if (!claimed) {
                     opkPub = null
-                    useOpkId = Medium.MAX_VALUE
+                    useOpkId = PreKeyBundle.NULL_PRE_KEY_ID
                 }
+            }
+
+            // Both-or-neither invariant for the one-time pre-key pair: never
+            // pass exactly one of (preKeyId, preKeyPublic) to PreKeyBundle.
+            require((useOpkId == PreKeyBundle.NULL_PRE_KEY_ID) == (opkPub == null)) {
+                "PreKeyBundle OPK pair inconsistent: preKeyId=$useOpkId, hasPublicKey=${opkPub != null}"
             }
 
             fun bundleField(name: String): ByteArray = unb64(
@@ -1329,8 +1387,18 @@ object JayraSignalManager {
                     val peerIdentityB64 = b64(preKeyMsg.identityKey.serialize())
                     val savedTrustedId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid")
                     if (savedTrustedId != null && savedTrustedId != peerIdentityB64) {
+                        // Auto-trust (TOFU) in background: reset the dead
+                        // session, store the new identity, flag the change for
+                        // a system notice, and decrypt this PreKey message
+                        // with the fresh session instead of failing it.
                         EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$senderUid", "1")
-                        throw IllegalStateException("Identity key changed for $senderUid — manual verify required")
+                        if (s.containsSession(addr)) s.deleteSession(addr)
+                        EncryptionHelper.removeEncryptedPref(
+                            appCtx,
+                            "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
+                        )
+                        s.saveIdentity(addr, preKeyMsg.identityKey)
+                        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid", peerIdentityB64)
                     } else if (savedTrustedId == null) {
                         s.saveIdentity(addr, preKeyMsg.identityKey)
                         EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid", peerIdentityB64)
@@ -1358,7 +1426,25 @@ object JayraSignalManager {
                 else -> throw IllegalArgumentException("Tipe Signal tidak dikenal: $signalType")
             }
         } catch (e: UntrustedIdentityException) {
-            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$senderUid", "1")
+            // Auto-trust the new identity and reset the dead session so the
+            // NEXT message (a fresh PreKey handshake) decrypts normally.
+            // This message itself is bound to the old session and cannot be
+            // recovered; rethrowing lets the caller render its usual
+            // undecryptable placeholder instead of crashing.
+            runCatching {
+                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$senderUid", "1")
+                if (s.containsSession(addr)) s.deleteSession(addr)
+                EncryptionHelper.removeEncryptedPref(
+                    appCtx,
+                    "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
+                )
+                s.saveIdentity(addr, e.untrustedIdentity)
+                EncryptionHelper.saveEncryptedPref(
+                    appCtx,
+                    "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid",
+                    b64(e.untrustedIdentity.serialize())
+                )
+            }
             throw e
         }
 

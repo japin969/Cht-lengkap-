@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import android.util.Log
+
 import com.jayra.app.di.AppModule
 import com.jayra.app.model.ContactNote
 import com.google.firebase.Firebase
@@ -74,10 +76,13 @@ class ContactNoteRepository(
                 docRef.snapshots()
                     .map { snapshot ->
                         if (snapshot.exists()) {
-                            snapshot.toObject(
-                                ContactNote::class.java,
-                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                            ) ?: ContactNote(contactId = cleanContactId, ownerId = uid)
+                            runCatching {
+                                snapshot.toObject(
+                                    ContactNote::class.java,
+                                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                                )
+                            }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                                .getOrNull() ?: ContactNote(contactId = cleanContactId, ownerId = uid)
                         } else {
                             ContactNote(contactId = cleanContactId, ownerId = uid)
                         }
@@ -120,10 +125,13 @@ class ContactNoteRepository(
         return try {
             val snapshot = docRef.get().await()
             val note = if (snapshot.exists()) {
-                snapshot.toObject(
-                    ContactNote::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                )
+                runCatching {
+                    snapshot.toObject(
+                        ContactNote::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+                    .getOrThrow()
             } else {
                 null
             }

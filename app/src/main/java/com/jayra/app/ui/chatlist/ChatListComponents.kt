@@ -267,7 +267,7 @@ fun ChatItemRow(
                 verticalArrangement = Arrangement.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (chat.isRead) {
+                    if (chat.isRead && chat.lastMessageIsOutgoing) {
                         Icon(
                             imageVector = Icons.Rounded.DoneAll,
                             contentDescription = "Read",

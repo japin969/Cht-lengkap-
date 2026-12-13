@@ -7,6 +7,7 @@ import com.jayra.app.di.AppModule
 import com.jayra.app.model.Chat
 import com.jayra.app.model.ChatFilter
 import com.jayra.app.model.ChatListUiState
+import com.jayra.app.model.MessageStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,6 +22,7 @@ class ChatListViewModel(
     private val repository: ChatRepository = AppModule.chatRepository
 ) : ViewModel() {
 
+    private val receiptSyncKeys = mutableSetOf<String>()
     private val _rawChats = MutableStateFlow<List<Chat>>(emptyList())
     private val _isLoading = MutableStateFlow(true)
     private val _errorMessage = MutableStateFlow<String?>(null)
@@ -93,6 +95,7 @@ class ChatListViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun loadChats() {
+        receiptSyncKeys.clear()
         _isLoading.value = true
         _errorMessage.value = null
         viewModelScope.launch {
@@ -105,6 +108,22 @@ class ChatListViewModel(
                     .collect { list ->
                         _rawChats.value = list
                         _isLoading.value = false
+                        // Catch up read/delivery receipts for outgoing previews
+                        // so ticks turn blue from the list without opening the
+                        // room (the realtime receipts listener only runs while
+                        // a ChatRoom is collecting). Once per chat+message+status.
+                        list.filter {
+                            it.lastMessageIsOutgoing &&
+                                (it.lastMessageStatus == MessageStatus.SENT ||
+                                    it.lastMessageStatus == MessageStatus.DELIVERED)
+                        }.forEach { chat ->
+                            val key = "${chat.id}:${chat.timestampMillis}:${chat.lastMessageStatus}"
+                            if (receiptSyncKeys.add(key)) {
+                                viewModelScope.launch {
+                                    try { repository.syncReceipts(chat.id) } catch (_: Exception) {}
+                                }
+                            }
+                        }
                     }
             } catch (e: Exception) {
                 _errorMessage.value = e.message ?: "Failed to load chats"
