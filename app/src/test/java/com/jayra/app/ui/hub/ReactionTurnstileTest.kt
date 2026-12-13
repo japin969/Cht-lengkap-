@@ -85,7 +85,7 @@ class ReactionTurnstileTest {
 
         val state = vm.uiState.value
         assertTrue(state is ReactionSaluranUiState.Error)
-        assertEquals("link invalid", (state as ReactionSaluranUiState.Error).message)
+        assertEquals("API Error: link invalid", (state as ReactionSaluranUiState.Error).message)
         assertFalse(vm.canSubmit.value)
     }
 
@@ -99,7 +99,7 @@ class ReactionTurnstileTest {
 
         val state = vm.uiState.value
         assertTrue(state is ReactionSaluranUiState.Error)
-        assertEquals("Network error", (state as ReactionSaluranUiState.Error).message)
+        assertEquals("API Error: Network error", (state as ReactionSaluranUiState.Error).message)
         assertFalse(vm.canSubmit.value)
     }
 
@@ -118,7 +118,7 @@ class ReactionTurnstileTest {
     @Test
     fun buildReactionFetchJs_targetsEndpointAndEscapesInput() {
         val js = buildReactionFetchJs("https://whatsapp.com/channel/abc", "❤️,👍")
-        assertTrue(js, js.contains("fetch('https://react.nexapanel.my.id/api/react'"))
+        assertTrue(js, js.contains("fetch('https://react.nexapanel.my.id/https://react.nexapanel.my.id/index.php?success=1&mode=react'"))
         // JSONObject.quote escapes "/" as "\/"; normalize before comparing.
         val normalized = js.replace("\\/", "/")
         assertTrue(js, normalized.contains("url:\"https://whatsapp.com/channel/abc\""))

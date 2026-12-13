@@ -126,6 +126,7 @@ fun ChatListScreen(
     viewModel: ChatListViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val syncError by viewModel.errorMessage.collectAsStateWithLifecycle()
     val archivedChats by viewModel.archivedChats.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
@@ -440,6 +441,33 @@ fun ChatListScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 180.dp)
                         ) {
+                            if (!syncError.isNullOrBlank()) {
+                                item(key = "sync_error_banner") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFFFF3B30).copy(alpha = 0.16f))
+                                            .border(1.dp, Color(0xFFFF3B30).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AppText(
+                                            text = "Sinkronisasi gagal: $syncError",
+                                            fontSize = 13.sp,
+                                            color = Color(0xFFFF453A),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AppText(
+                                            text = "✕",
+                                            fontSize = 15.sp,
+                                            color = Color(0xFFFF453A),
+                                            modifier = Modifier.clickable { viewModel.clearError() }.padding(6.dp)
+                                        )
+                                    }
+                                }
+                            }
                             if (archivedChats.isNotEmpty()) {
                                 item(key = "archived_chats_folder") {
                                     Row(

@@ -26,6 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
@@ -55,6 +58,18 @@ class ChatRepository(
     private val messageDao: MessageDao get() = databaseProvider().messageDao()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _syncError = MutableStateFlow<String?>(null)
+
+    /** Latest Firestore sync/listener error (raw message), for UI banners. */
+    val syncError: StateFlow<String?> = _syncError.asStateFlow()
+
+    private fun reportSyncError(error: Exception?) {
+        if (error != null) {
+            Log.e("CHAT_ERROR", error.message ?: error.toString(), error)
+            _syncError.value = error.message ?: error.javaClass.simpleName
+        }
+    }
 
     val currentUserId: String
         get() = auth?.currentUser?.uid ?: "user_telegram_me"
@@ -314,7 +329,10 @@ class ChatRepository(
         chatSyncListener = db.collection("chats")
             .whereArrayContains("participants", uid)
             .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null) return@addSnapshotListener
+                if (error != null || snapshot == null) {
+                    reportSyncError(error)
+                    return@addSnapshotListener
+                }
                 scope.launch(Dispatchers.IO) {
                     for (doc in snapshot.documents) {
                         knownExistingChats.add(doc.id)
@@ -741,7 +759,10 @@ class ChatRepository(
             } else {
                 MessageStatus.FAILED_NETWORK
             }
-            val reason = describeSendFailure(e, failedStatus)
+            // Raw exception text is stored on the bubble and rethrown for the
+            // ViewModel to surface as a Toast — never swallowed silently.
+            val reason = (e.message ?: e.javaClass.simpleName).take(300)
+            Log.e("CHAT_ERROR", e.message ?: e.toString(), e)
             Log.e(
                 "ChatRepo",
                 "sendMessage gagal phase=$failurePhase chatId=$resolvedChatId msgId=$msgId " +
@@ -755,28 +776,6 @@ class ChatRepository(
             throw e
         }
         }
-    }
-
-    private fun describeSendFailure(e: Throwable, status: MessageStatus): String {
-        val detail = (e.message ?: e.javaClass.simpleName).take(160)
-        val friendly = when {
-            e is org.signal.libsignal.protocol.UntrustedIdentityException ->
-                "Kunci keamanan kontak berubah. Ketuk \"Percayai\" di banner keamanan, lalu kirim ulang."
-            e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                "Server menolak pengiriman (izin/rules). Pastikan rules Firestore terbaru sudah ter-publish, lalu kirim ulang."
-            e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED ->
-                "Sesi login berakhir. Silakan masuk ulang."
-            e.message?.contains("Kunci E2EE penerima") == true -> e.message!!
-            e is java.io.IOException ->
-                "Tidak ada koneksi / server tidak terjangkau. Pesan akan otomatis dikirim ulang saat online."
-            status == MessageStatus.FAILED_ENCRYPTION ->
-                "Gagal mengenkripsi pesan."
-            else ->
-                "Gagal terhubung ke server."
-        }
-        return "$friendly (${e.javaClass.simpleName}: $detail)"
     }
 
     suspend fun resendMessage(chatId: String, messageId: String): Message {
@@ -1109,7 +1108,10 @@ class ChatRepository(
             .orderBy("timestamp", Query.Direction.ASCENDING)
             .limitToLast(50)
             .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null) return@addSnapshotListener
+                if (error != null || snapshot == null) {
+                    reportSyncError(error)
+                    return@addSnapshotListener
+                }
                 knownExistingChats.add(chatId)
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
                 if (docs.isNotEmpty() && oldestMessageCursor[chatId] == null) {
@@ -1242,7 +1244,10 @@ class ChatRepository(
             .document(chatId)
             .collection("receipts")
             .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null) return@addSnapshotListener
+                if (error != null || snapshot == null) {
+                    reportSyncError(error)
+                    return@addSnapshotListener
+                }
                 scope.launch(Dispatchers.IO) {
                     for (doc in snapshot.documents) {
                         applyReceiptStatus(

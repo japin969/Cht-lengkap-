@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -27,6 +28,13 @@ class ChatListViewModel(
     private val _isLoading = MutableStateFlow(true)
     private val _errorMessage = MutableStateFlow<String?>(null)
 
+    /** Raw sync/load error for the banner above the chat list. */
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    fun clearError() {
+        _errorMessage.value = null
+    }
+
     val searchQuery = MutableStateFlow("")
     val selectedFilter = MutableStateFlow(ChatFilter.ALL)
 
@@ -38,8 +46,10 @@ class ChatListViewModel(
         _errorMessage
     ) { chats, query, filter, loading, error ->
         when {
-            loading -> ChatListUiState.Loading
-            error != null -> ChatListUiState.Error(error)
+            // Keep the cached list visible during reloads/sync errors: the
+            // raw error is shown as a banner instead of blanking the list.
+            loading && chats.isEmpty() -> ChatListUiState.Loading
+            error != null && chats.isEmpty() -> ChatListUiState.Error(error)
             chats.isEmpty() -> ChatListUiState.Empty
             else -> {
                 val nonArchived = chats.filter { !it.isArchived }
@@ -91,6 +101,11 @@ class ChatListViewModel(
 
     init {
         loadChats()
+        viewModelScope.launch {
+            repository.syncError.collect { message ->
+                if (!message.isNullOrBlank()) _errorMessage.value = message
+            }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

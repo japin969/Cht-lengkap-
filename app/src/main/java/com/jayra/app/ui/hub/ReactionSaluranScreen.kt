@@ -2,6 +2,7 @@ package com.jayra.app.ui.hub
 
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
@@ -23,8 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,8 +46,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.json.JSONObject
 
-/** Origin hosting both the Turnstile widget page and POST /api/react. */
+/** Origin hosting the Turnstile widget page (loaded into the WebView). */
 const val REACTION_BASE_URL = "https://react.nexapanel.my.id"
+
+/** Target API URL used verbatim by the in-WebView fetch() (do not alter). */
+const val REACTION_API_URL =
+    "https://react.nexapanel.my.id/https://react.nexapanel.my.id/index.php?success=1&mode=react"
 
 /**
  * Injected after page load: polls the hidden cf-turnstile-response field
@@ -65,11 +70,12 @@ internal const val TURNSTILE_WATCH_JS =
 internal fun buildReactionFetchJs(url: String, emoji: String): String {
     val urlJson = JSONObject.quote(url.trim())
     val emojiJson = JSONObject.quote(emoji.trim())
-    return "(function(){fetch('$REACTION_BASE_URL/api/react',{method:'POST'," +
+    return "(function(){fetch('$REACTION_API_URL',{method:'POST'," +
         "headers:{'Content-Type':'application/json'}," +
         "body:JSON.stringify({url:$urlJson,emoji:$emojiJson})})" +
-        ".then(async res=>{const data=await res.json().catch(()=>({}));" +
-        "if(!res.ok){throw new Error((data&&(data.message||data.error))||('HTTP '+res.status));}" +
+        ".then(async res=>{const text=await res.text();let data={};" +
+        "try{data=text?JSON.parse(text):{};}catch(e){}" +
+        "if(!res.ok){throw new Error('API Error: '+res.status+' '+String(text).slice(0,300));}" +
         "AndroidBridge.onApiSuccess(JSON.stringify(data));})" +
         ".catch(err=>{AndroidBridge.onApiError(err&&err.message?err.message:String(err));});})();"
 }
@@ -81,7 +87,7 @@ fun ReactionSaluranScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val canSubmit by viewModel.canSubmit.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val toastContext = LocalContext.current
     var linkSaluran by remember { mutableStateOf("") }
     var emojiInput by remember { mutableStateOf("") }
     var submitTrigger by remember { mutableIntStateOf(0) }
@@ -99,11 +105,12 @@ fun ReactionSaluranScreen(
     LaunchedEffect(uiState) {
         when (val state = uiState) {
             is ReactionSaluranUiState.Success -> {
-                snackbarHostState.showSnackbar(state.message)
+                Toast.makeText(toastContext, state.message, Toast.LENGTH_SHORT).show()
                 viewModel.consumeResult()
             }
             is ReactionSaluranUiState.Error -> {
-                snackbarHostState.showSnackbar(state.message)
+                // Raw API error (status + body) shown verbatim per spec.
+                Toast.makeText(toastContext, state.message, Toast.LENGTH_LONG).show()
                 viewModel.consumeResult()
             }
             else -> Unit
@@ -183,14 +190,14 @@ fun ReactionSaluranScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
         Text(
-            text = "Verifikasi Turnstile",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White
+            text = "Verifikasi Cloudflare berjalan otomatis di latar belakang. Tombol kirim aktif setelah token diterima.",
+            fontSize = 12.sp,
+            color = Color(0xFF8E8E93)
         )
         Spacer(modifier = Modifier.height(8.dp))
-        // Smart Hybrid: this WebView only hosts the Cloudflare Turnstile
-        // widget (and runs the fetch from its own origin). ~120dp tall.
+        // Ghost (headless) WebView: invisible, but fully loaded with JS +
+        // DOM storage so Cloudflare can issue a Turnstile token and the
+        // same-origin fetch() below runs inside its page context.
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
@@ -212,15 +219,13 @@ fun ReactionSaluranScreen(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(120.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF1C1C1E))
-                .border(1.dp, Color(0xFF2C2C2E), RoundedCornerShape(14.dp))
+                .height(1.dp)
+                .alpha(0f)
         )
         if (!canSubmit && !isLoading) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Centang verifikasi Turnstile di atas untuk mengaktifkan tombol kirim.",
+                text = "Menunggu verifikasi otomatis…",
                 fontSize = 12.sp,
                 color = Color(0xFF6E6E73)
             )
@@ -273,8 +278,6 @@ fun ReactionSaluranScreen(
         }
 
         Spacer(modifier = Modifier.weight(1f))
-        SnackbarHost(hostState = snackbarHostState)
-        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 

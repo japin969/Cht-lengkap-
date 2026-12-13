@@ -42,6 +42,19 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private val _uiState = MutableStateFlow<ChatRoomUiState>(ChatRoomUiState.Loading)
     val uiState: StateFlow<ChatRoomUiState> = _uiState.asStateFlow()
 
+    /** Raw send failure message for a one-time Toast ("Gagal Kirim: …"). */
+    private val _sendError = MutableStateFlow<String?>(null)
+    val sendError: StateFlow<String?> = _sendError.asStateFlow()
+
+    private fun surfaceSendError(e: Throwable) {
+        android.util.Log.e("CHAT_ERROR", e.message ?: e.toString(), e)
+        _sendError.value = e.message ?: e.javaClass.simpleName
+    }
+
+    fun consumeSendError() {
+        _sendError.value = null
+    }
+
     private val _isLoadingOlderMessages = MutableStateFlow(false)
     val isLoadingOlderMessages: StateFlow<Boolean> = _isLoadingOlderMessages.asStateFlow()
 
@@ -373,9 +386,11 @@ class ChatRoomViewModel @JvmOverloads constructor(
 
                 // Pesan sudah disimpan Room dengan status SENDING → SENT / FAILED
                 // oleh ChatRepository; UI akan otomatis terupdate melalui Flow.
-            } catch (_: Exception) {
-                // ChatRepository sudah mencatat status FAILED ke Room, Flow akan
-                // menampilkannya. Tidak perlu memanipulasi ulang messages di sini.
+            } catch (e: Exception) {
+                // ChatRepository sudah mencatat status FAILED + error asli ke
+                // Room; tampilkan juga sebagai Toast agar kegagalan terlihat
+                // tanpa harus mengetuk bubble.
+                surfaceSendError(e)
             }
         }
     }
@@ -386,7 +401,9 @@ class ChatRoomViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 chatRepository.resendMessage(chatId, messageId)
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                surfaceSendError(e)
+            }
         }
     }
 

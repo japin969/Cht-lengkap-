@@ -407,6 +407,20 @@ fun MessageBubble(
                         }
                     }
                 }
+                // Raw exception text under the failed bubble (no tap needed).
+                if ((message.status == MessageStatus.FAILED ||
+                        message.status == MessageStatus.FAILED_ENCRYPTION ||
+                        message.status == MessageStatus.FAILED_NETWORK) &&
+                    !message.errorMessage.isNullOrBlank()
+                ) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = message.errorMessage!!,
+                        fontSize = 11.sp,
+                        color = Color(0xFFFF453A),
+                        modifier = Modifier.align(Alignment.End)
+                    )
+                }
             }
 
             if (showMenu) {

@@ -62,18 +62,20 @@ class ReactionSaluranViewModel : ViewModel() {
         parseReactionApiResult(dataJson)
             .onSuccess { message -> _uiState.value = ReactionSaluranUiState.Success(message) }
             .onFailure { error ->
-                _uiState.value = ReactionSaluranUiState.Error(
-                    error.message?.takeIf { it.isNotBlank() } ?: "Gagal mengirim reaction. Coba lagi."
-                )
+                _uiState.value = ReactionSaluranUiState.Error(formatApiError(error.message))
             }
     }
 
     /** Bridge callback for a rejected fetch() inside the WebView. */
     fun onApiError(message: String) {
         consumeToken()
-        _uiState.value = ReactionSaluranUiState.Error(
-            message.takeIf { it.isNotBlank() } ?: "Gagal mengirim reaction. Coba lagi."
-        )
+        _uiState.value = ReactionSaluranUiState.Error(formatApiError(message))
+    }
+
+    /** Ensures the raw API error is shown verbatim as "API Error: …". */
+    private fun formatApiError(raw: String?): String {
+        val message = raw?.takeIf { it.isNotBlank() } ?: return "API Error: Gagal mengirim reaction. Coba lagi."
+        return if (message.startsWith("API Error:")) message else "API Error: $message"
     }
 
     private fun consumeToken() {
