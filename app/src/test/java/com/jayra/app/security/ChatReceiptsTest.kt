@@ -291,6 +291,36 @@ class ChatReceiptsTest {
     }
 
     /**
+     * Auto-trust notice: when encryptForUser auto-trusts a changed peer
+     * identity (flag set), sendMessage must insert exactly one centered
+     * system notice into Room and clear the flag — no manual trust button,
+     * no UntrustedIdentityException reaching the UI.
+     */
+    @Test
+    fun testAutoTrustedIdentityInsertsSystemNoticeOnce() = runBlocking {
+        insertChatRow(dbA, uidB, "Bob")
+        var identityChangedFlag = true
+        every { JayraSignalManager.hasIdentityChanged(any(), any(), any()) } answers { identityChangedFlag }
+        every { JayraSignalManager.acknowledgeIdentityChange(any(), any(), any()) } answers {
+            identityChangedFlag = false
+            Unit
+        }
+
+        repoA.sendMessage(chatId = chatId, text = "halo")
+
+        val afterFirst = dbA.messageDao().getMessagesForChat(chatId).first()
+        val notices = afterFirst.filter { !it.systemText.isNullOrBlank() }
+        assertEquals(1, notices.size)
+        assertTrue(notices.single().systemText!!.contains("Kode keamanan berubah"))
+        assertEquals("system", notices.single().senderId)
+
+        // Flag was acknowledged: a second send must not duplicate the notice.
+        repoA.sendMessage(chatId = chatId, text = "kedua")
+        val afterSecond = dbA.messageDao().getMessagesForChat(chatId).first()
+        assertEquals(1, afterSecond.count { !it.systemText.isNullOrBlank() })
+    }
+
+    /**
      * List/room single-source-of-truth: a server snapshot arriving via the
      * realtime listener is decrypted, persisted to Room, reflected in the chat
      * list preview + unread count — and re-emitting the same snapshot does not

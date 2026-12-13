@@ -1,39 +1,48 @@
 package com.jayra.app.data
 
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+
 /**
- * Repository for the Reaction Saluran feature. Builds one faked device
- * fingerprint + dummy Turnstile token per submit and calls
- * POST https://keyyss-react.web.id/api/react.
+ * Reaction Saluran client (amba-react protocol):
+ * 1. GET /api/config to fetch the HMAC `secret`.
+ * 2. Serialize the react payload to the exact JSON string that will be sent.
+ * 3. Sign `timestamp + payloadString` with HMAC-SHA256 (hex).
+ * 4. POST /api/react with X-Timestamp (Unix ms) + X-Signature headers,
+ *    sending the signed payload byte-for-byte as the request body.
  *
- * [fingerprintGenerator] and [tokenGenerator] are injectable for tests;
- * production defaults come from [ReactionSaluranTokens].
+ * [moshi] and [clock] are injectable for tests. Note: as of the last live
+ * probe the amba-react deployment returns 404 DEPLOYMENT_NOT_FOUND; failures
+ * are surfaced to the caller as Result.failure with a readable reason.
  */
 class ReactionSaluranRepository(
     private val api: ReactionSaluranApiService = ReactionSaluranApiClient.service,
-    private val fingerprintGenerator: () -> String = { ReactionSaluranTokens.generateDeviceFingerprint() },
-    private val tokenGenerator: () -> String = { ReactionSaluranTokens.generateTurnstileToken() }
+    private val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build(),
+    private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
-    /**
-     * @return success with the server message (or a default success text),
-     * or failure with a human-readable reason.
-     */
     suspend fun submit(url: String, emojis: String): Result<String> {
         val cleanUrl = url.trim()
         val cleanEmojis = emojis.trim()
         if (cleanUrl.isBlank()) return Result.failure(IllegalArgumentException("Link Saluran WA wajib diisi"))
         if (cleanEmojis.isBlank()) return Result.failure(IllegalArgumentException("Emoji wajib diisi"))
 
-        val fingerprint = fingerprintGenerator()
-        val body = ReactionSaluranRequest(
-            url = cleanUrl,
-            deviceFingerprint = fingerprint,
-            emojis = cleanEmojis,
-            turnstileToken = tokenGenerator()
-        )
         return try {
+            val secret = fetchSecret()
+                ?: return Result.failure(IllegalStateException("Konfigurasi API tidak tersedia (secret kosong)"))
+
+            val payload = moshi.adapter(ReactionSaluranRequest::class.java).toJson(
+                ReactionSaluranRequest(mode = "1", link = cleanUrl, emoji = cleanEmojis, count = 1)
+            )
+            val timestamp = clock().toString()
+            val signature = ReactionSaluranSigner.sign(secret, timestamp, payload)
+            val body = payload.toRequestBody("application/json".toMediaType())
+
             val response = api.submitReaction(
                 contentType = "application/json",
-                deviceFingerprint = fingerprint,
+                timestamp = timestamp,
+                signature = signature,
                 body = body
             )
             val parsed = response.body()
@@ -51,5 +60,11 @@ class ReactionSaluranRepository(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private suspend fun fetchSecret(): String? {
+        val response = runCatching { api.getConfig() }.getOrNull() ?: return null
+        if (!response.isSuccessful) return null
+        return response.body()?.secret?.takeIf { it.isNotBlank() }
     }
 }

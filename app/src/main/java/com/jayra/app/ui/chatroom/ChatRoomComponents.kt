@@ -145,7 +145,8 @@ fun MessageBubble(
     onToggleChecklistItem: (String) -> Unit = {},
     onReactionLongClick: (String) -> Unit = {},
     onFailedStatusClick: () -> Unit = {},
-    onResendClick: () -> Unit = {}
+    onResendClick: () -> Unit = {},
+    onSystemMessageClick: () -> Unit = {}
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     var showMenu by remember { mutableStateOf(false) }
@@ -165,6 +166,7 @@ fun MessageBubble(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA))
+                    .clickable { onSystemMessageClick() }
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(

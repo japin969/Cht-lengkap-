@@ -946,13 +946,19 @@ object JayraSignalManager {
         targetUid: String,
         firestore: FirebaseFirestore?
     ): Boolean = mutex.withLock {
+        // Never throw into UI callers: a failed trust refresh returns false
+        // instead of crashing (the previous manual Percayai button could
+        // hang forever on an unbounded await and leave its spinner stuck).
+        try {
         val appCtx = context.applicationContext
         val s = getOrCreateStore(appCtx, myUid)
         if (firestore != null) {
             val snap = runCatching {
                 Tasks.await(
                     firestore.collection("users").document(targetUid)
-                        .collection("signal_keys").document("bundle").get()
+                        .collection("signal_keys").document("bundle").get(),
+                    10,
+                    TimeUnit.SECONDS
                 )
             }.getOrNull()
             val latestIdB64 = snap?.getString("identityKey")
@@ -981,6 +987,10 @@ object JayraSignalManager {
         }
         EncryptionHelper.removeEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
         true
+        } catch (e: Exception) {
+            Log.e("JayraSignal", "trustLatestIdentity gagal uid=$targetUid", e)
+            false
+        }
     }
 
     fun getSafetyNumber(context: Context, myUid: String, targetUid: String): String? {
@@ -1099,32 +1109,23 @@ object JayraSignalManager {
         loadSessionIfNeeded(appCtx, myUid, s, addr)
 
         if (savedTrustedId != null && savedTrustedId != targetIdentityB64) {
-            // Identity changed since first handshake (peer reinstalled / vault
-            // restore regenerated keys). For a REMOTE peer this stays a hard
-            // trust decision (banner + Percayai). For another account saved on
-            // THIS device, an identity change after reinstall is expected and
-            // blocking every send forever is wrong: reset the session, trust
-            // the new identity and re-handshake below (fingerprint reset +
-            // bundle process) instead of throwing.
-            val isSameDeviceAccount = try {
-                AccountSessionManager.loadAccounts(appCtx).any { it.uid == targetUid }
-            } catch (_: Exception) {
-                false
-            }
+            // Identity changed since first handshake (peer reinstalled / new
+            // device). WhatsApp-style handling: never block or crash the send
+            // on a manual trust decision. Reset the dead session, auto-trust
+            // the new identity (TOFU) so the re-handshake below uses the
+            // latest keys, and flag the change so the caller can drop a
+            // non-blocking system notice into the chat (ChatRepository).
+            // Runs on the caller's IO dispatcher under the Signal mutex.
             if (s.containsSession(addr)) s.deleteSession(addr)
             EncryptionHelper.removeEncryptedPref(
                 appCtx,
                 "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
             )
-            if (!isSameDeviceAccount) {
-                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid", "1")
-                throw UntrustedIdentityException(targetUid, targetIdentity)
-            }
             Log.i(
                 "JayraSignal",
-                "Identity berubah untuk akun perangkat-sama $targetUid; sesi direset & dipercaya ulang"
+                "Identity berubah untuk $targetUid; sesi direset & kunci baru dipercaya otomatis (TOFU)"
             )
-            EncryptionHelper.removeEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid")
+            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$targetUid", "1")
             s.saveIdentity(addr, targetIdentity)
         }
         if (savedPeerDev != null && isValidDeviceId(savedPeerDev) && savedPeerDev != targetDevId) {
@@ -1304,8 +1305,18 @@ object JayraSignalManager {
                     val peerIdentityB64 = b64(preKeyMsg.identityKey.serialize())
                     val savedTrustedId = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid")
                     if (savedTrustedId != null && savedTrustedId != peerIdentityB64) {
+                        // Auto-trust (TOFU) in background: reset the dead
+                        // session, store the new identity, flag the change for
+                        // a system notice, and decrypt this PreKey message
+                        // with the fresh session instead of failing it.
                         EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$senderUid", "1")
-                        throw IllegalStateException("Identity key changed for $senderUid — manual verify required")
+                        if (s.containsSession(addr)) s.deleteSession(addr)
+                        EncryptionHelper.removeEncryptedPref(
+                            appCtx,
+                            "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
+                        )
+                        s.saveIdentity(addr, preKeyMsg.identityKey)
+                        EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid", peerIdentityB64)
                     } else if (savedTrustedId == null) {
                         s.saveIdentity(addr, preKeyMsg.identityKey)
                         EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid", peerIdentityB64)
@@ -1333,7 +1344,25 @@ object JayraSignalManager {
                 else -> throw IllegalArgumentException("Tipe Signal tidak dikenal: $signalType")
             }
         } catch (e: UntrustedIdentityException) {
-            EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$senderUid", "1")
+            // Auto-trust the new identity and reset the dead session so the
+            // NEXT message (a fresh PreKey handshake) decrypts normally.
+            // This message itself is bound to the old session and cannot be
+            // recovered; rethrowing lets the caller render its usual
+            // undecryptable placeholder instead of crashing.
+            runCatching {
+                EncryptionHelper.saveEncryptedPref(appCtx, "${PREF_ID_CHANGED_PREFIX}${myUid}_$senderUid", "1")
+                if (s.containsSession(addr)) s.deleteSession(addr)
+                EncryptionHelper.removeEncryptedPref(
+                    appCtx,
+                    "${PREF_SESSION_PREFIX}${myUid}_${addr.name}_${addr.deviceId}"
+                )
+                s.saveIdentity(addr, e.untrustedIdentity)
+                EncryptionHelper.saveEncryptedPref(
+                    appCtx,
+                    "${PREF_TRUSTED_ID_PREFIX}${myUid}_$senderUid",
+                    b64(e.untrustedIdentity.serialize())
+                )
+            }
             throw e
         }
 

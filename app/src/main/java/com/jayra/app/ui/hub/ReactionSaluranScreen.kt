@@ -1,6 +1,5 @@
 package com.jayra.app.ui.hub
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +20,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,7 +44,7 @@ fun ReactionSaluranScreen(
     viewModel: ReactionSaluranViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
     var linkSaluran by remember { mutableStateOf("") }
     var emojiInput by remember { mutableStateOf("") }
     val isLoading = uiState is ReactionSaluranUiState.Loading
@@ -52,11 +52,11 @@ fun ReactionSaluranScreen(
     LaunchedEffect(uiState) {
         when (val state = uiState) {
             is ReactionSaluranUiState.Success -> {
-                Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+                snackbarHostState.showSnackbar(state.message)
                 viewModel.consumeResult()
             }
             is ReactionSaluranUiState.Error -> {
-                Toast.makeText(context, state.message, Toast.LENGTH_LONG).show()
+                snackbarHostState.showSnackbar(state.message)
                 viewModel.consumeResult()
             }
             else -> Unit
@@ -182,5 +182,9 @@ fun ReactionSaluranScreen(
                 color = if (status is ReactionSaluranUiState.Success) Color(0xFF30D158) else Color(0xFFFF453A)
             )
         }
+
+        Spacer(modifier = Modifier.weight(1f))
+        SnackbarHost(hostState = snackbarHostState)
+        Spacer(modifier = Modifier.height(12.dp))
     }
 }

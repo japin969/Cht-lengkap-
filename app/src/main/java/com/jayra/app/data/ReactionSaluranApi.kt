@@ -1,26 +1,40 @@
 package com.jayra.app.data
 
 import com.squareup.moshi.JsonClass
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
-import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
- * Request body for POST /api/react (Reaction Saluran).
+ * GET https://amba-react-pi.vercel.app/api/config response. The [secret]
+ * field is the HMAC key for signing react requests.
  */
 @JsonClass(generateAdapter = true)
-data class ReactionSaluranRequest(
-    val url: String,
-    val deviceFingerprint: String,
-    val emojis: String,
-    val turnstileToken: String
+data class ReactionConfigResponse(
+    val secret: String? = null,
+    val success: Boolean? = null,
+    val message: String? = null
 )
 
 /**
- * Response of POST /api/react. The service schema is not published, so all
- * fields are optional and unknown fields are ignored by the Moshi adapter.
+ * POST /api/react body: {"mode":"1","link":"...","emoji":"...","count":1}
+ */
+@JsonClass(generateAdapter = true)
+data class ReactionSaluranRequest(
+    val mode: String = "1",
+    val link: String,
+    val emoji: String,
+    val count: Int = 1
+)
+
+/**
+ * POST /api/react response. Schema is not published; all fields optional
+ * and unknown fields are ignored by the Moshi adapter.
  */
 @JsonClass(generateAdapter = true)
 data class ReactionSaluranResponse(
@@ -29,45 +43,46 @@ data class ReactionSaluranResponse(
     val message: String? = null,
     val msg: String? = null
 ) {
-    /** Human-readable server message, whichever key the service used. */
     val displayMessage: String? get() = message?.takeIf { it.isNotBlank() } ?: msg
 }
 
 interface ReactionSaluranApiService {
+    @GET("api/config")
+    suspend fun getConfig(): Response<ReactionConfigResponse>
+
+    /**
+     * [body] must be the exact payload string that was signed (the
+     * X-Signature is HMAC-SHA256 of `timestamp + payloadString`).
+     */
     @POST("api/react")
     suspend fun submitReaction(
         @Header("Content-Type") contentType: String,
-        @Header("X-Device-Fingerprint") deviceFingerprint: String,
-        @Body body: ReactionSaluranRequest
+        @Header("X-Timestamp") timestamp: String,
+        @Header("X-Signature") signature: String,
+        @Body body: RequestBody
     ): Response<ReactionSaluranResponse>
 }
 
 /**
- * Generators for the per-request device fingerprint and dummy Turnstile
- * token expected by the Reaction Saluran endpoint. The same fingerprint
- * value must be sent in the `X-Device-Fingerprint` header and in the
- * `deviceFingerprint` body field.
+ * HMAC-SHA256 signing for the amba-react API:
+ * `X-Signature = hex(HMAC-SHA256(secret, timestamp + payloadString))`
+ * where timestamp is Unix epoch milliseconds as a decimal string (the same
+ * value sent in the X-Timestamp header).
  */
-object ReactionSaluranTokens {
-    private val secureRandom = SecureRandom()
-
-    fun randomHex(byteCount: Int): String {
-        require(byteCount > 0) { "byteCount must be positive" }
-        val bytes = ByteArray(byteCount)
-        secureRandom.nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
+object ReactionSaluranSigner {
+    fun hmacSha256Hex(secret: String, data: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return mac.doFinal(data.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     }
 
-    /** 16 random bytes rendered as 32 lowercase hex chars. */
-    fun generateDeviceFingerprint(): String = randomHex(16)
-
-    /** Dummy token in HEX.HEX.HEX shape (three random hex segments). */
-    fun generateTurnstileToken(): String =
-        "${randomHex(20)}.${randomHex(20)}.${randomHex(10)}"
+    fun sign(secret: String, timestampMs: String, payload: String): String =
+        hmacSha256Hex(secret, timestampMs + payload)
 }
 
 object ReactionSaluranApiClient {
-    const val BASE_URL = "https://keyyss-react.web.id/"
+    const val BASE_URL = "https://amba-react-pi.vercel.app/"
 
     val service: ReactionSaluranApiService by lazy {
         NetworkClient.createRetrofit(BASE_URL).create(ReactionSaluranApiService::class.java)

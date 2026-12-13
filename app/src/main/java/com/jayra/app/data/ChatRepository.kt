@@ -547,6 +547,9 @@ class ChatRepository(
                             plainText = trimmed,
                             firestore = firestore
                         )
+                        // Identity may have been auto-trusted during encrypt;
+                        // drop the one-time system notice (non-blocking).
+                        insertSecurityNoticeIfNeeded(chatId, uid, receiverId)
                         sigCipher to "signal:$sigType"
                     }
                     isSameDeviceAccount || receiverId.isBlank() || receiverId == uid ->
@@ -1085,6 +1088,11 @@ class ChatRepository(
                                 )
                             }
                         }
+                        // Surface auto-trusted identity changes from incoming
+                        // decrypts as one-time system notices.
+                        msgs.map { it.senderId }.distinct()
+                            .filter { it.isNotBlank() && it != currentUserId }
+                            .forEach { insertSecurityNoticeIfNeeded(chatId, currentUserId, it) }
                         trySend(sortedMsgs)
                     } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
                 }
@@ -1299,6 +1307,34 @@ class ChatRepository(
 
     suspend fun toggleMute(chatId: String) {
         scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
+    }
+
+    /**
+     * If Signal auto-trusted a changed peer identity (flag set by
+     * JayraSignalManager during encrypt/decrypt), insert a one-time centered
+     * system notice into Room and clear the flag. The notice carries no
+     * ticks (system pill) and tapping it opens the security-code sheet.
+     */
+    private suspend fun insertSecurityNoticeIfNeeded(chatId: String, myUid: String, peerUid: String) {
+        if (peerUid.isBlank() || peerUid == myUid) return
+        val appCtx = JayraApp.appContextOrNull() ?: return
+        if (!JayraSignalManager.hasIdentityChanged(appCtx, myUid, peerUid)) return
+        val ts = System.currentTimeMillis()
+        runCatching {
+            messageDao.insertMessage(
+                MessageEntity(
+                    id = "sys_security_${ts}_$peerUid",
+                    chatId = chatId,
+                    senderId = "system",
+                    receiverId = myUid,
+                    text = "",
+                    timestamp = ts,
+                    status = MessageStatus.READ.name,
+                    systemText = "Kode keamanan berubah. Ketuk untuk detail"
+                )
+            )
+        }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }
+        JayraSignalManager.acknowledgeIdentityChange(appCtx, myUid, peerUid)
     }
 
     /**

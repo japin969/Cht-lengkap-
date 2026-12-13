@@ -637,7 +637,7 @@ fun ChatRoomContent(
                                 com.jayra.app.security.JayraSignalManager.hasIdentityChanged(context, myUid, peerUid)
                         )
                     }
-                    var isTrustingKey by remember { mutableStateOf(false) }
+
                     if (showE2EESheet) {
                         E2EESecuritySheet(chatId = chatId, onDismiss = { showE2EESheet = false })
                     }
@@ -721,7 +721,8 @@ fun ChatRoomContent(
                                     }
                                     Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
                                 },
-                                onResendClick = { onRetrySend(msg.id) }
+                                onResendClick = { onRetrySend(msg.id) },
+                                onSystemMessageClick = { showE2EESheet = true }
                             )
                         }
 
@@ -768,7 +769,7 @@ fun ChatRoomContent(
                                         }
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = "Ini mungkin terjadi karena $contactName menginstal ulang Jayra atau mengganti perangkat. Verifikasi atau percayai kunci baru untuk melanjutkan chat.",
+                                            text = "Ini mungkin terjadi karena $contactName menginstal ulang Jayra atau mengganti perangkat. Kunci baru telah dipercaya otomatis agar chat tetap berjalan — verifikasi kode keamanan bila Anda ragu.",
                                             fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
                                             fontSize = 12.sp,
                                             lineHeight = 16.sp,
@@ -791,41 +792,11 @@ fun ChatRoomContent(
                                                     color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
                                                 )
                                             }
-                                            androidx.compose.material3.Button(
-                                                enabled = !isTrustingKey,
-                                                onClick = {
-                                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                                        isTrustingKey = true
-                                                        val fs = runCatching { com.google.firebase.firestore.FirebaseFirestore.getInstance() }.getOrNull()
-                                                        com.jayra.app.security.JayraSignalManager.trustLatestIdentity(context, myUid, peerUid, fs)
-                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                                            identityChanged = false
-                                                            isTrustingKey = false
-                                                            val failedText = uiState.messages.lastOrNull {
-                                                                it.isMine && (
-                                                                    it.status == MessageStatus.FAILED ||
-                                                                        it.status == MessageStatus.FAILED_ENCRYPTION
-                                                                    )
-                                                            }?.text
-                                                            if (!failedText.isNullOrBlank()) {
-                                                                onSendMessage(failedText)
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                                    containerColor = Color(0xFF34C759),
-                                                    contentColor = Color.White
-                                                ),
-                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (isTrustingKey) "Memproses..." else "Percayai",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
+                                            // No manual "Percayai" button: identity
+                                            // changes are auto-trusted in the
+                                            // background (TOFU) by JayraSignalManager
+                                            // and surfaced as a system notice in the
+                                            // chat. This banner is informational only.
                                         }
                                     }
                                 }

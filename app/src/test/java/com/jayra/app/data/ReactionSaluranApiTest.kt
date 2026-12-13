@@ -8,80 +8,100 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
 
 /**
- * Tests for the Reaction Saluran endpoint client using a MockK-mocked
- * [ReactionSaluranApiService]: verifies the fingerprint header/body pairing,
- * JSON body fields (url/emojis/deviceFingerprint/turnstileToken), token
- * formats, and success/failure mapping. (MockWebServer is intentionally not
- * used: it would require a new test dependency download.)
+ * Tests for the amba-react Reaction Saluran client (MockK-mocked
+ * [ReactionSaluranApiService]): config-secret fetch, exact payload signing
+ * (HMAC-SHA256 of timestamp+payload), X-Timestamp/X-Signature headers, JSON
+ * body fields, and success/failure mapping.
  */
 class ReactionSaluranApiTest {
 
-    private val fixedFingerprint = "0123456789abcdef0123456789abcdef"
-    private val fixedToken = "aaaa1111.bbbb2222.cccc3333"
+    private val fixedSecret = "s3cr3t-test"
+    private val fixedNow = 1_700_000_000_000L
 
     private fun repositoryWith(api: ReactionSaluranApiService) = ReactionSaluranRepository(
         api = api,
-        fingerprintGenerator = { fixedFingerprint },
-        tokenGenerator = { fixedToken }
+        moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build(),
+        clock = { fixedNow }
     )
 
+    private fun stubConfigOk(api: ReactionSaluranApiService) {
+        coEvery { api.getConfig() } returns Response.success(ReactionConfigResponse(secret = fixedSecret))
+    }
+
+    private fun RequestBody.readUtf8(): String {
+        val buffer = Buffer()
+        writeTo(buffer)
+        return buffer.readUtf8()
+    }
+
     @Test
-    fun submit_sendsMatchingFingerprintHeaderAndBodyFields() = runBlocking {
+    fun signer_matchesKnownHmacSha256Vector() {
+        // Well-known HMAC-SHA256 test vector (key="key").
+        assertEquals(
+            "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8",
+            ReactionSaluranSigner.hmacSha256Hex("key", "The quick brown fox jumps over the lazy dog")
+        )
+        assertEquals(
+            ReactionSaluranSigner.hmacSha256Hex(fixedSecret, fixedNow.toString() + "{}"),
+            ReactionSaluranSigner.sign(fixedSecret, fixedNow.toString(), "{}")
+        )
+    }
+
+    @Test
+    fun submit_fetchesConfigSignsExactPayloadAndPosts() = runBlocking {
         val api = mockk<ReactionSaluranApiService>()
-        val headerSlot = slot<String>()
-        val bodySlot = slot<ReactionSaluranRequest>()
+        stubConfigOk(api)
+        val timestampSlot = slot<String>()
+        val signatureSlot = slot<String>()
+        val bodySlot = slot<RequestBody>()
         coEvery {
-            api.submitReaction(any(), capture(headerSlot), capture(bodySlot))
+            api.submitReaction(eq("application/json"), capture(timestampSlot), capture(signatureSlot), capture(bodySlot))
         } returns Response.success(ReactionSaluranResponse(success = true, message = "OK"))
 
         val result = repositoryWith(api).submit("https://whatsapp.com/channel/abc", "❤️,👍")
 
         assertTrue("expected success but was $result", result.isSuccess)
         assertEquals("OK", result.getOrNull())
-        assertEquals(fixedFingerprint, headerSlot.captured)
-        assertEquals(fixedFingerprint, bodySlot.captured.deviceFingerprint)
-        assertEquals("https://whatsapp.com/channel/abc", bodySlot.captured.url)
-        assertEquals("❤️,👍", bodySlot.captured.emojis)
-        assertEquals(fixedToken, bodySlot.captured.turnstileToken)
+
+        val payload = bodySlot.captured.readUtf8()
+        assertTrue(payload, payload.contains(""""mode":"1""""))
+        assertTrue(payload, payload.contains(""""link":"https://whatsapp.com/channel/abc""""))
+        assertTrue(payload, payload.contains(""""emoji":"❤️,👍""""))
+        assertTrue(payload, payload.contains(""""count":1"""))
+
+        assertEquals(fixedNow.toString(), timestampSlot.captured)
+        // Signature must be over timestamp + the exact payload bytes sent.
+        assertEquals(
+            ReactionSaluranSigner.sign(fixedSecret, timestampSlot.captured, payload),
+            signatureSlot.captured
+        )
     }
 
     @Test
-    fun request_serializesToExpectedJson() {
-        val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-        val adapter = moshi.adapter(ReactionSaluranRequest::class.java)
+    fun submit_configMissingSecret_failsWithoutPosting() = runBlocking {
+        val api = mockk<ReactionSaluranApiService>(relaxed = true)
+        coEvery { api.getConfig() } returns Response.success(ReactionConfigResponse(secret = null))
 
-        val json = adapter.toJson(
-            ReactionSaluranRequest(
-                url = "https://whatsapp.com/channel/abc",
-                deviceFingerprint = fixedFingerprint,
-                emojis = "🔥",
-                turnstileToken = fixedToken
-            )
-        )
+        val result = repositoryWith(api).submit("https://whatsapp.com/channel/abc", "🔥")
 
-        assertTrue(json, json.contains(""""url":"https://whatsapp.com/channel/abc""""))
-        assertTrue(json, json.contains(""""deviceFingerprint":"$fixedFingerprint""""))
-        assertTrue(json, json.contains(""""emojis":"🔥""""))
-        assertTrue(json, json.contains(""""turnstileToken":"$fixedToken""""))
-
-        // And the response parses back.
-        val parsed = moshi.adapter(ReactionSaluranResponse::class.java)
-            .fromJson("""{"success":true,"message":"OK","unknownField":123}""")
-        assertEquals(true, parsed?.success)
-        assertEquals("OK", parsed?.displayMessage)
+        assertTrue(result.isFailure)
+        coVerify(exactly = 0) { api.submitReaction(any(), any(), any(), any()) }
     }
 
     @Test
     fun submit_serverRejected_mapsToFailureWithServerMessage() = runBlocking {
         val api = mockk<ReactionSaluranApiService>()
-        coEvery { api.submitReaction(any(), any(), any()) } returns
+        stubConfigOk(api)
+        coEvery { api.submitReaction(any(), any(), any(), any()) } returns
             Response.success(ReactionSaluranResponse(success = false, message = "link invalid"))
 
         val result = repositoryWith(api).submit("https://example.invalid/x", "🔥")
@@ -93,7 +113,8 @@ class ReactionSaluranApiTest {
     @Test
     fun submit_http500_mapsToFailure() = runBlocking {
         val api = mockk<ReactionSaluranApiService>()
-        coEvery { api.submitReaction(any(), any(), any()) } returns
+        stubConfigOk(api)
+        coEvery { api.submitReaction(any(), any(), any(), any()) } returns
             Response.error(500, "boom".toResponseBody("text/plain".toMediaType()))
 
         val result = repositoryWith(api).submit("https://whatsapp.com/channel/abc", "🔥")
@@ -108,20 +129,28 @@ class ReactionSaluranApiTest {
         val result = repositoryWith(api).submit("", "")
 
         assertTrue(result.isFailure)
-        coVerify(exactly = 0) { api.submitReaction(any(), any(), any()) }
+        coVerify(exactly = 0) { api.getConfig() }
+        coVerify(exactly = 0) { api.submitReaction(any(), any(), any(), any()) }
     }
 
     @Test
-    fun tokenGenerators_produceExpectedFormats() {
-        val fingerprint = ReactionSaluranTokens.generateDeviceFingerprint()
-        assertTrue(fingerprint, fingerprint.matches(Regex("[0-9a-f]{32}")))
+    fun request_serializesToExpectedJsonAndResponseParses() {
+        val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
+        val json = moshi.adapter(ReactionSaluranRequest::class.java).toJson(
+            ReactionSaluranRequest(mode = "1", link = "https://whatsapp.com/channel/abc", emoji = "🔥", count = 1)
+        )
+        assertTrue(json, json.contains(""""mode":"1""""))
+        assertTrue(json, json.contains(""""link":"https://whatsapp.com/channel/abc""""))
+        assertTrue(json, json.contains(""""emoji":"🔥""""))
+        assertTrue(json, json.contains(""""count":1"""))
 
-        val token = ReactionSaluranTokens.generateTurnstileToken()
-        assertTrue(token, token.matches(Regex("[0-9a-f]+\\.[0-9a-f]+\\.[0-9a-f]+")))
-        val segments = token.split(".")
-        assertEquals(3, segments.size)
-        assertEquals(40, segments[0].length)
-        assertEquals(40, segments[1].length)
-        assertEquals(20, segments[2].length)
+        val parsed = moshi.adapter(ReactionSaluranResponse::class.java)
+            .fromJson("""{"success":true,"message":"OK","unknownField":123}""")
+        assertEquals(true, parsed?.success)
+        assertEquals("OK", parsed?.displayMessage)
+
+        val config = moshi.adapter(ReactionConfigResponse::class.java)
+            .fromJson("""{"secret":"abc123","extra":true}""")
+        assertEquals("abc123", config?.secret)
     }
 }
