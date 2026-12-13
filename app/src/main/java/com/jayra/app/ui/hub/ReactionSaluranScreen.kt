@@ -1,6 +1,9 @@
 package com.jayra.app.ui.hub
 
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,16 +30,49 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
+import org.json.JSONObject
+
+/** Origin hosting both the Turnstile widget page and POST /api/react. */
+const val REACTION_BASE_URL = "https://react.nexapanel.my.id"
+
+/**
+ * Injected after page load: polls the hidden cf-turnstile-response field
+ * and bridges the token to Kotlin as soon as the user passes the check.
+ */
+internal const val TURNSTILE_WATCH_JS =
+    "(function(){if(window.__jayraTurnstileWatch){return;}window.__jayraTurnstileWatch=true;" +
+        "setInterval(function(){try{var el=document.querySelector('[name=\"cf-turnstile-response\"]');" +
+        "var t=el?el.value:'';if(t){AndroidBridge.onTurnstileSuccess(t);}}catch(e){}},500);})();"
+
+/**
+ * Builds the in-WebView fetch() call. URL/emoji are embedded via
+ * [JSONObject.quote] (never raw string interpolation) so quotes or
+ * backslashes in user input cannot break out of the JS string.
+ */
+internal fun buildReactionFetchJs(url: String, emoji: String): String {
+    val urlJson = JSONObject.quote(url.trim())
+    val emojiJson = JSONObject.quote(emoji.trim())
+    return "(function(){fetch('$REACTION_BASE_URL/api/react',{method:'POST'," +
+        "headers:{'Content-Type':'application/json'}," +
+        "body:JSON.stringify({url:$urlJson,emoji:$emojiJson})})" +
+        ".then(async res=>{const data=await res.json().catch(()=>({}));" +
+        "if(!res.ok){throw new Error((data&&(data.message||data.error))||('HTTP '+res.status));}" +
+        "AndroidBridge.onApiSuccess(JSON.stringify(data));})" +
+        ".catch(err=>{AndroidBridge.onApiError(err&&err.message?err.message:String(err));});})();"
+}
 
 @Composable
 fun ReactionSaluranScreen(
@@ -44,10 +80,21 @@ fun ReactionSaluranScreen(
     viewModel: ReactionSaluranViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val canSubmit by viewModel.canSubmit.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var linkSaluran by remember { mutableStateOf("") }
     var emojiInput by remember { mutableStateOf("") }
+    var submitTrigger by remember { mutableIntStateOf(0) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val isLoading = uiState is ReactionSaluranUiState.Loading
+
+    val bridge = remember(viewModel) {
+        ReactionTurnstileBridge(
+            onToken = { token -> viewModel.onTurnstileSuccess(token) },
+            onSuccess = { dataJson -> viewModel.onApiSuccess(dataJson) },
+            onError = { message -> viewModel.onApiError(message) }
+        )
+    }
 
     LaunchedEffect(uiState) {
         when (val state = uiState) {
@@ -60,6 +107,17 @@ fun ReactionSaluranScreen(
                 viewModel.consumeResult()
             }
             else -> Unit
+        }
+    }
+
+    // Runs the fetch inside the WebView once beginSubmit validates the
+    // inputs and a Turnstile token is present.
+    LaunchedEffect(submitTrigger) {
+        if (submitTrigger > 0) {
+            webViewRef?.evaluateJavascript(
+                buildReactionFetchJs(linkSaluran, emojiInput),
+                null
+            )
         }
     }
 
@@ -104,16 +162,7 @@ fun ReactionSaluranScreen(
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text(text = "https://whatsapp.com/channel/…", color = Color(0xFF6E6E73)) },
             shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                disabledTextColor = Color(0xFF8E8E93),
-                focusedBorderColor = Color(0xFF0A84FF),
-                unfocusedBorderColor = Color(0xFF2C2C2E),
-                focusedContainerColor = Color(0xFF1C1C1E),
-                unfocusedContainerColor = Color(0xFF1C1C1E),
-                disabledContainerColor = Color(0xFF1C1C1E)
-            ),
+            colors = reactionFieldColors(),
             singleLine = true
         )
 
@@ -128,23 +177,63 @@ fun ReactionSaluranScreen(
             placeholder = { Text(text = "❤️, 👍, 🔥", color = Color(0xFF6E6E73)) },
             supportingText = { Text(text = "Satu emoji atau beberapa emoji dipisah koma.", color = Color(0xFF6E6E73)) },
             shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                disabledTextColor = Color(0xFF8E8E93),
-                focusedBorderColor = Color(0xFF0A84FF),
-                unfocusedBorderColor = Color(0xFF2C2C2E),
-                focusedContainerColor = Color(0xFF1C1C1E),
-                unfocusedContainerColor = Color(0xFF1C1C1E),
-                disabledContainerColor = Color(0xFF1C1C1E)
-            ),
+            colors = reactionFieldColors(),
             singleLine = true
         )
 
-        Spacer(modifier = Modifier.height(26.dp))
+        Spacer(modifier = Modifier.height(18.dp))
+        Text(
+            text = "Verifikasi Turnstile",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        // Smart Hybrid: this WebView only hosts the Cloudflare Turnstile
+        // widget (and runs the fetch from its own origin). ~120dp tall.
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            view?.evaluateJavascript(TURNSTILE_WATCH_JS, null)
+                        }
+                    }
+                    addJavascriptInterface(bridge, "AndroidBridge")
+                    loadUrl(REACTION_BASE_URL)
+                }.also { webViewRef = it }
+            },
+            onRelease = { webView ->
+                webViewRef = null
+                webView.destroy()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF1C1C1E))
+                .border(1.dp, Color(0xFF2C2C2E), RoundedCornerShape(14.dp))
+        )
+        if (!canSubmit && !isLoading) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Centang verifikasi Turnstile di atas untuk mengaktifkan tombol kirim.",
+                fontSize = 12.sp,
+                color = Color(0xFF6E6E73)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(22.dp))
         Button(
-            onClick = { viewModel.submit(linkSaluran, emojiInput) },
-            enabled = !isLoading,
+            onClick = {
+                if (viewModel.beginSubmit(linkSaluran, emojiInput)) {
+                    submitTrigger++
+                }
+            },
+            enabled = canSubmit && !isLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -153,7 +242,7 @@ fun ReactionSaluranScreen(
                 containerColor = Color(0xFF0A84FF),
                 contentColor = Color.White,
                 disabledContainerColor = Color(0xFF2C2C2E),
-                disabledContentColor = Color(0xFF8E8E93)
+                disabledContentColor = Color(0xFF8E8E73)
             )
         ) {
             if (isLoading) {
@@ -165,7 +254,7 @@ fun ReactionSaluranScreen(
                 Spacer(modifier = Modifier.size(10.dp))
                 Text(text = "Mengirim…", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             } else {
-                Text(text = "Submit Reaction", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(text = "Kirim Reaction", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -188,3 +277,15 @@ fun ReactionSaluranScreen(
         Spacer(modifier = Modifier.height(12.dp))
     }
 }
+
+@Composable
+private fun reactionFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    disabledTextColor = Color(0xFF8E8E93),
+    focusedBorderColor = Color(0xFF0A84FF),
+    unfocusedBorderColor = Color(0xFF2C2C2E),
+    focusedContainerColor = Color(0xFF1C1C1E),
+    unfocusedContainerColor = Color(0xFF1C1C1E),
+    disabledContainerColor = Color(0xFF1C1C1E)
+)

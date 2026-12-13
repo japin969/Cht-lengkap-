@@ -61,6 +61,12 @@
     public <init>(...);
 }
 
+# 8b. Reaction Saluran WebView JavascriptInterface bridge (JS -> Kotlin via
+# reflection; class and methods must keep their names in release).
+-keepclassmembers class com.jayra.app.ui.hub.ReactionTurnstileBridge {
+    public *;
+}
+
 # 9. Firestore POJO deserialization (DocumentSnapshot.toObject) in release.
 # Firestore instantiates these reflectively via their no-arg constructor and
 # sets Kotlin properties by field/method name, so class names, member names,
