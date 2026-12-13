@@ -83,6 +83,7 @@ object JayraSignalManager {
 
     private val mutex = Mutex()
     private val vaultSecrets = ConcurrentHashMap<String, ByteArray>()
+    private val pendingVaultPasswords = ConcurrentHashMap<String, String>()
     private val decryptedCache = ConcurrentHashMap<String, String>()
 
     @Volatile private var cachedUid: String? = null
@@ -97,6 +98,26 @@ object JayraSignalManager {
     fun clearAllCachesForTest() {
         resetMemoryCache()
         vaultSecrets.clear()
+        pendingVaultPasswords.clear()
+    }
+
+    fun rememberVaultPassword(uid: String, password: String) {
+        if (uid.isNotBlank() && uid != "user_telegram_me" && password.isNotBlank()) {
+            pendingVaultPasswords[uid] = password
+        }
+    }
+
+    fun hasLocalVaultSecret(uid: String, context: Context? = JayraApp.appContextOrNull()): Boolean {
+        if (uid.isBlank() || uid == "user_telegram_me") return false
+        if (vaultSecrets.containsKey(uid)) return true
+        val appCtx = context?.applicationContext ?: return false
+        val savedB64 = EncryptionHelper.getEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid") ?: return false
+        val decoded = runCatching { unb64(savedB64) }.getOrNull() ?: return false
+        if (decoded.size == 32) {
+            vaultSecrets[uid] = decoded
+            return true
+        }
+        return false
     }
 
     private fun getOrCreateVaultSecret(uid: String, context: Context? = JayraApp.appContextOrNull()): ByteArray {
@@ -299,6 +320,38 @@ object JayraSignalManager {
         return String(plainBytes, Charsets.UTF_8)
     }
 
+    private fun unwrapVaultWithPassword(
+        appCtx: Context,
+        uid: String,
+        password: String,
+        snap: com.google.firebase.firestore.DocumentSnapshot
+    ): Boolean {
+        val wrappedCipher = snap.getString("wrappedVaultSecret") ?: return false
+        val wrappedIv = snap.getString("wrappedVaultIv") ?: return false
+        val saltB64 = snap.getString("vaultSalt") ?: return false
+        if (wrappedCipher.isBlank() || wrappedIv.isBlank() || saltB64.isBlank()) return false
+        return runCatching {
+            val kek = deriveKeyFromPassword(password, unb64(saltB64))
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, kek, GCMParameterSpec(128, unb64(wrappedIv)))
+            val rawSecret = cipher.doFinal(unb64(wrappedCipher))
+            require(rawSecret.size == 32)
+            synchronized(vaultSecrets) {
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(rawSecret))
+                vaultSecrets[uid] = rawSecret
+            }
+            val ecBlob = snap.getString("vaultEcPrivBlob")
+            val ecIv = snap.getString("vaultEcPrivIv")
+            val ecPub = snap.getString("vaultEcPub")
+            if (!ecBlob.isNullOrBlank() && !ecIv.isNullOrBlank() && !ecPub.isNullOrBlank()) {
+                val ecPrivBytes = decryptWithAccountKey(uid, ecBlob, ecIv, appCtx)
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(ecPrivBytes))
+                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", ecPub)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     suspend fun syncPasswordWrappedVault(
         context: Context,
         uid: String,
@@ -306,36 +359,32 @@ object JayraSignalManager {
         firestore: FirebaseFirestore
     ) {
         if (uid.isBlank() || uid == "user_telegram_me" || password.isBlank()) return
+        rememberVaultPassword(uid, password)
         val appCtx = context.applicationContext
         val vaultRef = firestore.collection("users").document(uid)
             .collection("signal_vault").document("primary")
         val snap = runCatching { Tasks.await(vaultRef.get()) }.getOrNull()
-        val wrappedCipher = snap?.getString("wrappedVaultSecret")
-        val wrappedIv = snap?.getString("wrappedVaultIv")
-        val saltB64 = snap?.getString("vaultSalt")
 
-        if (!wrappedCipher.isNullOrBlank() && !wrappedIv.isNullOrBlank() && !saltB64.isNullOrBlank()) {
-            val restored = runCatching {
-                val kek = deriveKeyFromPassword(password, unb64(saltB64))
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.DECRYPT_MODE, kek, GCMParameterSpec(128, unb64(wrappedIv)))
-                val rawSecret = cipher.doFinal(unb64(wrappedCipher))
-                require(rawSecret.size == 32)
-                synchronized(vaultSecrets) {
-                    EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_SECRET_PREFIX$uid", b64(rawSecret))
-                    vaultSecrets[uid] = rawSecret
-                }
-                val ecBlob = snap.getString("vaultEcPrivBlob")
-                val ecIv = snap.getString("vaultEcPrivIv")
-                val ecPub = snap.getString("vaultEcPub")
-                if (!ecBlob.isNullOrBlank() && !ecIv.isNullOrBlank() && !ecPub.isNullOrBlank()) {
-                    val ecPrivBytes = decryptWithAccountKey(uid, ecBlob, ecIv, appCtx)
-                    EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(ecPrivBytes))
-                    EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", ecPub)
-                }
-                true
-            }.getOrDefault(false)
+        if (snap != null && snap.exists()) {
+            val restored = unwrapVaultWithPassword(appCtx, uid, password, snap)
             if (restored) {
+                if (snap.getString("vaultEcPrivBlob").isNullOrBlank()) {
+                    val (ecPriv, ecPub) = getOrCreateVaultEcKeyPair(uid, appCtx)
+                    val (ecPrivBlob, ecPrivIv) = encryptWithAccountKey(uid, ecPriv.encoded, appCtx)
+                    runCatching {
+                        Tasks.await(
+                            vaultRef.set(
+                                mapOf(
+                                    "vaultEcPrivBlob" to ecPrivBlob,
+                                    "vaultEcPrivIv" to ecPrivIv,
+                                    "vaultEcPub" to b64(ecPub.encoded),
+                                    "vaultVersion" to 3
+                                ),
+                                SetOptions.merge()
+                            )
+                        )
+                    }
+                }
                 restoreOrPublishKeys(appCtx, uid, firestore)
                 return
             }
@@ -400,7 +449,9 @@ object JayraSignalManager {
         val oneTimePreKeys: Map<Int, ByteArray>,
         val sessions: Map<String, ByteArray>,
         val trustedIds: Map<String, String>,
-        val peerDevIds: Map<String, Int>
+        val peerDevIds: Map<String, Int>,
+        val vaultEcPrivBytes: ByteArray? = null,
+        val vaultEcPubB64: String? = null
     )
 
     internal fun encodeVaultV2(data: SignalVaultData): String {
@@ -416,7 +467,7 @@ object JayraSignalManager {
         val peerDevObj = JSONObject()
         data.peerDevIds.forEach { (uid, dev) -> peerDevObj.put(uid, dev) }
         val root = JSONObject()
-            .put("v", 2)
+            .put("v", 3)
             .put("identity", b64(data.identityBytes))
             .put("spk", bytesMap(data.signedPreKeys))
             .put("spkCurrent", data.currentSignedPreKeyId)
@@ -426,6 +477,12 @@ object JayraSignalManager {
             .put("sessions", sessionsObj)
             .put("trusted", trustedObj)
             .put("peerDevs", peerDevObj)
+        if (data.vaultEcPrivBytes != null) {
+            root.put("vaultEcPriv", b64(data.vaultEcPrivBytes))
+        }
+        if (!data.vaultEcPubB64.isNullOrBlank()) {
+            root.put("vaultEcPub", data.vaultEcPubB64)
+        }
         return root.toString()
     }
 
@@ -433,7 +490,8 @@ object JayraSignalManager {
     internal fun decodeVaultV2(bytes: ByteArray): SignalVaultData? {
         return runCatching {
             val root = JSONObject(String(bytes, Charsets.UTF_8))
-            require(root.optInt("v", -1) == 2) { "Not a v2 vault" }
+            val ver = root.optInt("v", -1)
+            require(ver == 2 || ver == 3) { "Not a v2/v3 vault" }
             fun bytesMap(obj: JSONObject): Map<Int, ByteArray> {
                 val out = mutableMapOf<Int, ByteArray>()
                 val keys = obj.keys()
@@ -467,6 +525,8 @@ object JayraSignalManager {
                 val key = pKeys.next()
                 peerDevs[key] = peerDevObj.getInt(key)
             }
+            val ecPrivStr = root.optString("vaultEcPriv", "")
+            val ecPubStr = root.optString("vaultEcPub", "")
             SignalVaultData(
                 identityBytes = unb64(root.getString("identity")),
                 signedPreKeys = bytesMap(root.optJSONObject("spk") ?: JSONObject()),
@@ -476,7 +536,9 @@ object JayraSignalManager {
                 oneTimePreKeys = bytesMap(root.optJSONObject("opk") ?: JSONObject()),
                 sessions = sessions,
                 trustedIds = strMap(root.optJSONObject("trusted") ?: JSONObject()),
-                peerDevIds = peerDevs
+                peerDevIds = peerDevs,
+                vaultEcPrivBytes = ecPrivStr.takeIf { it.isNotBlank() }?.let { unb64(it) },
+                vaultEcPubB64 = ecPubStr.takeIf { it.isNotBlank() }
             )
         }.getOrNull()
     }
@@ -559,6 +621,7 @@ object JayraSignalManager {
             peerDevs[peerUid] = devId
         }
 
+        val (ecPriv, ecPub) = getOrCreateVaultEcKeyPair(uid, appCtx)
         return SignalVaultData(
             identityBytes = s.identityKeyPair.serialize(),
             signedPreKeys = signed,
@@ -568,7 +631,9 @@ object JayraSignalManager {
             oneTimePreKeys = opks,
             sessions = sessions,
             trustedIds = trusted,
-            peerDevIds = peerDevs
+            peerDevIds = peerDevs,
+            vaultEcPrivBytes = ecPriv.encoded,
+            vaultEcPubB64 = b64(ecPub.encoded)
         )
     }
 
@@ -588,13 +653,26 @@ object JayraSignalManager {
                             .collection("signal_vault").document("primary").get()
                     )
                 }.getOrNull()
+                if (!hasLocalVaultSecret(uid, appCtx) && vaultSnap != null && vaultSnap.exists()) {
+                    pendingVaultPasswords[uid]?.let { cachedPw ->
+                        unwrapVaultWithPassword(appCtx, uid, cachedPw, vaultSnap)
+                    }
+                }
+                val hasCloudVault = vaultSnap != null && vaultSnap.exists() && (
+                    !vaultSnap.getString("wrappedVaultSecret").isNullOrBlank() ||
+                    !vaultSnap.getString("identityBlob").isNullOrBlank()
+                )
+                if (hasCloudVault && !hasLocalVaultSecret(uid, appCtx)) {
+                    Log.w("JayraSignal", "Cloud vault terkunci untuk uid=$uid; menunda overwrite sampai password unwrap selesai")
+                    return@withLock
+                }
                 val encBlob = vaultSnap?.getString("identityBlob")
                 val encIv = vaultSnap?.getString("identityIv")
                 val savedReg = vaultSnap?.getLong("registrationId")?.toInt()
                 val savedDev = vaultSnap?.getLong("deviceId")?.toInt()
                 if (!encBlob.isNullOrBlank() && !encIv.isNullOrBlank() && savedReg != null) {
                     runCatching {
-                        val rawBytes = decryptWithAccountKey(uid, encBlob, encIv)
+                        val rawBytes = decryptWithAccountKey(uid, encBlob, encIv, appCtx)
                         val v2 = decodeVaultV2(rawBytes)
                         if (v2 != null) {
                             // Full restore (reinstall / new device): identity,
@@ -653,7 +731,11 @@ object JayraSignalManager {
                                     dev.toString()
                                 )
                             }
-                            Log.i("JayraSignal", "Vault v2 restored uid=$uid sessions=${v2.sessions.size} opks=${mergedOpkIds.size}")
+                            if (v2.vaultEcPrivBytes != null && !v2.vaultEcPubB64.isNullOrBlank()) {
+                                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PRIV_PREFIX$uid", b64(v2.vaultEcPrivBytes))
+                                EncryptionHelper.saveEncryptedPref(appCtx, "$PREF_VAULT_EC_PUB_PREFIX$uid", v2.vaultEcPubB64)
+                            }
+                            Log.i("JayraSignal", "Vault v2/v3 restored uid=$uid sessions=${v2.sessions.size} opks=${mergedOpkIds.size}")
                         } else {
                             // Legacy v1 vault: identity-only blob.
                             val restoredPair = IdentityKeyPair(rawBytes)

@@ -16,6 +16,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -44,6 +45,7 @@ class AuthRepository(
             val result = auth.signInWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid
                 ?: return Result.failure(IllegalStateException("Firebase Auth tidak mengembalikan user"))
+            JayraSignalManager.rememberVaultPassword(uid, password)
             syncVaultBestEffort(uid, password)
             Result.success(uid)
         } catch (e: CancellationException) {
@@ -58,6 +60,7 @@ class AuthRepository(
             val result = auth.createUserWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid
                 ?: return Result.failure(IllegalStateException("Firebase Auth tidak mengembalikan user"))
+            JayraSignalManager.rememberVaultPassword(uid, password)
             syncVaultBestEffort(uid, password)
             Result.success(uid)
         } catch (e: CancellationException) {
@@ -69,14 +72,18 @@ class AuthRepository(
 
     private suspend fun syncVaultBestEffort(uid: String, password: String) {
         val appCtx = JayraApp.appContextOrNull() ?: return
-        try {
-            withContext(Dispatchers.IO) {
-                JayraSignalManager.syncPasswordWrappedVault(appCtx, uid, password, firestore)
+        for (attempt in 0 until 3) {
+            try {
+                withContext(Dispatchers.IO) {
+                    JayraSignalManager.syncPasswordWrappedVault(appCtx, uid, password, firestore)
+                    com.jayra.app.di.AppModule.chatRepository.retryDecryptLockedMessages()
+                }
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (attempt < 2) delay(300L * (attempt + 1))
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Best-effort PBKDF2 cloud vault sync during login/signup
         }
     }
 

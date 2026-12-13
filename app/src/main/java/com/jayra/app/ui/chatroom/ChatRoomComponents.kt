@@ -105,6 +105,11 @@ import com.jayra.app.util.glassSurfaceV2
 import com.jayra.app.util.GlassEffectPrefs
 import com.jayra.app.ui.theme.LiquidGlassSpecV2
 
+private val SENDER_NAME_PALETTE = listOf(
+    Color(0xFFFF9500), Color(0xFF34C759), Color(0xFF5856D6),
+    Color(0xFFFF2D55), Color(0xFFAF52DE), Color(0xFF5AC8FA), Color(0xFFFF3B30)
+)
+
 @Composable
 fun DateSeparator(dateText: String) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
@@ -193,28 +198,15 @@ fun MessageBubble(
     val secondary = if (isOutgoing) Color.White.copy(alpha = 0.76f) else Color(0xFF8E8E93)
 
     // #19 palette sender deterministic
-    val palette = listOf(
-        Color(0xFFFF9500), Color(0xFF34C759), Color(0xFF5856D6),
-        Color(0xFFFF2D55), Color(0xFFAF52DE), Color(0xFF5AC8FA), Color(0xFFFF3B30)
-    )
     val senderColor = remember(message.senderId) {
-        if (message.senderId.isBlank()) palette[0]
-        else palette[(message.senderId.hashCode() and 0x7FFFFFFF) % palette.size]
+        if (message.senderId.isBlank()) SENDER_NAME_PALETTE[0]
+        else SENDER_NAME_PALETTE[(message.senderId.hashCode() and 0x7FFFFFFF) % SENDER_NAME_PALETTE.size]
     }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalAlignment = if (isOutgoing) Alignment.End else Alignment.Start
     ) {
-        AnimatedVisibility(
-            visible = true,
-            enter = fadeIn(animationSpec = tween(150)) +
-                scaleIn(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-                    initialScale = 0.94f
-                ),
-            exit = fadeOut()
-        ) {
         Box(
             modifier = Modifier
                 .widthIn(max = 312.dp)
@@ -415,22 +407,23 @@ fun MessageBubble(
                 }
             }
 
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                if (message.status == MessageStatus.FAILED ||
-                    message.status == MessageStatus.FAILED_ENCRYPTION ||
-                    message.status == MessageStatus.FAILED_NETWORK
-                ) {
-                    DropdownMenuItem(text = { Text("Kirim ulang") }, onClick = { onResendClick(); showMenu = false })
+            if (showMenu) {
+                DropdownMenu(expanded = true, onDismissRequest = { showMenu = false }) {
+                    if (message.status == MessageStatus.FAILED ||
+                        message.status == MessageStatus.FAILED_ENCRYPTION ||
+                        message.status == MessageStatus.FAILED_NETWORK
+                    ) {
+                        DropdownMenuItem(text = { Text("Kirim ulang") }, onClick = { onResendClick(); showMenu = false })
+                    }
+                    DropdownMenuItem(text = { Text("Reply") }, onClick = { onReplyClick(); showMenu = false })
+                    DropdownMenuItem(text = { Text("Teruskan") }, onClick = { onForwardClick(); showMenu = false })
+                    DropdownMenuItem(text = { Text("Copy") }, onClick = { onCopyClick(); showMenu = false })
+                    DropdownMenuItem(text = { Text("👍 Like") }, onClick = { onReactionClick("👍"); showMenu = false })
+                    DropdownMenuItem(text = { Text("❤️ Heart") }, onClick = { onReactionClick("❤️"); showMenu = false })
+                    DropdownMenuItem(text = { Text("🔥 Fire") }, onClick = { onReactionClick("🔥"); showMenu = false })
+                    DropdownMenuItem(text = { Text("Delete", color = Color(0xFFFF3B30)) }, onClick = { onDeleteClick(); showMenu = false })
                 }
-                DropdownMenuItem(text = { Text("Reply") }, onClick = { onReplyClick(); showMenu = false })
-                DropdownMenuItem(text = { Text("Teruskan") }, onClick = { onForwardClick(); showMenu = false })
-                DropdownMenuItem(text = { Text("Copy") }, onClick = { onCopyClick(); showMenu = false })
-                DropdownMenuItem(text = { Text("👍 Like") }, onClick = { onReactionClick("👍"); showMenu = false })
-                DropdownMenuItem(text = { Text("❤️ Heart") }, onClick = { onReactionClick("❤️"); showMenu = false })
-                DropdownMenuItem(text = { Text("🔥 Fire") }, onClick = { onReactionClick("🔥"); showMenu = false })
-                DropdownMenuItem(text = { Text("Delete", color = Color(0xFFFF3B30)) }, onClick = { onDeleteClick(); showMenu = false })
             }
-        }
     }
 
         // #22/#23 Reactions

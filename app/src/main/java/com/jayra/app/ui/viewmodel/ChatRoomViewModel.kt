@@ -77,7 +77,8 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private var messageSnapshotListener: ListenerRegistration? = null
     private val notifiedMessageIds = mutableSetOf<String>()
 
-    fun initChat(chatId: String) {
+    fun initChat(rawChatId: String) {
+        val chatId = chatRepository.resolveCanonicalChatId(rawChatId)
         if (currentChatId == chatId && (_uiState.value is ChatRoomUiState.Success || _uiState.value is ChatRoomUiState.Empty)) return
         currentChatId = chatId
         _isLoadingOlderMessages.value = false
@@ -85,13 +86,17 @@ class ChatRoomViewModel @JvmOverloads constructor(
         listenToTyping(chatId)
         _selectedTopicId.value = ChatTopic.GENERAL_TOPIC_ID
         _currentChat.value = chatRepository.getChatSnapshotById(chatId)
-        observeChatMetadata(chatId)
-        attachRealtimeBackgroundNotificationListener(chatId)
-        loadMessages(chatId)
-        // Reset unread count saat obrolan dibuka.
         viewModelScope.launch {
-            try { chatRepository.markAsRead(chatId) } catch (_: Exception) {}
+            try {
+                chatRepository.ensurePrivateChatRoomEntry(chatId)
+                if (_currentChat.value == null) {
+                    _currentChat.value = chatRepository.getChatSnapshotByIdSuspend(chatId)
+                }
+                chatRepository.markAsRead(chatId)
+            } catch (_: Exception) {}
         }
+        observeChatMetadata(chatId)
+        loadMessages(chatId)
     }
 
     private fun observeChatMetadata(chatId: String) {
@@ -190,9 +195,19 @@ class ChatRoomViewModel @JvmOverloads constructor(
         }
     }
 
-    fun loadMessages(chatId: String) {
-        _uiState.value = ChatRoomUiState.Loading
-        val contact = contactRepository.getContactById(chatId)
+    fun loadMessages(rawChatId: String) {
+        val chatId = chatRepository.resolveCanonicalChatId(rawChatId)
+        if (_uiState.value !is ChatRoomUiState.Success) {
+            _uiState.value = ChatRoomUiState.Loading
+        }
+        val lookupId = if (chatId.startsWith("dm_")) {
+            chatId.removePrefix("dm_").split("_", limit = 2)
+                .firstOrNull { it.isNotBlank() && it != chatRepository.currentUserId }
+                ?: chatId
+        } else {
+            chatId
+        }
+        val contact = contactRepository.getContactById(lookupId)
         cachedContact = contact
         val appContext = getApplication<Application>().applicationContext
         var isFirstEmission = true

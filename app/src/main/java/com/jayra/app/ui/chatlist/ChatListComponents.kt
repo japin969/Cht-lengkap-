@@ -210,12 +210,16 @@ fun ChatItemRow(
                     .background(JayraBlue)
             ) {
                 if (chat.avatarUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
+                    val itemContext = LocalContext.current
+                    val avatarRequest = remember(chat.avatarUrl) {
+                        ImageRequest.Builder(itemContext)
                             .data(chat.avatarUrl)
-                            .crossfade(true)
+                            .crossfade(false)
                             .size(112)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = avatarRequest,
                         contentDescription = chat.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

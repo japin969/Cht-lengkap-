@@ -393,21 +393,58 @@ private fun RealtimeFpsBadge() {
             var windowStartNs = 0L
             var lastEventNs = 0L
             var frameCount = 0
+            var accumulatedRenderNs = 0L
 
-            val listener = android.view.Window.OnFrameMetricsAvailableListener { _, _, _ ->
+            val idleResetRunnable = Runnable {
+                windowStartNs = 0L
+                frameCount = 0
+                accumulatedRenderNs = 0L
+                if (fps != maxRefreshRate) {
+                    fps = maxRefreshRate
+                }
+            }
+
+            val listener = android.view.Window.OnFrameMetricsAvailableListener { _, frameMetrics, _ ->
                 val nowNs = System.nanoTime()
-                if (windowStartNs == 0L || nowNs - lastEventNs > 250_000_000L) {
+                val renderNs = runCatching {
+                    frameMetrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+                }.getOrDefault(0L).coerceAtLeast(0L)
+
+                handler.removeCallbacks(idleResetRunnable)
+                handler.postDelayed(idleResetRunnable, 320L)
+
+                // Jeda > 80ms (< 12.5 Hz) menandakan layar idle (event tunggal seperti kursor).
+                // Ukur kapasitas FPS dari durasi render frame aktual agar tidak terbaca 5-10 FPS palsu.
+                if (windowStartNs == 0L || nowNs - lastEventNs > 80_000_000L) {
                     windowStartNs = nowNs
                     lastEventNs = nowNs
                     frameCount = 1
+                    accumulatedRenderNs = 0L
+                    if (renderNs > 0L) {
+                        val singleFrameFps = (1_000_000_000.0 / renderNs)
+                            .toInt()
+                            .coerceIn(1, maxRefreshRate)
+                        if (singleFrameFps != fps) {
+                            fps = singleFrameFps
+                        }
+                    }
                     return@OnFrameMetricsAvailableListener
                 }
+
                 lastEventNs = nowNs
                 frameCount++
+                accumulatedRenderNs += renderNs
 
                 val elapsedNs = nowNs - windowStartNs
                 if (elapsedNs >= 250_000_000L && frameCount >= 3) {
-                    val measured = (((frameCount - 1) * 1_000_000_000.0) / elapsedNs)
+                    val intervals = frameCount - 1
+                    val cadenceFps = (intervals * 1_000_000_000.0) / elapsedNs
+                    val renderBoundFps = if (accumulatedRenderNs > 0L) {
+                        (intervals * 1_000_000_000.0) / accumulatedRenderNs
+                    } else {
+                        maxRefreshRate.toDouble()
+                    }
+                    val measured = minOf(cadenceFps, renderBoundFps)
                         .toInt()
                         .coerceIn(1, maxRefreshRate)
                     if (measured != fps) {
@@ -415,10 +452,12 @@ private fun RealtimeFpsBadge() {
                     }
                     windowStartNs = nowNs
                     frameCount = 1
+                    accumulatedRenderNs = 0L
                 }
             }
             window.addOnFrameMetricsAvailableListener(listener, handler)
             onDispose {
+                handler.removeCallbacks(idleResetRunnable)
                 runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
                 thread.quitSafely()
             }

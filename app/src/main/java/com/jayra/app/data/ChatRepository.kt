@@ -41,6 +41,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class ChatRepository(
     private val databaseProvider: () -> com.jayra.app.data.local.AppDatabase = { com.jayra.app.di.AppModule.database },
@@ -61,7 +62,95 @@ class ChatRepository(
     private val _deletedIds = mutableSetOf<String>()
     private val oldestMessageCursor = mutableMapOf<String, QueryDocumentSnapshot>()
     private val exhaustedMessageHistory = mutableSetOf<String>()
-    private val sendingInFlight = mutableSetOf<String>()
+    private val sendMutexes = ConcurrentHashMap<String, Mutex>()
+    private val chatSnapshotCache = ConcurrentHashMap<String, Chat>()
+    private val myDisplayNameCache = ConcurrentHashMap<String, String>()
+    private val knownExistingChats: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf())
+
+    fun resolveCanonicalChatId(rawChatId: String): String {
+        val trimmed = rawChatId.trim()
+        if (trimmed.isBlank()) return trimmed
+        val uid = currentUserId
+        if (trimmed == "saved_messages" || trimmed == uid) return "saved_messages"
+        if (trimmed.startsWith("dm_") ||
+            trimmed.startsWith("group_") ||
+            trimmed.startsWith("channel_") ||
+            trimmed.startsWith("chat_") ||
+            trimmed == "jayra_ai" ||
+            trimmed == "assistant"
+        ) {
+            return trimmed
+        }
+        if (uid.isBlank() || uid == "user_telegram_me" || trimmed == "user_telegram_me") {
+            return trimmed
+        }
+        return privateChatId(uid, trimmed)
+    }
+
+    suspend fun ensurePrivateChatRoomEntry(
+        chatId: String,
+        fallbackName: String = "",
+        fallbackAvatar: String = ""
+    ) {
+        val resolvedId = resolveCanonicalChatId(chatId)
+        if (!resolvedId.startsWith("dm_")) return
+        val uid = currentUserId
+        val peerId = parseOtherUidFromDmId(resolvedId, uid)
+        if (peerId.isBlank()) return
+        withContext(Dispatchers.IO) {
+            val existing = chatDao.getChat(resolvedId).firstOrNull()
+            if (existing != null &&
+                existing.otherUserId.isNotBlank() &&
+                existing.otherUserName.isNotBlank() &&
+                existing.otherUserName != peerId
+            ) {
+                return@withContext
+            }
+            var resolvedName = fallbackName.takeIf { it.isNotBlank() && it != uid && it != peerId }
+                ?: partnerNameCache[peerId]
+                ?: existing?.otherUserName?.takeIf { it.isNotBlank() && it != uid && it != peerId }
+                ?: ""
+            var resolvedAvatar = fallbackAvatar.takeIf { it.isNotBlank() }
+                ?: existing?.avatarUrl?.takeIf { it.isNotBlank() }
+                ?: ""
+            if (resolvedName.isBlank() && firestore != null) {
+                val snap = runCatching {
+                    Tasks.await(firestore.collection("users").document(peerId).get())
+                }.getOrNull()
+                resolvedName = snap?.getString("name")?.takeIf { it.isNotBlank() && it != uid && it != peerId }
+                    ?: snap?.getString("username")?.takeIf { it.isNotBlank() && it != uid && it != peerId }
+                    ?: ""
+                if (resolvedName.isNotBlank()) {
+                    partnerNameCache[peerId] = resolvedName
+                }
+                if (resolvedAvatar.isBlank()) {
+                    resolvedAvatar = snap?.getString("avatarUrl")?.takeIf { it.isNotBlank() } ?: ""
+                }
+            }
+            val participants = listOf(uid, peerId).filter { it.isNotBlank() }.distinct().sorted()
+            val now = existing?.lastMessageTime ?: System.currentTimeMillis()
+            val base = existing ?: ChatEntity(
+                chatId = resolvedId,
+                otherUserId = peerId,
+                otherUserName = resolvedName.ifBlank { peerId },
+                avatarUrl = resolvedAvatar,
+                lastMessage = "",
+                lastMessageTime = now,
+                isRead = true,
+                participants = Converters().listStringToDb(participants) ?: "",
+                timestampMillis = now
+            )
+            chatDao.insertChat(
+                base.copy(
+                    otherUserId = peerId,
+                    otherUserName = resolvedName.ifBlank { base.otherUserName.ifBlank { peerId } },
+                    avatarUrl = resolvedAvatar.ifBlank { base.avatarUrl },
+                    participants = Converters().listStringToDb(participants) ?: base.participants
+                )
+            )
+        }
+    }
 
     // -------------------------------------------------------------------------
     // Konversi entitas Room <-> model domain
@@ -211,7 +300,12 @@ class ChatRepository(
         chatSyncListener?.remove()
         JayraApp.appContextOrNull()?.let { appCtx ->
             scope.launch(Dispatchers.IO) {
-                try { JayraSignalManager.ensureKeysPublished(appCtx, uid, db) } catch (_: Exception) {}
+                try {
+                    JayraSignalManager.ensureKeysPublished(appCtx, uid, db)
+                    if (JayraSignalManager.hasLocalVaultSecret(uid, appCtx)) {
+                        retryDecryptLockedMessages()
+                    }
+                } catch (_: Exception) {}
             }
         }
         chatSyncListener = db.collection("chats")
@@ -220,6 +314,7 @@ class ChatRepository(
                 if (error != null || snapshot == null) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
                     for (doc in snapshot.documents) {
+                        knownExistingChats.add(doc.id)
                         val data = doc.data ?: continue
                         val isGroup = data["isGroup"] as? Boolean ?: false
                         val participants = (data["participants"] as? List<*>)
@@ -376,6 +471,7 @@ class ChatRepository(
                             timestampMillis = ts
                         )
                         chatDao.insertChat(entity)
+                        chatSnapshotCache[doc.id] = toChat(entity)
                     }
                 }
             }
@@ -397,30 +493,38 @@ class ChatRepository(
         return chatDao.getNonArchivedChats().map { entities -> entities.map { toChat(it) } }
     }
 
-    suspend fun getChatSnapshotByIdSuspend(chatId: String): Chat? =
-        withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull()?.let { toChat(it) } }
+    suspend fun getChatSnapshotByIdSuspend(chatId: String): Chat? {
+        val resolvedId = resolveCanonicalChatId(chatId)
+        return withContext(Dispatchers.IO) {
+            chatDao.getChat(resolvedId).firstOrNull()?.let { ent ->
+                toChat(ent).also { chatSnapshotCache[resolvedId] = it }
+            }
+        }
+    }
 
     fun getChatSnapshotById(chatId: String): Chat? {
-        // Sinkron langsung (non-suspend) untuk inisialisasi UI cepat; Room di-akses via dispatcher.
-        var result: Chat? = null
+        val resolvedId = resolveCanonicalChatId(chatId)
+        chatSnapshotCache[resolvedId]?.let { return it }
         scope.launch {
-            result = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull()?.let { toChat(it) } }
+            chatDao.getChat(resolvedId).firstOrNull()?.let { ent ->
+                chatSnapshotCache[resolvedId] = toChat(ent)
+            }
         }
-        // Tidak ada cara sinkron benar dari Room tanpa suspend; kembalikan null jika belum siap,
-        // UI akan mengamati observeChat melalui Flow.
         return null
     }
 
-    fun observeChat(chatId: String): Flow<Chat?> = chatDao.getChat(chatId).map { entity ->
-        entity?.let { toChat(it) }
+    fun observeChat(chatId: String): Flow<Chat?> {
+        val resolvedId = resolveCanonicalChatId(chatId)
+        return chatDao.getChat(resolvedId).map { entity -> entity?.let { toChat(it) } }
     }
 
     // -------------------------------------------------------------------------
     // Pesan (source of truth: Room)
     // -------------------------------------------------------------------------
 
-    fun getMessages(chatId: String): Flow<List<Message>> = messageDao.getMessagesForChat(chatId).map { entities ->
-        entities.map { toMessage(it) }
+    fun getMessages(chatId: String): Flow<List<Message>> {
+        val resolvedId = resolveCanonicalChatId(chatId)
+        return messageDao.getMessagesForChat(resolvedId).map { entities -> entities.map { toMessage(it) } }
     }
 
     fun hasOlderMessages(chatId: String): Boolean =
@@ -469,25 +573,19 @@ class ChatRepository(
         messageId: String? = null
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
+        val resolvedChatId = resolveCanonicalChatId(chatId)
         val trimmed = text.trim()
         require(trimmed.isNotEmpty()) { "Pesan tidak boleh kosong atau hanya spasi." }
 
-        if (sendingInFlight.contains(chatId)) {
-            throw IllegalStateException("Sedang mengirim pesan, harap tunggu.")
-        }
-        sendingInFlight.add(chatId)
-
         val uid = currentUserId
         val now = System.currentTimeMillis()
-        // Stable id on retry: re-sending after a lost response overwrites the
-        // same Firestore document instead of duplicating the message.
         val msgId = messageId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val timeString = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(now))
-        val receiverId = otherUserIdFor(chatId)
+        val receiverId = otherUserIdFor(resolvedChatId)
 
         val sendingMsg = Message(
             id = msgId,
-            chatId = chatId,
+            chatId = resolvedChatId,
             senderId = uid,
             senderName = "Me",
             receiverId = receiverId,
@@ -504,20 +602,19 @@ class ChatRepository(
             topicId = topicId
         )
 
-        // 1. Simpan ke Room dengan status SENDING agar UI segera menampilkan bubble.
-        messageDao.insertMessage(toMessageEntity(sendingMsg))
+        // 1. Segera simpan ke Room (SENDING) & sinkronkan preview Chat List
+        //    sebelum operasi jaringan agar bubble langsung muncul di UI.
+        withContext(Dispatchers.IO) {
+            messageDao.insertMessage(toMessageEntity(sendingMsg))
+            ensurePrivateChatRoomEntry(resolvedChatId)
+            updateChatOnSend(resolvedChatId, trimmed, now)
+        }
 
+        val chatMutex = sendMutexes.getOrPut(resolvedChatId) { Mutex() }
         var failurePhase = "network"
-        return try {
+        return chatMutex.withLock {
+            try {
             // 2. Kirim ke Firestore (v2 Signal PQXDH jika penerima sudah update).
-            // Everything in this block uses Tasks.await (hasRemoteBundle,
-            // encryptForUser, profile lookups, document writes), which THROWS
-            // on the main thread. sendMessage is usually called from a Main
-            // ViewModel scope, so hasRemoteBundle silently returned false
-            // (Signal never engaged, legacy fallback used) and writes failed
-            // with red-! bubbles. Run the whole network/E2EE section on IO;
-            // uid here is the active account captured above, so encryption
-            // always uses the active account's keys and auth session.
             withContext(Dispatchers.IO) {
             if (firestore != null && auth?.currentUser != null) {
                 val appCtx = JayraApp.appContextOrNull()
@@ -562,23 +659,17 @@ class ChatRepository(
                     }
                 } else null
                 failurePhase = "network"
-                val peerUserSnap = runCatching {
-                    Tasks.await(firestore!!.collection("users").document(receiverId).get())
-                }.getOrNull()
-                val myUserSnap = runCatching {
-                    Tasks.await(firestore!!.collection("users").document(uid).get())
-                }.getOrNull()
-                val peerResolvedName = peerUserSnap?.getString("name")?.takeIf { it.isNotBlank() }
-                    ?: peerUserSnap?.getString("username")?.takeIf { it.isNotBlank() }
-                    ?: receiverId
-                val myResolvedName = myUserSnap?.getString("name")?.takeIf { it.isNotBlank() }
-                    ?: myUserSnap?.getString("username")?.takeIf { it.isNotBlank() }
-                    ?: (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Pengguna Jayra")
+                val myResolvedName = myDisplayNameCache[uid]
+                    ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }?.also {
+                        myDisplayNameCache[uid] = it
+                    }
+                    ?: runCatching {
+                        val snap = Tasks.await(firestore!!.collection("users").document(uid).get())
+                        snap.getString("name")?.takeIf { it.isNotBlank() }
+                            ?: snap.getString("username")?.takeIf { it.isNotBlank() }
+                    }.getOrNull()?.also { myDisplayNameCache[uid] = it }
+                    ?: "Pengguna Jayra"
                 val participants = listOf(uid, receiverId).filter { it.isNotBlank() }.distinct().sorted()
-                // NOTE: "participantNames" and plaintext "lastMessage" must never be
-                // written here: participantNames is rejected by firestore.rules
-                // (every send then failed), and a plaintext preview on the chat
-                // document defeats E2EE for anyone who can read the room metadata.
                 val chatMeta = mapOf(
                     "participants" to participants,
                     "lastSenderId" to uid,
@@ -588,9 +679,6 @@ class ChatRepository(
                     "isGroup" to false,
                     "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                 )
-                firestore.collection("chats").document(chatId)
-                    .set(chatMeta, SetOptions.merge())
-                    .let { Tasks.await(it) }
                 val data = buildMessagePayload(
                     senderId = uid, senderName = myResolvedName, receiverId = receiverId, cipherText = cipherText, iv = iv,
                     timeString = timeString, topicId = topicId,
@@ -604,26 +692,33 @@ class ChatRepository(
                         put("recipientVaultEphemeralPub", recipientVaultTriple.third)
                     }
                 }
-                firestore.collection("chats")
-                    .document(chatId)
-                    .collection("messages")
-                    .document(msgId)
-                    .set(data)
-                    .let { Tasks.await(it) }
+                val chatRef = firestore!!.collection("chats").document(resolvedChatId)
+                val msgRef = chatRef.collection("messages").document(msgId)
+                if (knownExistingChats.contains(resolvedChatId)) {
+                    // 1-round-trip atomic WriteBatch untuk chat yang sudah ada.
+                    val batch = firestore.batch()
+                    batch.set(chatRef, chatMeta, SetOptions.merge())
+                    batch.set(msgRef, data)
+                    Tasks.await(batch.commit())
+                } else {
+                    // Chat perdana: pastikan dokumen induk chats/{chatId} dibuat dulu
+                    // agar aturan exists(...) pada subkoleksi messages di firestore.rules lolos.
+                    Tasks.await(chatRef.set(chatMeta, SetOptions.merge()))
+                    knownExistingChats.add(resolvedChatId)
+                    Tasks.await(msgRef.set(data))
+                }
             }
             } // end withContext(IO)
-            // 3. Sukses → status SENT (server ack saja). DELIVERED/READ hanya
-            // berubah lewat receipt dari penerima (lihat observeReceipts),
-            // tidak dikarang di sisi pengirim.
-            updateChatOnSend(chatId, trimmed, now)
-            val sentMsg = sendingMsg.copy(status = MessageStatus.SENT)
-            messageDao.insertMessage(toMessageEntity(sentMsg))
-            markChatRead(chatId)
-            sentMsg
+            // 3. Sukses → status SENT (server ack saja).
+            withContext(Dispatchers.IO) {
+                updateChatOnSend(resolvedChatId, trimmed, now)
+                val sentMsg = sendingMsg.copy(status = MessageStatus.SENT)
+                messageDao.insertMessage(toMessageEntity(sentMsg))
+                markChatRead(resolvedChatId)
+            }
+            sendingMsg.copy(status = MessageStatus.SENT)
         } catch (e: Exception) {
-            // 4. Gagal → status FAILED_* sesuai fase, pesan JANGAN dihapus.
-            //    Alasan disimpan agar bisa ditampilkan saat "!" diketuk, dan
-            //    selalu di-log dengan fase + identitas untuk diagnosis logcat.
+            // 4. Gagal → status FAILED_* sesuai fase, pesan tetap tampil di UI.
             val failedStatus = if (failurePhase == "encryption") {
                 MessageStatus.FAILED_ENCRYPTION
             } else {
@@ -632,15 +727,16 @@ class ChatRepository(
             val reason = describeSendFailure(e, failedStatus)
             Log.e(
                 "ChatRepo",
-                "sendMessage gagal phase=$failurePhase chatId=$chatId msgId=$msgId " +
+                "sendMessage gagal phase=$failurePhase chatId=$resolvedChatId msgId=$msgId " +
                     "uid=$uid peer=$receiverId status=$failedStatus: ${e.message}",
                 e
             )
             val failedMsg = sendingMsg.copy(status = failedStatus, errorMessage = reason)
-            messageDao.insertMessage(toMessageEntity(failedMsg))
+            withContext(Dispatchers.IO) {
+                messageDao.insertMessage(toMessageEntity(failedMsg))
+            }
             throw e
-        } finally {
-            sendingInFlight.remove(chatId)
+        }
         }
     }
 
@@ -711,9 +807,30 @@ class ChatRepository(
     }
 
     private suspend fun updateChatOnSend(chatId: String, lastMessage: String, now: Long) {
-        val existing = withContext(Dispatchers.IO) { chatDao.getChat(chatId).firstOrNull() }
-        val ent = existing ?: ChatEntity(chatId = chatId, lastMessageTime = now)
-        chatDao.insertChat(ent.copy(
+        val resolvedId = resolveCanonicalChatId(chatId)
+        val existing = withContext(Dispatchers.IO) { chatDao.getChat(resolvedId).firstOrNull() }
+        val peerId = existing?.otherUserId?.takeIf { it.isNotBlank() }
+            ?: parseOtherUidFromDmId(resolvedId, currentUserId)
+        val peerName = existing?.otherUserName?.takeIf { it.isNotBlank() && it != peerId }
+            ?: partnerNameCache[peerId]
+            ?: existing?.otherUserName
+            ?: peerId
+        val participants = if (peerId.isNotBlank() && currentUserId.isNotBlank()) {
+            Converters().listStringToDb(listOf(currentUserId, peerId).distinct().sorted()) ?: ""
+        } else {
+            existing?.participants ?: ""
+        }
+        val ent = existing ?: ChatEntity(
+            chatId = resolvedId,
+            otherUserId = peerId,
+            otherUserName = peerName,
+            lastMessageTime = now,
+            participants = participants
+        )
+        val updatedEnt = ent.copy(
+            otherUserId = ent.otherUserId.ifBlank { peerId },
+            otherUserName = ent.otherUserName.ifBlank { peerName },
+            participants = ent.participants.ifBlank { participants },
             lastMessage = lastMessage,
             lastMessageTime = now,
             unreadCount = ent.unreadCount,
@@ -721,7 +838,9 @@ class ChatRepository(
             lastMessageIsOutgoing = true,
             lastMessageStatus = MessageStatus.SENT.name,
             timestampMillis = now
-        ))
+        )
+        chatDao.insertChat(updatedEnt)
+        chatSnapshotCache[resolvedId] = toChat(updatedEnt)
     }
 
     private suspend fun markChatRead(chatId: String) {
@@ -960,7 +1079,8 @@ class ChatRepository(
     // Sinkronisasi Firestore -> Room (pesan masuk dari remote)
     // -------------------------------------------------------------------------
 
-    fun observeRealtimeMessages(chatId: String): Flow<List<Message>> = callbackFlow {
+    fun observeRealtimeMessages(rawChatId: String): Flow<List<Message>> = callbackFlow {
+        val chatId = resolveCanonicalChatId(rawChatId)
         if (firestore == null || chatId.isBlank()) {
             trySend(emptyList())
             awaitClose {}
@@ -973,6 +1093,7 @@ class ChatRepository(
             .limitToLast(50)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
+                knownExistingChats.add(chatId)
                 val docs = snapshot.documents.filterIsInstance<QueryDocumentSnapshot>()
                 if (docs.isNotEmpty() && oldestMessageCursor[chatId] == null) {
                     // Seed the pagination cursor so loadOlderMessages works.
@@ -1057,7 +1178,11 @@ class ChatRepository(
                             // real decrypted preview with a "[Pesan...]" placeholder
                             // from a transient decrypt failure. Unread still increments
                             // by the genuinely-new count either way.
-                            val existingChat = chatDao.getChat(chatId).firstOrNull()
+                            var existingChat = chatDao.getChat(chatId).firstOrNull()
+                            if (existingChat == null) {
+                                ensurePrivateChatRoomEntry(chatId)
+                                existingChat = chatDao.getChat(chatId).firstOrNull()
+                            }
                             val existingPreviewUsable = !existingChat?.lastMessage.isNullOrBlank() &&
                                 !existingChat.lastMessage.startsWith("[Pesan") &&
                                 !existingChat.lastMessage.startsWith("🔒")
@@ -1113,6 +1238,75 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Memulihkan pesan lokal di Room yang sempat gagal didekripsi sebelum kunci
+     * vault pasca-reinstall selesai dibuka.
+     */
+    suspend fun retryDecryptLockedMessages() = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext
+        val uid = currentUserId
+        if (uid.isBlank() || uid == "user_telegram_me") return@withContext
+        val appCtx = JayraApp.appContextOrNull() ?: return@withContext
+        if (!JayraSignalManager.hasLocalVaultSecret(uid, appCtx)) return@withContext
+
+        val chats = runCatching { chatDao.getAllChats().firstOrNull().orEmpty() }.getOrDefault(emptyList())
+        for (chat in chats) {
+            val localMsgs = runCatching { messageDao.getMessagesForChat(chat.chatId).firstOrNull().orEmpty() }.getOrDefault(emptyList())
+            val locked = localMsgs.filter { it.text.startsWith("[Pesan") }
+            if (locked.isEmpty()) continue
+
+            for (entity in locked) {
+                val snap = runCatching {
+                    Tasks.await(
+                        db.collection("chats").document(chat.chatId)
+                            .collection("messages").document(entity.id).get()
+                    )
+                }.getOrNull() ?: continue
+                if (!snap.exists()) continue
+
+                val senderId = snap.getString("senderId").orEmpty()
+                val cipherRaw = snap.getString("cipherText") ?: snap.getString("text").orEmpty()
+                val ivRaw = snap.getString("iv").orEmpty()
+                val senderCipher = snap.getString("senderCipherText").orEmpty()
+                val senderIv = snap.getString("senderIv").orEmpty()
+
+                val unlockedText: String? = when {
+                    senderId == uid && senderCipher.isNotBlank() && senderIv.isNotBlank() ->
+                        runCatching { JayraSignalManager.decryptSenderCopy(uid, senderCipher, senderIv) }.getOrNull()
+                    ivRaw.startsWith("signal:") && senderId.isNotBlank() -> {
+                        val sigType = ivRaw.removePrefix("signal:").toIntOrNull() ?: 2
+                        runCatching {
+                            JayraSignalManager.decryptFromUser(
+                                context = appCtx,
+                                myUid = uid,
+                                senderUid = senderId,
+                                cipherBase64 = cipherRaw,
+                                signalType = sigType,
+                                firestore = db
+                            )
+                        }.getOrNull() ?: run {
+                            val rvCipher = snap.getString("recipientVaultCipher").orEmpty()
+                            val rvIv = snap.getString("recipientVaultIv").orEmpty()
+                            val rvEph = snap.getString("recipientVaultEphemeralPub").orEmpty()
+                            if (rvCipher.isNotBlank() && rvIv.isNotBlank() && rvEph.isNotBlank()) {
+                                runCatching {
+                                    JayraSignalManager.decryptRecipientVaultCopy(uid, rvCipher, rvIv, rvEph, appCtx)
+                                }.getOrNull()
+                            } else null
+                        }
+                    }
+                    ivRaw.isNotEmpty() && !ivRaw.startsWith("signal:") ->
+                        runCatching { EncryptionHelper.decrypt(cipherRaw, ivRaw) }.getOrNull()
+                    else -> null
+                }
+
+                if (!unlockedText.isNullOrBlank() && !unlockedText.startsWith("[Pesan")) {
+                    messageDao.insertMessage(entity.copy(text = unlockedText))
+                }
+            }
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Parsing dokumen Firestore
     // -------------------------------------------------------------------------
@@ -1129,7 +1323,15 @@ class ChatRepository(
         val senderIv = data["senderIv"] as? String ?: ""
         val decrypted = when {
             senderId == currentUserId && senderCipher.isNotBlank() && senderIv.isNotBlank() ->
-                runCatching { JayraSignalManager.decryptSenderCopy(currentUserId, senderCipher, senderIv) }.getOrElse { "" }
+                runCatching { JayraSignalManager.decryptSenderCopy(currentUserId, senderCipher, senderIv) }
+                    .getOrElse {
+                        if (iv.isNotEmpty() && !iv.startsWith("signal:")) {
+                            runCatching { EncryptionHelper.decrypt(cipherText, iv) }
+                                .getOrElse { "[Pesan terkirim terenkripsi]" }
+                        } else {
+                            "[Pesan terkirim terenkripsi]"
+                        }
+                    }
             iv.startsWith("signal:") -> ""
             iv.isNotEmpty() -> runCatching { EncryptionHelper.decrypt(cipherText, iv) }.getOrElse { "[Pesan tidak dapat didekripsi]" }
             else -> "[Pesan tidak dapat didekripsi — data tidak lengkap]"
