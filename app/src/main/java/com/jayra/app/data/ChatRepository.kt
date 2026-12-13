@@ -60,6 +60,7 @@ class ChatRepository(
         get() = auth?.currentUser?.uid ?: "user_telegram_me"
 
     private val _deletedIds = mutableSetOf<String>()
+    private val sendingInFlight = mutableSetOf<String>()
     private val oldestMessageCursor = mutableMapOf<String, QueryDocumentSnapshot>()
     private val exhaustedMessageHistory = mutableSetOf<String>()
     private val sendMutexes = ConcurrentHashMap<String, Mutex>()
@@ -481,7 +482,18 @@ class ChatRepository(
 
     private fun parseOtherUidFromDmId(chatId: String, myUid: String): String {
         if (!chatId.startsWith("dm_")) return ""
-        val parts = chatId.removePrefix("dm_").split("_", limit = 2)
+        val rest = chatId.removePrefix("dm_")
+        // Canonical form dm_<minUid>_<maxUid>; uids may contain underscores,
+        // so anchor on the known own uid instead of splitting blindly.
+        val ownPrefix = "${myUid}_"
+        if (myUid.isNotBlank() && rest.startsWith(ownPrefix)) {
+            return rest.removePrefix(ownPrefix)
+        }
+        val ownSuffix = "_$myUid"
+        if (myUid.isNotBlank() && rest.endsWith(ownSuffix)) {
+            return rest.removeSuffix(ownSuffix)
+        }
+        val parts = rest.split("_", limit = 2)
         return parts.firstOrNull { it != myUid && it.isNotBlank() } ?: ""
     }
 
@@ -1294,7 +1306,7 @@ class ChatRepository(
                                 signalType = sigType,
                                 firestore = db
                             )
-                        }.getOrNull() ?: run {
+                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: run {
                             val rvCipher = snap.getString("recipientVaultCipher").orEmpty()
                             val rvIv = snap.getString("recipientVaultIv").orEmpty()
                             val rvEph = snap.getString("recipientVaultEphemeralPub").orEmpty()

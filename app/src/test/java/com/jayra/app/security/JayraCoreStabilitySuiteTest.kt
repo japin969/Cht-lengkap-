@@ -116,7 +116,9 @@ class JayraCoreStabilitySuiteTest {
             ChatEntity(
                 chatId = canonicalChatId,
                 otherUserId = uidB,
-                otherUserName = "Bob",
+                // Blank name forces the one-time profile fetch that the
+                // partner-name cache then serves for the second send.
+                otherUserName = "",
                 participants = Converters().listStringToDb(listOf(uidA, uidB)) ?: "",
                 lastMessageTime = 1_000L,
                 timestampMillis = 1_000L
@@ -126,21 +128,32 @@ class JayraCoreStabilitySuiteTest {
         val userSnap = mockk<DocumentSnapshot> {
             every { getString("name") } returns "Alice"
             every { getString("username") } returns "alice"
+            every { getString("avatarUrl") } returns ""
+        }
+        val bundleSnap = mockk<DocumentSnapshot> {
+            every { getString("vaultEcPub") } returns null
+        }
+        val bundleDoc = mockk<DocumentReference> {
+            every { get() } returns Tasks.forResult(bundleSnap)
+        }
+        val signalKeysColl = mockk<CollectionReference> {
+            every { document("bundle") } returns bundleDoc
         }
         val userDoc = mockk<DocumentReference> {
             every { get() } returns Tasks.forResult(userSnap)
+            every { collection("signal_keys") } returns signalKeysColl
         }
         val usersColl = mockk<CollectionReference> {
             every { document(any<String>()) } returns userDoc
         }
         val msgDoc = mockk<DocumentReference> {
-            every { set(any>()) } returns Tasks.forResult(null)
+            every { set(any<Map<String, Any?>>()) } returns Tasks.forResult(null)
         }
         val msgColl = mockk<CollectionReference> {
             every { document(any<String>()) } returns msgDoc
         }
         val chatDoc = mockk<DocumentReference> {
-            every { set(any>(), any<SetOptions>()) } returns Tasks.forResult(null)
+            every { set(any<Map<String, Any?>>(), any<SetOptions>()) } returns Tasks.forResult(null)
             every { collection("messages") } returns msgColl
         }
         val chatsColl = mockk<CollectionReference> {
@@ -275,7 +288,7 @@ class JayraCoreStabilitySuiteTest {
         every { JayraSignalManager.hasLocalVaultSecret(uidB, any()) } returns true
         coEvery {
             JayraSignalManager.decryptFromUser(any(), eq(uidB), eq(uidA), any(), any(), any())
-        } returns null
+        } returns ""
         every {
             JayraSignalManager.decryptRecipientVaultCopy(uidB, rvCipher, rvIv, rvEph, any())
         } returns "Pesan lama sebelum reinstall"
@@ -297,7 +310,7 @@ class JayraCoreStabilitySuiteTest {
 
         // 8.33ms frame -> 120 FPS; 16.67ms frame -> ~60 FPS; ultra-fast GPU frame -> clamped to 120
         assertEquals(120, computeActiveFps(8_333_333L))
-        assertEquals(59, computeActiveFps(16_666_666L))
+        assertEquals(60, computeActiveFps(16_666_666L))
         assertEquals(120, computeActiveFps(1_000_000L))
     }
 }

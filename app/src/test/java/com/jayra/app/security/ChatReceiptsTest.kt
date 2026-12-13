@@ -144,9 +144,18 @@ class ChatReceiptsTest {
             every { document(chatId) } returns chatDoc
             every { whereArrayContains(any<String>(), any<Any>()) } returns chatsQuery
         }
+        // Batch-send path (canonical chatId refactor): commit must return a
+        // completed task, otherwise Tasks.await(batch.commit()) hangs forever
+        // on the relaxed mock.
+        val writeBatch = mockk<com.google.firebase.firestore.WriteBatch>(relaxed = true) {
+            every { set(any<DocumentReference>(), any<Any>(), any<SetOptions>()) } returns this
+            every { set(any<DocumentReference>(), any<Any>()) } returns this
+            every { commit() } returns Tasks.forResult(null)
+        }
         return mockk(relaxed = true) {
             every { collection("users") } returns usersColl
             every { collection("chats") } returns chatsColl
+            every { batch() } returns writeBatch
         }
     }
 
