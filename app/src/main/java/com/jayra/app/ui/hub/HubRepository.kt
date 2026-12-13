@@ -5,7 +5,8 @@ enum class HubCategoryStyle {
     KOMIK,
     DONGHUA,
     DONGHUB,
-    WINBU
+    WINBU,
+    REACTION
 }
 
 class HubRepository {
@@ -55,6 +56,15 @@ class HubRepository {
                 startColor = 0xFFF9EEF1L,
                 endColor = 0xFFECE0E5L,
                 style = HubCategoryStyle.DONGHUB
+            ),
+            HubCategory(
+                id = "reaction_saluran",
+                title = "Reaction Saluran",
+                countLabel = "Kirim reaction WA",
+                thumbRes = 0,
+                startColor = 0xFFFBD3D7L,
+                endColor = 0xFFD8F3DC,
+                style = HubCategoryStyle.REACTION
             )
         )
     }

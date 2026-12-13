@@ -187,6 +187,28 @@ object JayraSignalManager {
         return cipher.doFinal(unb64(cipherB64))
     }
 
+    /**
+     * Normalizes the advertised one-time pre-key pair from a peer bundle to
+     * libsignal's both-or-neither rule. libsignal's native PreKeyBundle takes
+     * a primitive int id where "neither" is `preKeyId = NULL_PRE_KEY_ID (-1)`
+     * together with a null public key; pairing any other id (the old code
+     * used [Medium.MAX_VALUE], the Firestore "none" sentinel) with a null
+     * public key threw "Must supply both or neither of prekey and
+     * prekey_id" and failed the send.
+     *
+     * @return the real pre-key id when a public key is present AND the id is
+     * usable, otherwise [PreKeyBundle.NULL_PRE_KEY_ID].
+     */
+    internal fun resolveOneTimePreKeyId(advertisedId: Int?, hasPublicKey: Boolean): Int {
+        return if (hasPublicKey && advertisedId != null &&
+            advertisedId != Medium.MAX_VALUE && advertisedId != PreKeyBundle.NULL_PRE_KEY_ID
+        ) {
+            advertisedId
+        } else {
+            PreKeyBundle.NULL_PRE_KEY_ID
+        }
+    }
+
     fun encryptSenderCopy(myUid: String, plainText: String): Pair<String, String> {
         return encryptWithAccountKey(myUid, plainText.toByteArray(Charsets.UTF_8))
     }
@@ -1144,10 +1166,20 @@ object JayraSignalManager {
         s.saveIdentity(addr, targetIdentity)
 
         if (!s.containsSession(addr)) {
-            val opkId = (snap.getLong("preKeyId") ?: Medium.MAX_VALUE.toLong()).toInt()
+            val advertisedOpkId = snap.getLong("preKeyId")?.toInt()
             val opkStr = snap.getString("preKeyPublic").orEmpty()
-            var opkPub = if (opkStr.isNotBlank()) ECPublicKey(unb64(opkStr)) else null
-            var useOpkId = if (opkPub != null) opkId else Medium.MAX_VALUE
+            var opkPub = if (opkStr.isNotBlank()) {
+                runCatching { ECPublicKey(unb64(opkStr)) }.getOrNull()
+            } else {
+                null
+            }
+            // libsignal PreKeyBundle requires BOTH prekey and prekey_id or
+            // NEITHER ("Must supply both or neither of prekey and prekey_id").
+            // The old code sent id=Medium.MAX_VALUE with a null public key
+            // whenever the peer had no (unclaimed) OPK, failing the send.
+            var useOpkId: Int = resolveOneTimePreKeyId(advertisedOpkId, opkPub != null)
+            if (useOpkId == PreKeyBundle.NULL_PRE_KEY_ID) opkPub = null
+            val opkId = useOpkId
 
             // Claim the advertised one-time pre-key exactly once (transaction).
             // Previously every new session reused the same OPK, so a second
@@ -1178,8 +1210,14 @@ object JayraSignalManager {
                 }.getOrDefault(false)
                 if (!claimed) {
                     opkPub = null
-                    useOpkId = Medium.MAX_VALUE
+                    useOpkId = PreKeyBundle.NULL_PRE_KEY_ID
                 }
+            }
+
+            // Both-or-neither invariant for the one-time pre-key pair: never
+            // pass exactly one of (preKeyId, preKeyPublic) to PreKeyBundle.
+            require((useOpkId == PreKeyBundle.NULL_PRE_KEY_ID) == (opkPub == null)) {
+                "PreKeyBundle OPK pair inconsistent: preKeyId=$useOpkId, hasPublicKey=${opkPub != null}"
             }
 
             fun bundleField(name: String): ByteArray = unb64(

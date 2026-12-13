@@ -1,7 +1,5 @@
 package com.jayra.app.ui.chatroom
 
-import android.app.Activity
-import android.view.WindowManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,7 +66,6 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -270,15 +267,7 @@ fun ChatRoomContent(
     val listState = rememberLazyListState()
     var initialPositioned by remember(chatId) { mutableStateOf(false) }
 
-    // Screenshot/screen-record protection while a chat is open (single-activity
-    // Compose app: toggle the window flag for this destination only).
-    DisposableEffect(chatId) {
-        val activity = context as? Activity
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-    }
+    // (Screenshot blocking intentionally disabled: users may capture chats.)
     var pendingOlderAnchor by remember(chatId) {
         mutableStateOf<Triple<Int, Int, Int>?>(null)
     }
