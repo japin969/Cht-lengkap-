@@ -1,5 +1,28 @@
 rules_version = '2';
 service cloud.firestore {
+  // =====================================================================
+  // Jayra Firestore Security Rules (WhatsApp-like, E2EE-first)
+  // DEPLOY: firebase deploy --only firestore:rules  (or paste into
+  // Firebase Console -> Firestore Database -> Rules -> Publish).
+  // The app also expects these rules to be live; client-side auth guards
+  // only prevent misleading PERMISSION_DENIED spam, they cannot replace
+  // published rules.
+  //
+  // Principles:
+  //  * Default-deny: no implicit access anywhere (catch-all at bottom of
+  //    the match tree is deny; every collection below is participant- or
+  //    owner-scoped).
+  //  * E2EE by construction: message create/update validates that only
+  //    ciphertext-shaped fields exist (cipherText/signal iv/sender copy/
+  //    recipient vault copy), never plaintext bodies or previews.
+  //  * Membership is fixed at chat creation and cannot be rewritten by
+  //    participants (prevents kicking/injecting members), except a
+  //    one-time legacy repair for docs created before `participants`
+  //    existed.
+  //  * Identity/vault material (signal_vault, private PII, contacts,
+  //    notes) is strictly owner-only.
+  //  * Receipts may only be written by their reader (readerId == caller).
+  // =====================================================================
   match /databases/{database}/documents {
     // Pillar 1: Global Default-Deny Safety Net
     match /{document=**} {
@@ -243,18 +266,34 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(chatId) &&
                        isValidChatRoom(incoming()) &&
-                       request.auth.uid in existing().participants &&
-                       // Membership is fixed at creation (order-insensitive): a
-                       // participant must not kick the peer or inject a third
-                       // party by rewriting participants on update.
-                       incoming().participants.hasAll(existing().participants) &&
-                       existing().participants.hasAll(incoming().participants) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
-                         'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
-                         'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
-                         'hasTopics', 'isArchived', 'archived', 'participants'
-                       ]);
+                       (
+                         // Strict membership update: membership is fixed at
+                         // creation (order-insensitive); a participant must not
+                         // kick the peer or inject a third party by rewriting
+                         // participants on update.
+                         (request.auth.uid in existing().participants &&
+                          incoming().participants.hasAll(existing().participants) &&
+                          existing().participants.hasAll(incoming().participants) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
+                            'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
+                            'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
+                            'hasTopics', 'isArchived', 'archived', 'participants'
+                          ])) ||
+                         // Legacy repair: docs created before `participants`
+                         // existed cannot pass the strict branch (missing field
+                         // errors the whole rule and permanently blocks sends).
+                         // A member of the incoming participants may initialize
+                         // membership exactly once; strict branch governs after.
+                         (!('participants' in existing()) &&
+                          request.auth.uid in incoming().participants &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
+                            'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
+                            'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
+                            'hasTopics', 'isArchived', 'archived', 'participants'
+                          ]))
+                       );
 
       allow delete: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().participants;
 
@@ -325,7 +364,11 @@ service cloud.firestore {
                          ]) &&
                          isValidChatMessage(incoming()) &&
                          exists(/databases/$(database)/documents/chats/$(chatId)) &&
-                         request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+                         (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants ||
+                          // Legacy parent without participants: the sender
+                          // must be a participant of the incoming message.
+                          (!('participants' in get(/databases/$(database)/documents/chats/$(chatId)).data) &&
+                           request.auth.uid in incoming().participants));
 
         allow update: if isSignedIn() &&
                          isValidId(chatId) &&
@@ -351,8 +394,12 @@ service cloud.firestore {
       // sender listens here to upgrade SENT -> DELIVERED -> READ ticks.
       match /receipts/{messageId} {
         function chatParticipant() {
-          return exists(/databases/$(database)/documents/chats/$(chatId)) &&
-                 request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+          return (exists(/databases/$(database)/documents/chats/$(chatId)) &&
+                  request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants) ||
+                 // Legacy fallback: membership provable from the message
+                 // document's own participants field.
+                 (exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)) &&
+                  request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.participants);
         }
 
         function isValidReceipt(data) {

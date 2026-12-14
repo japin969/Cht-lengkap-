@@ -123,6 +123,7 @@ class ChatListViewModel(
                     .collect { list ->
                         _rawChats.value = list
                         _isLoading.value = false
+                        _errorMessage.value = null
                         // Catch up read/delivery receipts for outgoing previews
                         // so ticks turn blue from the list without opening the
                         // room (the realtime receipts listener only runs while

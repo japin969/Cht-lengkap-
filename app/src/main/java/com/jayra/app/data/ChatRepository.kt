@@ -308,6 +308,38 @@ class ChatRepository(
     private val partnerNameFetchInFlight: MutableSet<String> =
         java.util.Collections.synchronizedSet(mutableSetOf())
 
+    private var authStateListener: com.google.firebase.auth.FirebaseAuth.AuthStateListener? = null
+
+    /**
+     * Removes the chats sync listener (account switch / teardown). Without
+     * this, Firestore re-evaluates the still-registered query (constrained
+     * to the OLD uid) under the NEW account's token after sign-in, which
+     * the rules cannot prove for the new uid -> PERMISSION_DENIED banner.
+     */
+    fun stopRealtimeChatSync() {
+        chatSyncListener?.remove()
+        chatSyncListener = null
+        chatSyncUid = null
+    }
+
+    private fun ensureAuthSyncBridge() {
+        if (authStateListener != null) return
+        val authInstance = auth ?: return
+        val listener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { firebaseAuth ->
+            val newUid = firebaseAuth.currentUser?.uid
+            if (chatSyncUid != null && chatSyncUid != newUid) {
+                stopRealtimeChatSync()
+                _syncError.value = null
+            }
+            if (newUid != null) {
+                ensureRealtimeChatSync()
+            }
+        }
+        authStateListener = listener
+        runCatching { authInstance.addAuthStateListener(listener) }
+            .onFailure { Log.e("CHAT_ERROR", it.message ?: it.toString(), it) }
+    }
+
     fun ensureRealtimeChatSync() {
         val db = firestore ?: return
         val firebaseUser = auth?.currentUser
@@ -319,6 +351,19 @@ class ChatRepository(
             return
         }
         val uid = firebaseUser.uid
+        // Gate on the app-active account: during a switch, FirebaseAuth may
+        // already hold the NEW user while activeUserId still points at the
+        // old account (or vice versa). Registering the chats query then as
+        // the wrong principal produces PERMISSION_DENIED. The auth-state
+        // bridge + ChatList re-collection re-trigger this once aligned.
+        val activeUid = com.jayra.app.security.AccountSessionManager.activeUserId.value
+        if (!activeUid.isNullOrBlank() && activeUid != uid) {
+            chatSyncListener?.remove()
+            chatSyncListener = null
+            chatSyncUid = null
+            return
+        }
+        ensureAuthSyncBridge()
         if (chatSyncUid == uid && chatSyncListener != null) return
         chatSyncUid = uid
         chatSyncListener?.remove()
@@ -353,6 +398,7 @@ class ChatRepository(
                     reportSyncError(error)
                     return@addSnapshotListener
                 }
+                _syncError.value = null
                 scope.launch(Dispatchers.IO) {
                     for (doc in snapshot.documents) {
                         knownExistingChats.add(doc.id)
@@ -754,7 +800,17 @@ class ChatRepository(
                     val batch = firestore.batch()
                     batch.set(chatRef, chatMeta, SetOptions.merge())
                     batch.set(msgRef, data)
-                    Tasks.await(batch.commit())
+                    try {
+                        Tasks.await(batch.commit())
+                    } catch (batchError: Exception) {
+                        // Legacy chat docs (e.g. missing participants) can make
+                        // the batch update fail where sequential set() calls
+                        // still succeed via the create/message rules. Fall back
+                        // once instead of failing the send permanently.
+                        Log.e("CHAT_ERROR", batchError.message ?: batchError.toString(), batchError)
+                        runCatching { Tasks.await(chatRef.set(chatMeta, SetOptions.merge())) }
+                        Tasks.await(msgRef.set(data))
+                    }
                 } else {
                     // Chat perdana: pastikan dokumen induk chats/{chatId} dibuat dulu
                     // agar aturan exists(...) pada subkoleksi messages di firestore.rules lolos.
@@ -1274,6 +1330,7 @@ class ChatRepository(
                     reportSyncError(error)
                     return@addSnapshotListener
                 }
+                _syncError.value = null
                 scope.launch(Dispatchers.IO) {
                     for (doc in snapshot.documents) {
                         applyReceiptStatus(

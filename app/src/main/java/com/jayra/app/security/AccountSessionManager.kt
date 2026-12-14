@@ -253,6 +253,11 @@ object AccountSessionManager {
                 // sign-in then fails). Without signOut, a failed switch leaves
                 // the previous account fully signed in.
                 JayraSignalManager.resetMemoryCache()
+                // Detach the chats sync listener while still authenticated
+                // as the OLD account, before FirebaseAuth atomically swaps
+                // the user: otherwise Firestore re-evaluates the old-uid
+                // query under the new token and surfaces PERMISSION_DENIED.
+                runCatching { AppModule.chatRepository.stopRealtimeChatSync() }
                 val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
                 val newUid = res.user?.uid ?: targetUid
                 // Activate immediately after sign-in succeeds: if the process dies
@@ -264,6 +269,10 @@ object AccountSessionManager {
                 // of its stored session) so switching back is instant.
                 AppModule.switchDatabaseForUser(appCtx, newUid)
                 AppModule.contactRepository.resetForAccountSwitch()
+                // Auth and active account are aligned now: (re)start sync
+                // for the new account immediately instead of waiting for a
+                // ChatList re-collection.
+                runCatching { AppModule.chatRepository.ensureRealtimeChatSync() }
                 if (firestore != null) {
                     runCatching {
                         JayraSignalManager.syncPasswordWrappedVault(appCtx, newUid, credential.second, firestore)
