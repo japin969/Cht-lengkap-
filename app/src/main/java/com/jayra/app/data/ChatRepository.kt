@@ -75,7 +75,6 @@ class ChatRepository(
         get() = auth?.currentUser?.uid ?: "user_telegram_me"
 
     private val _deletedIds = mutableSetOf<String>()
-    private val sendingInFlight = mutableSetOf<String>()
     private val oldestMessageCursor = mutableMapOf<String, QueryDocumentSnapshot>()
     private val exhaustedMessageHistory = mutableSetOf<String>()
     private val sendMutexes = ConcurrentHashMap<String, Mutex>()
@@ -376,7 +375,7 @@ class ChatRepository(
             .onFailure { Log.e("CHAT_ERROR", it.message ?: it.toString(), it) }
     }
 
-    @Synchronized (fix(chat,e2ee): sync room & list, WA status ticks, zero-overwrite vault, quota-safe delta sync)
+    @Synchronized
     fun ensureRealtimeChatSync() {
         val db = firestore ?: return
         val firebaseUser = auth?.currentUser
