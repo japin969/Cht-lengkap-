@@ -91,14 +91,16 @@ object AppModule {
 
     /** Uid whose Room database is currently active (saved active account, else Firebase user). */
     fun activeDatabaseUid(context: Context): String {
+        val switching = com.jayra.app.security.AccountSessionManager.isSwitching.value
+        val firebaseUid = if (!switching) {
+            runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }
+                .getOrNull()?.takeIf { it.isNotBlank() }
+        } else null
+        if (firebaseUid != null) return firebaseUid
         val saved = runCatching {
             com.jayra.app.security.AccountSessionManager.getActiveUid(context.applicationContext)
         }.getOrNull()
-        if (!saved.isNullOrBlank()) return saved
-        val firebaseUid = runCatching {
-            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
-        }.getOrNull()
-        return firebaseUid?.takeIf { it.isNotBlank() } ?: "guest"
+        return saved?.takeIf { it.isNotBlank() } ?: "guest"
     }
 
     fun provideFirestore(context: Context): FirebaseFirestore? {

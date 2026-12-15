@@ -313,4 +313,51 @@ class JayraCoreStabilitySuiteTest {
         assertEquals(60, computeActiveFps(16_666_666L))
         assertEquals(120, computeActiveFps(1_000_000L))
     }
+
+    @Test
+    fun `task5 chatDao onNewMessage syncs timestampMillis, status, and isRead`() = runBlocking {
+        val dbA = AppDatabase.getDatabaseForUser(context, uidA)
+        dbA.chatDao().insertChat(
+            ChatEntity(
+                chatId = canonicalChatId,
+                otherUserId = uidB,
+                otherUserName = "Bob",
+                lastMessage = "lama",
+                lastMessageTime = 1_000L,
+                timestampMillis = 1_000L,
+                lastMessageStatus = "READ",
+                isRead = true
+            )
+        )
+        dbA.chatDao().onNewMessage(
+            chatId = canonicalChatId,
+            lastMessage = "pesan baru",
+            lastMessageTime = 9_000L,
+            increment = 1,
+            isOutgoing = false,
+            status = "DELIVERED",
+            isRead = false
+        )
+        val row = dbA.chatDao().getChat(canonicalChatId).first()
+        assertNotNull(row)
+        assertEquals("pesan baru", row?.lastMessage)
+        assertEquals(9_000L, row?.lastMessageTime)
+        assertEquals(9_000L, row?.timestampMillis)
+        assertEquals("DELIVERED", row?.lastMessageStatus)
+        assertEquals(false, row?.isRead)
+        assertEquals(1, row?.unreadCount)
+    }
+
+    @Test
+    fun `task6 zero-overwrite guard rejects locked vault decrypt without creating fake keys`() {
+        JayraSignalManager.clearAllCachesForTest()
+        var threwAccountKey = false
+        try {
+            JayraSignalManager.decryptWithAccountKey(uidA, "AAAA", "BBBB", context)
+        } catch (_: IllegalStateException) {
+            threwAccountKey = true
+        }
+        assertTrue(threwAccountKey)
+        assertTrue(!JayraSignalManager.hasLocalVaultSecret(uidA, context))
+    }
 }

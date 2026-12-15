@@ -88,14 +88,11 @@ object AccountSessionManager {
     fun hasCredential(context: Context, uid: String): Boolean = getCredential(context, uid) != null
 
     fun getActiveUid(context: Context): String? {
-        // Cheap in-memory pref read (already-decrypted value is cached by
-        // SharedPreferences); callers that need disk I/O use the suspend APIs.
+        val firebaseUid = if (!_isSwitching.value) {
+            runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() }
+        } else null
         val saved = prefReader(context.applicationContext, PREF_ACTIVE_UID)
-        val resolved = if (!saved.isNullOrBlank()) {
-            saved
-        } else {
-            runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
-        }
+        val resolved = firebaseUid ?: saved?.takeIf { it.isNotBlank() }
         if (!resolved.isNullOrBlank() && _activeUserId.value != resolved) {
             _activeUserId.value = resolved
         }
@@ -106,6 +103,11 @@ object AccountSessionManager {
         if (uid.isBlank()) return
         prefWriter(context.applicationContext, PREF_ACTIVE_UID, uid)
         _activeUserId.value = uid
+    }
+
+    fun clearActiveAccount(context: Context) {
+        prefRemover(context.applicationContext, PREF_ACTIVE_UID)
+        _activeUserId.value = null
     }
 
     suspend fun loadAccounts(context: Context): List<SavedAccountSlot> = withContext(Dispatchers.IO) {
@@ -234,6 +236,7 @@ object AccountSessionManager {
             val appCtx = context.applicationContext
             if (auth.currentUser?.uid == targetUid) {
                 JayraSignalManager.resetMemoryCache()
+                AppModule.chatRepository.resetForAccountSwitch()
                 AppModule.switchDatabaseForUser(appCtx, targetUid)
                 AppModule.contactRepository.resetForAccountSwitch()
                 activateAccount(appCtx, targetUid)
@@ -253,11 +256,10 @@ object AccountSessionManager {
                 // sign-in then fails). Without signOut, a failed switch leaves
                 // the previous account fully signed in.
                 JayraSignalManager.resetMemoryCache()
-                // Detach the chats sync listener while still authenticated
-                // as the OLD account, before FirebaseAuth atomically swaps
-                // the user: otherwise Firestore re-evaluates the old-uid
-                // query under the new token and surfaces PERMISSION_DENIED.
+                // Detach the chats sync listener & reset caches while still authenticated
+                // as the OLD account, before FirebaseAuth atomically swaps the user.
                 runCatching { AppModule.chatRepository.stopRealtimeChatSync() }
+                AppModule.chatRepository.resetForAccountSwitch() (fix(chat,e2ee): sync room & list, WA status ticks, zero-overwrite vault, quota-safe delta sync)
                 val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
                 val newUid = res.user?.uid ?: targetUid
                 // Activate immediately after sign-in succeeds: if the process dies

@@ -95,6 +95,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
         val chatId = chatRepository.resolveCanonicalChatId(rawChatId)
         if (currentChatId == chatId && (_uiState.value is ChatRoomUiState.Success || _uiState.value is ChatRoomUiState.Empty)) return
         currentChatId = chatId
+        chatRepository.setActiveChatRoom(chatId)
         _isLoadingOlderMessages.value = false
         _hasOlderMessages.value = false
         listenToTyping(chatId)
@@ -254,6 +255,9 @@ class ChatRoomViewModel @JvmOverloads constructor(
                     if (isFirstEmission) {
                         isFirstEmission = false
                         messages.forEach { notifiedMessageIds.add(it.id) }
+                        if (messages.any { it.senderId != chatRepository.currentUserId && it.senderId != "system" && it.status != MessageStatus.READ }) {
+                            viewModelScope.launch { runCatching { chatRepository.markAsRead(chatId) } }
+                        }
                     } else {
                         val newestForeignMessages = messages.filter { msg ->
                             msg.senderId != chatRepository.currentUserId &&
@@ -489,6 +493,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         super.onCleared()
+        chatRepository.setActiveChatRoom(null)
         messageSnapshotListener?.remove()
         chatMetadataJob?.cancel()
         messagesCollectionJob?.cancel()

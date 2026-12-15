@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -136,6 +137,12 @@ fun ChatListScreen(
     var isSelectionMode by remember { mutableStateOf(false) }
     val selectedChats = remember { mutableStateListOf<String>() }
     var isPaused by remember { mutableStateOf(false) }
+    val lockedVaultUid by com.jayra.app.security.JayraSignalManager.lockedVaultUid.collectAsStateWithLifecycle()
+    var recoveryInput by remember { mutableStateOf("") }
+    var recoveryError by remember { mutableStateOf<String?>(null) }
+    var recoveryBusy by remember { mutableStateOf(false) }
+    var confirmVaultReset by remember { mutableStateOf(false) }
+    val recoveryCtx = androidx.compose.ui.platform.LocalContext.current
 
     // Blur background saat app di background (WhatsApp iOS style)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -587,6 +594,80 @@ fun ChatListScreen(
             Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.95f)))
         }
 
+        if (!lockedVaultUid.isNullOrBlank()) {
+            val targetUid = lockedVaultUid!!
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Pulihkan Riwayat Chat E2EE") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Password akun berubah atau vault lama terkunci. Masukkan password lama atau Kunci Pemulihan E2EE untuk membuka pesan lama.")
+                        OutlinedTextField(
+                            value = recoveryInput,
+                            onValueChange = { recoveryInput = it; recoveryError = null },
+                            label = { Text("Password lama / Kunci Pemulihan") },
+                            singleLine = true,
+                            enabled = !recoveryBusy
+                        )
+                        if (!recoveryError.isNullOrBlank()) {
+                            Text(recoveryError!!, color = IOSRed, fontSize = 12.sp)
+                        }
+                        if (confirmVaultReset) {
+                            Text("Yakin reset? Pesan lama sebelum ini tidak akan bisa didekripsi lagi.", color = IOSRed, fontSize = 12.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !recoveryBusy && recoveryInput.isNotBlank(),
+                        onClick = {
+                            recoveryBusy = true
+                            coroutineScope.launch {
+                                val db = com.jayra.app.di.AppModule.firestore
+                                val ok = if (db != null) {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.jayra.app.security.JayraSignalManager.unlockVaultWithRecovery(
+                                            recoveryCtx, targetUid, recoveryInput.trim(), null, db
+                                        ).also { unlocked ->
+                                            if (unlocked) com.jayra.app.di.AppModule.chatRepository.resyncAfterVaultUnlock()
+                                        }
+                                    }
+                                } else false
+                                recoveryBusy = false
+                                if (!ok) recoveryError = "Password lama atau Kunci Pemulihan salah."
+                                else {
+                                    recoveryInput = ""
+                                    android.widget.Toast.makeText(recoveryCtx, "Riwayat chat terenkripsi berhasil dipulihkan", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    ) { Text(if (recoveryBusy) "Memulihkan..." else "Pulihkan") }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !recoveryBusy,
+                        onClick = {
+                            if (!confirmVaultReset) {
+                                confirmVaultReset = true
+                            } else {
+                                recoveryBusy = true
+                                coroutineScope.launch {
+                                    val db = com.jayra.app.di.AppModule.firestore
+                                    if (db != null) {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            com.jayra.app.security.JayraSignalManager.resetLockedVault(recoveryCtx, targetUid, null, db)
+                                        }
+                                    }
+                                    recoveryBusy = false
+                                    confirmVaultReset = false
+                                }
+                            }
+                        }
+                    ) { Text(if (confirmVaultReset) "Konfirmasi Reset" else "Reset Vault", color = IOSRed) }
+                }
+            )
+        }
+
         // ========== SNACKBAR HOST ==========
         SnackbarHost(
             hostState = snackbarHostState,
@@ -840,7 +921,9 @@ fun ChatRowContent(
                             MessageStatus.SENT -> Icon(Icons.Rounded.Check, null, tint = IOSGray2, modifier = Modifier.size(14.dp))
                             MessageStatus.DELIVERED -> Icon(Icons.Rounded.DoneAll, null, tint = Color(0xFF8E8E93), modifier = Modifier.size(14.dp))
                             MessageStatus.READ -> Icon(Icons.Rounded.DoneAll, null, tint = IOSBlue, modifier = Modifier.size(14.dp))
-                            else -> {}
+                            MessageStatus.FAILED,
+                            MessageStatus.FAILED_ENCRYPTION,
+                            MessageStatus.FAILED_NETWORK -> Icon(Icons.Rounded.ErrorOutline, null, tint = IOSRed, modifier = Modifier.size(14.dp))
                         }
                     }
                     if (chat.unreadCount > 0) {

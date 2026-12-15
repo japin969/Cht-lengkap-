@@ -292,12 +292,16 @@ fun ChatRoomContent(
         }
     }
 
-    LaunchedEffect(chatId, uiState is ChatRoomUiState.Success) {
+    LaunchedEffect(chatId, uiState is ChatRoomUiState.Success, uiState is ChatRoomUiState.Empty) {
         val success = uiState as? ChatRoomUiState.Success
         if (!initialPositioned && success != null) {
-            val lastItem = success.messages.size + 1 +
-                if (success.isTyping) 1 else 0
-            listState.scrollToItem(lastItem.coerceAtLeast(0))
+            try {
+                val lastItem = success.messages.size + 1 + if (success.isTyping) 1 else 0
+                listState.scrollToItem(lastItem.coerceAtLeast(0))
+            } finally {
+                initialPositioned = true
+            }
+        } else if (!initialPositioned && uiState is ChatRoomUiState.Empty) {
             initialPositioned = true
         }
     }
@@ -638,7 +642,11 @@ fun ChatRoomContent(
                     val peerUid = remember(chatId, currentChat, myUid) {
                         currentChat?.otherUserId?.takeIf { it.isNotBlank() }
                             ?: currentChat?.participants?.firstOrNull { it.isNotBlank() && it != myUid }
-                            ?: chatId.split("_").firstOrNull { it.isNotBlank() && it != myUid && it != "dm" }.orEmpty()
+                            ?: when {
+                            chatId.startsWith("dm_${myUid}_") -> chatId.removePrefix("dm_${myUid}_")
+                            chatId.startsWith("dm_") && chatId.endsWith("_$myUid") -> chatId.removePrefix("dm_").removeSuffix("_$myUid")
+                            else -> chatId.removePrefix("dm_").split("_").firstOrNull { it.isNotBlank() && it != myUid }.orEmpty()
+                        }
                     }
                     if (showE2EESheet) {
                         E2EESecuritySheet(chatId = chatId, onDismiss = { showE2EESheet = false })

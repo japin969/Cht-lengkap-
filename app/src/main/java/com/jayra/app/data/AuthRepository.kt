@@ -47,6 +47,10 @@ class AuthRepository(
             val result = auth.signInWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid
                 ?: return Result.failure(IllegalStateException("Firebase Auth tidak mengembalikan user"))
+            JayraApp.appContextOrNull()?.let { appCtx ->
+                com.jayra.app.security.AccountSessionManager.activateAccount(appCtx, uid)
+                com.jayra.app.di.AppModule.switchDatabaseForUser(appCtx, uid)
+            }
             JayraSignalManager.rememberVaultPassword(uid, password)
             syncVaultBestEffort(uid, password)
             Result.success(uid)
@@ -62,6 +66,10 @@ class AuthRepository(
             val result = auth.createUserWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid
                 ?: return Result.failure(IllegalStateException("Firebase Auth tidak mengembalikan user"))
+            JayraApp.appContextOrNull()?.let { appCtx ->
+                com.jayra.app.security.AccountSessionManager.activateAccount(appCtx, uid)
+                com.jayra.app.di.AppModule.switchDatabaseForUser(appCtx, uid)
+            }
             JayraSignalManager.rememberVaultPassword(uid, password)
             syncVaultBestEffort(uid, password)
             Result.success(uid)
@@ -76,11 +84,18 @@ class AuthRepository(
         val appCtx = JayraApp.appContextOrNull() ?: return
         for (attempt in 0 until 3) {
             try {
-                withContext(Dispatchers.IO) {
-                    JayraSignalManager.syncPasswordWrappedVault(appCtx, uid, password, firestore)
-                    com.jayra.app.di.AppModule.chatRepository.retryDecryptLockedMessages()
+                val ok = withContext(Dispatchers.IO) {
+                    val synced = JayraSignalManager.syncPasswordWrappedVault(appCtx, uid, password, firestore)
+                    if (synced) {
+                        com.jayra.app.di.AppModule.chatRepository.retryDecryptLockedMessages()
+                    }
+                    synced
                 }
-                return
+                if (ok || JayraSignalManager.lockedVaultUid.value == uid) {
+                    return
+                }
+                if (attempt < 2) delay(300L * (attempt + 1))
+                continue
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

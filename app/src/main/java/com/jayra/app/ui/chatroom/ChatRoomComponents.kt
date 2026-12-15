@@ -390,11 +390,12 @@ fun MessageBubble(
                     Text(message.timestamp, fontSize = 13.sp, color = secondary)
                     if (isOutgoing) {
                         Spacer(Modifier.width(4.dp))
+                        val pendingTint = Color.White.copy(alpha = 0.68f)
                         when (message.status) {
-                            MessageStatus.SENDING -> Icon(painterResource(R.drawable.ic_pending_clock), "Pending", tint = secondary, modifier = Modifier.size(14.dp))
-                            MessageStatus.SENT -> Icon(painterResource(R.drawable.ic_check), "Sent", tint = secondary, modifier = Modifier.size(14.dp))
-                            MessageStatus.DELIVERED -> Icon(painterResource(R.drawable.ic_double_check), "Delivered", tint = secondary, modifier = Modifier.size(14.dp))
-                            MessageStatus.READ -> Icon(painterResource(R.drawable.ic_double_check), "Read", tint = Color(0xFF007AFF), modifier = Modifier.size(14.dp))
+                            MessageStatus.SENDING -> Icon(painterResource(R.drawable.ic_pending_clock), "Pending", tint = pendingTint, modifier = Modifier.size(14.dp))
+                            MessageStatus.SENT -> Icon(painterResource(R.drawable.ic_check), "Sent", tint = pendingTint, modifier = Modifier.size(14.dp))
+                            MessageStatus.DELIVERED -> Icon(painterResource(R.drawable.ic_double_check), "Delivered", tint = pendingTint, modifier = Modifier.size(14.dp))
+                            MessageStatus.READ -> Icon(painterResource(R.drawable.ic_double_check), "Read", tint = Color(0xFF5CE1E6), modifier = Modifier.size(14.dp))
                             MessageStatus.FAILED,
                             MessageStatus.FAILED_ENCRYPTION,
                             MessageStatus.FAILED_NETWORK -> Text(

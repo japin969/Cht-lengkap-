@@ -164,7 +164,7 @@ service cloud.firestore {
                  (!('identityBlob' in data) || (data.identityBlob is string && data.identityBlob.size() >= 1 && data.identityBlob.size() <= 524288)) &&
                  (!('identityIv' in data) || (data.identityIv is string && data.identityIv.size() >= 1 && data.identityIv.size() <= 128)) &&
                  (!('registrationId' in data) || (data.registrationId is int && data.registrationId >= 1 && data.registrationId <= 16380)) &&
-                 (!('deviceId' in data) || (data.deviceId is int && data.deviceId > 0)) &&
+                 (!('deviceId' in data) || (data.deviceId is int && data.deviceId >= 1 && data.deviceId <= 127)) &&
                  (!('updatedAt' in data) || data.updatedAt is int) &&
                  (!('wrappedVaultSecret' in data) || (data.wrappedVaultSecret is string && data.wrappedVaultSecret.size() >= 1 && data.wrappedVaultSecret.size() <= 512)) &&
                  (!('wrappedVaultIv' in data) || (data.wrappedVaultIv is string && data.wrappedVaultIv.size() >= 1 && data.wrappedVaultIv.size() <= 128)) &&
@@ -267,10 +267,6 @@ service cloud.firestore {
                        isValidId(chatId) &&
                        isValidChatRoom(incoming()) &&
                        (
-                         // Strict membership update: membership is fixed at
-                         // creation (order-insensitive); a participant must not
-                         // kick the peer or inject a third party by rewriting
-                         // participants on update.
                          (request.auth.uid in existing().participants &&
                           incoming().participants.hasAll(existing().participants) &&
                           existing().participants.hasAll(incoming().participants) &&
@@ -278,22 +274,17 @@ service cloud.firestore {
                             'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                             'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
                             'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
-                            'hasTopics', 'isArchived', 'archived', 'participants'
+                            'hasTopics', 'isChannel', 'isArchived', 'archived', 'participants'
                           ])) ||
-                         // Legacy repair: docs created before `participants`
-                         // existed cannot pass the strict branch (missing field
-                         // errors the whole rule and permanently blocks sends).
-                         // A member of the incoming participants may initialize
-                         // membership exactly once; strict branch governs after.
                          (!('participants' in existing()) &&
                           request.auth.uid in incoming().participants &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                             'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
                             'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
-                            'hasTopics', 'isArchived', 'archived', 'participants'
+                            'hasTopics', 'isChannel', 'isArchived', 'archived', 'participants'
                           ]))
-                       );
+                       ); (fix(chat,e2ee): sync room & list, WA status ticks, zero-overwrite vault, quota-safe delta sync)
 
       allow delete: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().participants;
 
@@ -316,15 +307,15 @@ service cloud.firestore {
 
       function isValidChatMessage(data) {
         return data.senderId is string && data.senderId == request.auth.uid && data.senderId.size() <= 128 &&
-               data.cipherText is string && data.cipherText.size() >= 1 && data.cipherText.size() <= 8192 &&
+               data.cipherText is string && data.cipherText.size() >= 1 && data.cipherText.size() <= 16384 &&
                isValidServerTimestamp(data.timestamp) &&
                isValidBoundedStringList(data.participants, 50) &&
                request.auth.uid in data.participants &&
                (!('receiverId' in data) || (data.receiverId is string && data.receiverId.size() <= 128)) &&
                (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
-               (!('senderCipherText' in data) || (data.senderCipherText is string && data.senderCipherText.size() >= 1 && data.senderCipherText.size() <= 8192)) &&
+               (!('senderCipherText' in data) || (data.senderCipherText is string && data.senderCipherText.size() >= 1 && data.senderCipherText.size() <= 16384)) &&
                (!('senderIv' in data) || (data.senderIv is string && data.senderIv.size() >= 1 && data.senderIv.size() <= 256)) &&
-               (!('recipientVaultCipher' in data) || (data.recipientVaultCipher is string && data.recipientVaultCipher.size() >= 1 && data.recipientVaultCipher.size() <= 8192)) &&
+               (!('recipientVaultCipher' in data) || (data.recipientVaultCipher is string && data.recipientVaultCipher.size() >= 1 && data.recipientVaultCipher.size() <= 16384)) &&
                (!('recipientVaultIv' in data) || (data.recipientVaultIv is string && data.recipientVaultIv.size() >= 1 && data.recipientVaultIv.size() <= 256)) &&
                (!('recipientVaultEphemeralPub' in data) || (data.recipientVaultEphemeralPub is string && data.recipientVaultEphemeralPub.size() >= 1 && data.recipientVaultEphemeralPub.size() <= 512)) &&
                (!('iv' in data) || (data.iv is string && data.iv.size() <= 256)) &&
@@ -402,6 +393,11 @@ service cloud.firestore {
                   request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.participants);
         }
 
+        function isNotOwnMessage() {
+          return !exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)) ||
+                 get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId)).data.senderId != request.auth.uid;
+        }
+
         function isValidReceipt(data) {
           return data.messageId is string && data.messageId == messageId &&
                  data.readerId is string && data.readerId == request.auth.uid &&
@@ -416,6 +412,7 @@ service cloud.firestore {
                          isValidId(chatId) &&
                          isValidId(messageId) &&
                          chatParticipant() &&
+                         isNotOwnMessage() &&
                          incoming().keys().hasAll(['messageId', 'readerId']) &&
                          incoming().keys().hasOnly(['messageId', 'readerId', 'deliveredAt', 'readAt']) &&
                          isValidReceipt(incoming());
@@ -424,11 +421,12 @@ service cloud.firestore {
                          isValidId(chatId) &&
                          isValidId(messageId) &&
                          chatParticipant() &&
-                         existing().readerId == request.auth.uid &&
+                         isNotOwnMessage() &&
+                         (existing().readerId == request.auth.uid || ('isGroup' in get(/databases/$(database)/documents/chats/$(chatId)).data && get(/databases/$(database)/documents/chats/$(chatId)).data.isGroup == true)) &&
                          incoming().messageId == existing().messageId &&
-                         incoming().readerId == existing().readerId &&
+                         incoming().readerId == request.auth.uid &&
                          incoming().keys().hasOnly(['messageId', 'readerId', 'deliveredAt', 'readAt']) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['deliveredAt', 'readAt']) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readerId', 'deliveredAt', 'readAt']) &&
                          isValidReceipt(incoming());
 
         allow delete: if false;

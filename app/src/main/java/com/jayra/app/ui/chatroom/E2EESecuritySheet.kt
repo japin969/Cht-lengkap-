@@ -39,7 +39,11 @@ fun E2EESecuritySheet(
     val fingerprint = remember(chatId) {
         try {
             val myUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-            val peerUid = chatId.split("_").firstOrNull { it.isNotBlank() && it != myUid && it != "dm" }.orEmpty()
+            val peerUid = when {
+                chatId.startsWith("dm_${myUid}_") -> chatId.removePrefix("dm_${myUid}_")
+                chatId.startsWith("dm_") && chatId.endsWith("_$myUid") -> chatId.removePrefix("dm_").removeSuffix("_$myUid")
+                else -> chatId.removePrefix("dm_").split("_").firstOrNull { it.isNotBlank() && it != myUid }.orEmpty()
+            }
             val realSafety = if (myUid.isNotBlank() && peerUid.isNotBlank()) {
                 com.jayra.app.security.JayraSignalManager.getSafetyNumber(context, myUid, peerUid)
             } else null
@@ -145,6 +149,28 @@ fun E2EESecuritySheet(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+
+            val scope = rememberCoroutineScope()
+            val myUidForKey = remember { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
+            if (myUidForKey.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        val key = com.jayra.app.security.JayraSignalManager.exportVaultRecoveryKey(context, myUidForKey)
+                        com.jayra.app.security.SecurityRepository.copyWithAutoClear(context, "Jayra E2EE Recovery Key", key, scope)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Text(
+                        text = "Salin Kunci Pemulihan E2EE",
+                        fontFamily = SFProFontFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = IOSGreenDark
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             Button(
                 onClick = { showFullPage = true },

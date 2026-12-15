@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -267,13 +269,16 @@ fun ChatItemRow(
                 verticalArrangement = Arrangement.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (chat.isRead && chat.lastMessageIsOutgoing) {
-                        Icon(
-                            imageVector = Icons.Rounded.DoneAll,
-                            contentDescription = "Read",
-                            tint = JayraBlue,
-                            modifier = Modifier.size(14.dp)
-                        )
+                    if (chat.lastMessageIsOutgoing) {
+                        when (chat.lastMessageStatus) {
+                            com.jayra.app.model.MessageStatus.SENDING -> Icon(Icons.Rounded.Schedule, "Sending", tint = JayraSubtext, modifier = Modifier.size(14.dp))
+                            com.jayra.app.model.MessageStatus.SENT -> Icon(Icons.Rounded.Check, "Sent", tint = JayraSubtext, modifier = Modifier.size(14.dp))
+                            com.jayra.app.model.MessageStatus.DELIVERED -> Icon(Icons.Rounded.DoneAll, "Delivered", tint = JayraSubtext, modifier = Modifier.size(14.dp))
+                            com.jayra.app.model.MessageStatus.READ -> Icon(Icons.Rounded.DoneAll, "Read", tint = JayraBlue, modifier = Modifier.size(14.dp))
+                            com.jayra.app.model.MessageStatus.FAILED,
+                            com.jayra.app.model.MessageStatus.FAILED_ENCRYPTION,
+                            com.jayra.app.model.MessageStatus.FAILED_NETWORK -> Icon(Icons.Rounded.ErrorOutline, "Failed", tint = JayraDangerRed, modifier = Modifier.size(14.dp))
+                        }
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     Text(

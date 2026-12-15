@@ -622,6 +622,9 @@ class AuthViewModel(
         val signedOutUid = auth.currentUser?.uid
         auth.signOut()
         AppModule.userRepository.clearAuthenticatedSession()
+        AccountSessionManager.clearActiveAccount(context.applicationContext)
+        com.jayra.app.security.JayraSignalManager.resetMemoryCache()
+        AppModule.chatRepository.resetForAccountSwitch()
         val credentialManager = CredentialManager.create(context)
         viewModelScope.launch {
             try {
