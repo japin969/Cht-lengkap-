@@ -235,7 +235,7 @@ object JayraSignalManager {
         if (appCtx != null && !hasLocalVaultSecret(uid, appCtx)) {
             throw IllegalStateException("Vault E2EE belum terbuka untuk uid=$uid")
         }
-        val (cipherBytes, ivBytes) = decodeGcmCiphertext(cipherB64, ivB64, "Vault") (fix(chat,e2ee): sync room & list, WA status ticks, zero-overwrite vault, quota-safe delta sync)
+        val (cipherBytes, ivBytes) = decodeGcmCiphertext(cipherB64, ivB64, "Vault")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, deriveAccountVaultKey(uid, context), GCMParameterSpec(128, ivBytes))
         return cipher.doFinal(cipherBytes)
