@@ -259,7 +259,7 @@ object AccountSessionManager {
                 // Detach the chats sync listener & reset caches while still authenticated
                 // as the OLD account, before FirebaseAuth atomically swaps the user.
                 runCatching { AppModule.chatRepository.stopRealtimeChatSync() }
-                AppModule.chatRepository.resetForAccountSwitch() (fix(chat,e2ee): sync room & list, WA status ticks, zero-overwrite vault, quota-safe delta sync)
+                AppModule.chatRepository.resetForAccountSwitch()
                 val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
                 val newUid = res.user?.uid ?: targetUid
                 // Activate immediately after sign-in succeeds: if the process dies
