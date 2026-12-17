@@ -42,7 +42,7 @@ class YtMusicRepository(private val context: Context) {
     suspend fun probeStreamingUrl(videoId: String): YtMusicPlayerResponse? =
         withContext(Dispatchers.IO) { probeStreamingUrlBlocking(videoId) }
 
-    private fun probeStreamingUrlBlocking(videoId: String): YtMusicPlayerResponse? {
+    private suspend fun probeStreamingUrlBlocking(videoId: String): YtMusicPlayerResponse? {
         return client.probePlayer(videoId)?.let { data ->
             val status = data.optJSONObject("playabilityStatus")?.optString("status") ?: "ERROR"
             if (status != "OK") return null
