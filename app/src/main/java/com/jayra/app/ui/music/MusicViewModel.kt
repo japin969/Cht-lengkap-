@@ -13,13 +13,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import com.jayra.app.data.ytmusic.MusicUiState
-import com.jayra.app.data.ytmusic.YtMusicPlayerResponse
-import com.jayra.app.data.ytmusic.YtMusicRepository
-import com.jayra.app.data.ytmusic.YtMusicSong
+import com.jayra.app.data.NetworkClient
+import com.jayra.app.data.Song
+import com.jayra.app.data.YtMusicClient
+import com.jayra.app.ui.component.JayraPlaybackBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,22 +29,28 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface MusicUiState {
+    data object Loading : MusicUiState
+    data class Success(val songs: List<Song>) : MusicUiState
+    data object Empty : MusicUiState
+    data class Error(val message: String) : MusicUiState
+}
 
 @OptIn(FlowPreview::class)
 class MusicViewModel @JvmOverloads constructor(
     application: Application,
-    private val repository: YtMusicRepository = YtMusicRepository(application)
 ) : AndroidViewModel(application) {
 
-    // UI State from repository
-    private val _uiState = MutableStateFlow<MusicUiState>(MusicUiState.Loading)
+    private val _uiState = MutableStateFlow<MusicUiState>(MusicUiState.Empty)
     val uiState: StateFlow<MusicUiState> = _uiState.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _currentSong = MutableStateFlow<YtMusicSong?>(null)
-    val currentSong: StateFlow<YtMusicSong?> = _currentSong.asStateFlow()
+    private val _currentSong = MutableStateFlow<Song?>(null)
+    val currentSong: StateFlow<Song?> = _currentSong.asStateFlow()
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
@@ -52,6 +59,14 @@ class MusicViewModel @JvmOverloads constructor(
     val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
 
     private val _playbackError = MutableStateFlow<String?>(null)
+    private val _lyrics = MutableStateFlow<YtMusicClient.LyricsResult?>(null)
+    val lyrics: StateFlow<YtMusicClient.LyricsResult?> = _lyrics.asStateFlow()
+    private val _isLyricsLoading = MutableStateFlow(false)
+    private val _quickPicks = MutableStateFlow<List<Song>>(emptyList())
+    val quickPicks: StateFlow<List<Song>> = _quickPicks.asStateFlow()
+    private val _searchSuggestions = MutableStateFlow<List<String>>(emptyList())
+    val searchSuggestions: StateFlow<List<String>> = _searchSuggestions.asStateFlow()
+    val isLyricsLoading: StateFlow<Boolean> = _isLyricsLoading.asStateFlow()
     val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
 
     private val _currentPosition = MutableStateFlow(0L)
@@ -68,26 +83,26 @@ class MusicViewModel @JvmOverloads constructor(
 
     private var exoPlayer: ExoPlayer? = null
     private var progressUpdateJob: Job? = null
+    private var fallbackJob: Job? = null
     private var lastQuery: String = ""
 
+    private val prefs = application.getSharedPreferences("jayra_music_prefs", Context.MODE_PRIVATE)
+    private val _searchHistory = MutableStateFlow<List<String>>(emptyList())
+    val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
+
     init {
+        loadHistory()
         viewModelScope.launch {
-            repository.loadHome().let { sections ->
-                _uiState.value = if (sections.isNotEmpty()) MusicUiState.HomeSuccess(sections) else MusicUiState.Empty
-            }
+            val picks = YtMusicClient.fetchQuickPicks()
+            if (picks.isNotEmpty()) _quickPicks.value = picks
+        }
+        JayraPlaybackBridge.onTogglePlayPause = { onPlayPauseClick() }
+        viewModelScope.launch {
             _searchQuery
                 .debounce(450L)
                 .distinctUntilChanged()
                 .collect { query ->
-                    if (query.isNotBlank()) {
-                        executeSearch(query)
-                    } else {
-                        viewModelScope.launch {
-                            repository.loadHome().let { sections ->
-                                _uiState.value = if (sections.isNotEmpty()) MusicUiState.HomeSuccess(sections) else MusicUiState.Empty
-                            }
-                        }
-                    }
+                    executeSearch(query)
                 }
         }
     }
@@ -97,7 +112,7 @@ class MusicViewModel @JvmOverloads constructor(
         exoPlayer?.let { return it }
 
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+            .setUserAgent(NetworkClient.BROWSER_UA)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000)
@@ -115,6 +130,7 @@ class MusicViewModel @JvmOverloads constructor(
                 addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(playing: Boolean) {
                         _isPlaying.value = playing
+                        JayraPlaybackBridge.isPlaying = playing
                         if (playing) {
                             _isBuffering.value = false
                             startProgressTracking()
@@ -130,7 +146,7 @@ class MusicViewModel @JvmOverloads constructor(
                                 _isBuffering.value = false
                                 _playbackError.value = null
                                 val d = duration
-                                if (d > 0L) _duration.value = d
+                                if (d > 0L) { _duration.value = d; JayraPlaybackBridge.durationMs = d }
                             }
                             Player.STATE_ENDED -> {
                                 _isBuffering.value = false
@@ -148,7 +164,12 @@ class MusicViewModel @JvmOverloads constructor(
                     override fun onPlayerError(error: PlaybackException) {
                         _isPlaying.value = false
                         _isBuffering.value = false
-                        _playbackError.value = "Gagal memutar audio (${error.errorCodeName})"
+                        val current = _currentSong.value
+                        if (current != null && (current.source == "spotify" || current.source == "applemusic")) {
+                            fallbackToYouTubeFullTrack(current)
+                        } else {
+                            _playbackError.value = "Gagal memutar audio (${error.errorCodeName})"
+                        }
                     }
                 })
                 exoPlayer = this
@@ -165,31 +186,71 @@ class MusicViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun loadHistory() {
+        val stored = prefs.getString("music_history", "") ?: ""
+        _searchHistory.value = if (stored.isBlank()) emptyList()
+        else stored.split("||").filter { it.isNotBlank() }
+    }
+
+    private fun addHistory(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        val current = _searchHistory.value.toMutableList()
+        current.removeAll { it.equals(trimmed, ignoreCase = true) }
+        current.add(0, trimmed)
+        val capped = current.take(15)
+        _searchHistory.value = capped
+        prefs.edit().putString("music_history", capped.joinToString("||")).apply()
+    }
+
+    fun onHistoryClick(query: String) {
+        _searchQuery.value = query
+        searchNow(query)
+    }
+
+    fun onClearHistory() {
+        _searchHistory.value = emptyList()
+        prefs.edit().remove("music_history").apply()
+    }
+
+    fun clearPlaybackError() {
+        _playbackError.value = null
+    }
+
     private suspend fun executeSearch(rawQuery: String) {
         val query = rawQuery.trim()
         lastQuery = query
         if (query.isBlank()) {
-            _uiState.value = MusicUiState.Loading
-            repository.loadHome().let { sections ->
-                _uiState.value = if (sections.isNotEmpty()) MusicUiState.HomeSuccess(sections) else MusicUiState.Empty
-            }
+            _uiState.value = MusicUiState.Empty
             return
         }
 
         _uiState.value = MusicUiState.Loading
+        val results = mutableListOf<Song>()
+        val seenKeys = mutableSetOf<String>()
         try {
-            val songs = repository.search(query)
-            if (songs.isNotEmpty()) {
-                _uiState.value = MusicUiState.Success(songs)
+            val ytList = withContext(Dispatchers.IO) {
+                runCatching { YtMusicClient.searchSongs(query, 20) }.getOrDefault(emptyList())
+            }
+            for (song in ytList) {
+                val key = "${song.title.lowercase()}::${song.artist.lowercase()}"
+                if (seenKeys.add(key)) {
+                    results.add(song)
+                }
+            }
+
+            if (results.isNotEmpty()) {
+                _uiState.value = MusicUiState.Success(results)
+                addHistory(query)
             } else {
-                _uiState.value = MusicUiState.Empty
+                _uiState.value = MusicUiState.Error("Lagu \"$query\" tidak ditemukan atau server sibuk")
             }
         } catch (e: Exception) {
             _uiState.value = MusicUiState.Error(e.localizedMessage ?: "Gagal mencari lagu")
         }
     }
 
-    fun onSongClick(song: YtMusicSong) {
+    fun onSongClick(song: Song) {
         if (_currentSong.value?.id == song.id && exoPlayer != null) {
             onPlayPauseClick()
             return
@@ -198,14 +259,49 @@ class MusicViewModel @JvmOverloads constructor(
         playSong(song)
     }
 
-    private fun playSong(song: YtMusicSong) {
+    private fun playSong(song: Song) {
+        fallbackJob?.cancel()
         _playbackError.value = null
         _currentPosition.value = 0L
-        _duration.value = song.durationMs
+        _duration.value = parseDurationMs(song.duration)
+
+        // Fetch synced lyrics paralel dari YouTube Music
+        _lyrics.value = null
+        if (song.source == "youtube" && song.id.isNotBlank()) {
+            _isLyricsLoading.value = true
+            viewModelScope.launch {
+                _lyrics.value = YtMusicClient.fetchLyrics(song.id)
+                _isLyricsLoading.value = false
+            }
+        }
 
         if (song.audioUrl.isBlank()) {
-            viewModelScope.launch {
-                probeAndPlay(song)
+            if (song.source == "youtube" && song.id.isNotBlank()) {
+                _isBuffering.value = true
+                fallbackJob = viewModelScope.launch {
+                    val streamUrl = YtMusicClient.resolveAudioStream(song.id)
+                    if (!streamUrl.isNullOrBlank()) {
+                        try {
+                            val player = ensurePlayer()
+                            player.setMediaItem(MediaItem.fromUri(streamUrl))
+                            player.prepare()
+                            player.playWhenReady = true
+                        } catch (e: Exception) {
+                            _isBuffering.value = false
+                            _isPlaying.value = false
+                            _playbackError.value = e.localizedMessage ?: "Gagal memutar lagu"
+                        }
+                    } else {
+                        _isBuffering.value = false
+                        _isPlaying.value = false
+                        _playbackError.value = "Stream audio tidak ditemukan"
+                    }
+                }
+            } else if (song.source == "spotify" || song.source == "applemusic") {
+                fallbackToYouTubeFullTrack(song)
+            } else {
+                _isPlaying.value = false
+                _playbackError.value = "Link audio tidak tersedia"
             }
             return
         }
@@ -223,15 +319,33 @@ class MusicViewModel @JvmOverloads constructor(
         }
     }
 
-    private suspend fun probeAndPlay(song: YtMusicSong) {
-        val response = repository.probeStreamingUrl(song.videoId)
-        if (response != null && response.streamingUrl != null && response.streamingUrl!!.isNotBlank()) {
-            val updatedSong = song.copy(audioUrl = response.streamingUrl!!)
-            _currentSong.value = updatedSong
-            playSong(updatedSong)
-        } else {
-            _isBuffering.value = false
-            _playbackError.value = "Gagal mendapatkan stream audio"
+    private fun fallbackToYouTubeFullTrack(song: Song) {
+        fallbackJob?.cancel()
+        _isBuffering.value = true
+        fallbackJob = viewModelScope.launch {
+            val streamUrl = withContext(Dispatchers.IO) {
+                runCatching {
+                    val q = "${song.title} ${song.artist}".trim()
+                    val first = YtMusicClient.searchSongs(q, 1).firstOrNull()
+                    first?.let { YtMusicClient.resolveAudioStream(it.id) }
+                }.getOrNull()
+            }
+            if (!streamUrl.isNullOrBlank()) {
+                try {
+                    val player = ensurePlayer()
+                    player.setMediaItem(MediaItem.fromUri(streamUrl))
+                    player.prepare()
+                    player.playWhenReady = true
+                } catch (e: Exception) {
+                    _isBuffering.value = false
+                    _isPlaying.value = false
+                    _playbackError.value = e.localizedMessage ?: "Gagal memutar lagu"
+                }
+            } else {
+                _isBuffering.value = false
+                _isPlaying.value = false
+                _playbackError.value = "Stream audio tidak ditemukan"
+            }
         }
     }
 
@@ -259,7 +373,7 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     fun onNext() {
-        val currentList = (_uiState.value as? MusicUiState.Success)?.songs.orEmpty()
+        val currentList = (uiState.value as? MusicUiState.Success)?.songs.orEmpty()
         if (currentList.isEmpty()) return
         val currentIndex = currentList.indexOfFirst { it.id == _currentSong.value?.id }
         val nextIndex = if (_isShuffle.value && currentList.size > 1) {
@@ -275,7 +389,7 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     fun onPrev() {
-        val currentList = (_uiState.value as? MusicUiState.Success)?.songs.orEmpty()
+        val currentList = (uiState.value as? MusicUiState.Success)?.songs.orEmpty()
         if (currentList.isEmpty()) return
         val currentIndex = currentList.indexOfFirst { it.id == _currentSong.value?.id }
         val prevIndex = if (currentIndex <= 0) currentList.size - 1 else currentIndex - 1
@@ -294,13 +408,20 @@ class MusicViewModel @JvmOverloads constructor(
 
     fun onRetry() {
         viewModelScope.launch {
-            if (lastQuery.isBlank()) {
-                repository.loadHome().let { sections ->
-                    _uiState.value = if (sections.isNotEmpty()) MusicUiState.HomeSuccess(sections) else MusicUiState.Empty
-                }
-            } else {
-                executeSearch(lastQuery)
+            executeSearch(lastQuery.ifBlank { _searchQuery.value })
+        }
+    }
+
+    private fun parseDurationMs(durationText: String): Long {
+        val parts = durationText.trim().split(":")
+        return try {
+            when (parts.size) {
+                2 -> ((parts[0].toLong() * 60L) + parts[1].toLong()) * 1000L
+                3 -> ((parts[0].toLong() * 3600L) + (parts[1].toLong() * 60L) + parts[2].toLong()) * 1000L
+                else -> 0L
             }
+        } catch (_: Exception) {
+            0L
         }
     }
 
@@ -310,9 +431,11 @@ class MusicViewModel @JvmOverloads constructor(
             while (isActive) {
                 val player = exoPlayer ?: break
                 if (!player.isPlaying) break
-                _currentPosition.value = player.currentPosition.coerceAtLeast(0L)
+                val p = player.currentPosition.coerceAtLeast(0L)
+                _currentPosition.value = p
+                JayraPlaybackBridge.positionMs = p
                 val d = player.duration
-                if (d > 0L) _duration.value = d
+                if (d > 0L) { _duration.value = d; JayraPlaybackBridge.durationMs = d }
                 delay(500L)
             }
         }
@@ -323,6 +446,7 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     private fun releasePlayer() {
+        fallbackJob?.cancel()
         stopProgressTracking()
         try {
             exoPlayer?.stop()

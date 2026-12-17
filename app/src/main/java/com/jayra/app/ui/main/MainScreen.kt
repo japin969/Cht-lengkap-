@@ -147,6 +147,7 @@ import com.jayra.app.ui.location.LocationSharingScreen
 import com.jayra.app.ui.music.MusicHomeScreen
 import com.jayra.app.ui.music.MusicPlayerScreen
 import com.jayra.app.ui.music.MusicViewModel
+import com.jayra.app.ui.component.IosDynamicIslandPlayer
 import com.jayra.app.ui.poll.CreatePollScreen
 import com.jayra.app.ui.profile.EditProfileScreen
 import com.jayra.app.ui.profile.MyProfileScreen
@@ -291,6 +292,7 @@ fun MainScreen(
 ) {
     val navController = rememberNavController()
     val sharedMusicViewModel: MusicViewModel = viewModel()
+    val islandMusicSong by sharedMusicViewModel.currentSong.collectAsStateWithLifecycle()
     val navItems by viewModel.navItems.collectAsStateWithLifecycle()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -449,6 +451,23 @@ fun MainScreen(
                 Modifier.fillMaxSize()
             }
             )
+            if (islandMusicSong != null && currentRoute != "music_player") {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 2.dp)
+                ) {
+                    IosDynamicIslandPlayer(
+                        providerName = "Jayra Music",
+                        episodeLabel = islandMusicSong?.title ?: "",
+                        accentColor = Color(0xFFFA243C),
+                        hasPrev = true,
+                        hasNext = true,
+                        onPrev = { sharedMusicViewModel.onPrev() },
+                        onNext = { sharedMusicViewModel.onNext() }
+                    )
+                }
+            }
             if (showBottomBar) {
                 Box(Modifier.align(Alignment.BottomCenter)) {
                     LiquidNavBarRow(
