@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 sealed interface MusicUiState {
@@ -25,20 +26,23 @@ class YtMusicRepository(private val context: Context) {
     private val _uiState = MutableStateFlow<MusicUiState>(MusicUiState.Loading)
     val uiState: StateFlow<MusicUiState> = _uiState.asStateFlow()
 
-    /** Search songs */
-    suspend fun search(query: String): List<YtMusicSong> {
+    /** Search songs. Blocking network I/O runs on Dispatchers.IO, never the main thread. */
+    suspend fun search(query: String): List<YtMusicSong> = withContext(Dispatchers.IO) {
         val response = client.search(query)
-        return parseSongsFromSearch(response)
+        parseSongsFromSearch(response)
     }
 
-    /** Load home sections */
-    suspend fun loadHome(): List<YtMusicSection> {
+    /** Load home sections. Blocking network I/O runs on Dispatchers.IO. */
+    suspend fun loadHome(): List<YtMusicSection> = withContext(Dispatchers.IO) {
         val response = client.browse("VL") // Home browseId
-        return parseHomeSections(response)
+        parseHomeSections(response)
     }
 
-    /** Probe streaming URL for a video */
-    suspend fun probeStreamingUrl(videoId: String): YtMusicPlayerResponse? {
+    /** Probe streaming URL for a video. Blocking network I/O runs on Dispatchers.IO. */
+    suspend fun probeStreamingUrl(videoId: String): YtMusicPlayerResponse? =
+        withContext(Dispatchers.IO) { probeStreamingUrlBlocking(videoId) }
+
+    private fun probeStreamingUrlBlocking(videoId: String): YtMusicPlayerResponse? {
         return client.probePlayer(videoId)?.let { data ->
             val status = data.optJSONObject("playabilityStatus")?.optString("status") ?: "ERROR"
             if (status != "OK") return null
