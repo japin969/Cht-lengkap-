@@ -225,7 +225,7 @@ class YtMusicParser {
     }
 
     // ── fillStreamingBlock ──
-    fun fillStreamingBlock(data: JSONObject?): Map<String, Any>? {
+    fun fillStreamingBlock(data: JSONObject?): Map<String, Any?>? {
         if (data == null) return null
         val streamingData = data.optJSONObject("streamingData")
         if (streamingData == null) return null

@@ -12,7 +12,7 @@ import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
-import okhttp3.toRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -64,8 +64,8 @@ class YtMusicClient(private val context: Context) {
                 .header("Accept-Language", "$HL,en;q=0.9")
                 .build()
             val response = httpClient.newCall(request).execute()
-            if (response.isSuccessful && response.body() != null) {
-                val html = response.body()!!.string()
+            if (response.isSuccessful && response.body != null) {
+                val html = response.body!!.string()
                 // Extract INNERTUBE_CLIENT_VERSION
                 val regex = """INNERTUBE_CLIENT_VERSION\\?"\s*:\s*"([\d.]+)"""
                 val match = Regex(regex).find(html)
@@ -94,9 +94,9 @@ class YtMusicClient(private val context: Context) {
 
         var lastError: Exception? = null
 
-        repeat(MAX_ATTEMPTS) { attempt ->
+                for (attempt in 0 until MAX_ATTEMPTS) {
             try {
-                val requestBody = RequestBody.create(payload.toString().toRequestBody("application/json".toMediaType()))
+                val requestBody = payload.toString().toRequestBody("application/json".toMediaType())
                 val request = Request.Builder()
                     .url(url)
                     .post(requestBody)
@@ -109,8 +109,8 @@ class YtMusicClient(private val context: Context) {
                     .build()
 
                 val response = httpClient.newCall(request).execute()
-                if (response.isSuccessful && response.body() != null) {
-                    return JSONObject(response.body()!!.string())
+                if (response.isSuccessful && response.body != null) {
+                    return JSONObject(response.body!!.string())
                 }
                 lastError = Exception("HTTP ${response.code}")
                 if (attempt < MAX_ATTEMPTS - 1) {
@@ -223,7 +223,7 @@ class YtMusicClient(private val context: Context) {
                 if (client.id == "WEB_REMIX") ensureSession()
                 val body = JSONObject(client.context).put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true)
                 val url = "${client.base}player?prettyPrint=false"
-                val requestBody = RequestBody.create(body.toString().toRequestBody("application/json".toMediaType()))
+                val requestBody = body.toString().toRequestBody("application/json".toMediaType())
                 val builder = Request.Builder()
                     .url(url)
                     .post(requestBody)
@@ -233,11 +233,11 @@ class YtMusicClient(private val context: Context) {
                 val request = builder.build()
 
                 val response = httpClient.newCall(request).execute()
-                if (response.isSuccessful && response.body() != null) {
-                    val data = JSONObject(response.body()!!.string())
+                if (response.isSuccessful && response.body != null) {
+                    val data = JSONObject(response.body!!.string())
                     val status = data.optJSONObject("playabilityStatus")?.optString("status") ?: ""
                     val sd = data.optJSONObject("streamingData")
-                    val formats = (sd?.optJSONArray("formats") ?: JSONArray()).toList() + (sd?.optJSONArray("adaptiveFormats") ?: JSONArray()).toList()
+                    val formats = (sd?.optJSONArray("formats") ?: JSONArray()).toList<JSONObject>() + (sd?.optJSONArray("adaptiveFormats") ?: JSONArray()).toList<JSONObject>()
                     if (status == "OK" && formats.isNotEmpty()) {
                         return data
                     }
@@ -257,10 +257,10 @@ class YtMusicClient(private val context: Context) {
         return JSONObject().put("client", JSONObject().put("hl", HL).put("gl", GL).put("clientName", "WEB_REMIX").put("clientVersion", clientVersion))
     }
 
-    private fun <T> JSONArray.toList(): List<T> {
-        val list = mutableListOf<T>()
+    private fun JSONArray.toList(): List<JSONObject> {
+        val list = mutableListOf<JSONObject>()
         for (i in 0 until length()) {
-            list.add(get(i) as T)
+            list.add(get(i) as JSONObject)
         }
         return list
     }

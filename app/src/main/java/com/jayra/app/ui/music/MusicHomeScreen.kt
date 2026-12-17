@@ -25,6 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,8 +51,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextAlign
-import androidx.compose.ui.text.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,7 +145,8 @@ fun MusicHomeScreen(
                     .padding(innerPadding)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    when (uiState) {
+                    val state = uiState
+                    when (state) {
                         is MusicUiState.Loading -> {
                             Box(
                                 modifier = Modifier
@@ -179,7 +184,7 @@ fun MusicHomeScreen(
                             }
                         }
                         is MusicUiState.Success -> {
-                            if (uiState.songs.isEmpty()) {
+                            if (state.songs.isEmpty()) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -198,7 +203,7 @@ fun MusicHomeScreen(
                                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(
-                                        items = uiState.songs,
+                                        items = state.songs,
                                         key = { it.id },
                                         contentType = { "song_item" }
                                     ) { song ->
@@ -215,7 +220,7 @@ fun MusicHomeScreen(
                             }
                         }
                         is MusicUiState.HomeSuccess -> {
-                            if (uiState.sections.isEmpty()) {
+                            if (state.sections.isEmpty()) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -234,7 +239,7 @@ fun MusicHomeScreen(
                                     verticalArrangement = Arrangement.spacedBy(20.dp)
                                 ) {
                                     items(
-                                        items = uiState.sections,
+                                        items = state.sections,
                                         key = { it.id }
                                     ) { section ->
                                         MusicSectionSimple(
@@ -310,8 +315,8 @@ fun MusicCardItemSimple(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp)),
-        elevation = 2.dp,
-        colors = CardDefaults.colors(
+        elevation = CardDefaults.cardElevation(),
+        colors = CardDefaults.cardColors(
             containerColor = cardColor
         )
     ) {
@@ -387,7 +392,7 @@ fun MusicSongItemSimple(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 10.dp)
-            .clickable(onClick = onClick)
+            .clickable(onClick = { onClick(song) })
             .testTag("song_item_${song.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -470,7 +475,7 @@ fun MusicSongItemSimple(
             contentAlignment = Alignment.Center
         ) {
             IconButton(
-                onClick = onClick,
+                onClick = { onClick(song) },
                 modifier = Modifier.size(44.dp)
             ) {
                 Icon(
