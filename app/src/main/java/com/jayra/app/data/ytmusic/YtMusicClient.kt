@@ -12,6 +12,7 @@ import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
+import okhttp3.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -95,7 +96,7 @@ class YtMusicClient(private val context: Context) {
 
         repeat(MAX_ATTEMPTS) { attempt ->
             try {
-                val requestBody = RequestBody.create(payload.toString(), "application/json".toMediaType())
+                val requestBody = RequestBody.create(payload.toString().toRequestBody("application/json".toMediaType()))
                 val request = Request.Builder()
                     .url(url)
                     .post(requestBody)
@@ -222,16 +223,14 @@ class YtMusicClient(private val context: Context) {
                 if (client.id == "WEB_REMIX") ensureSession()
                 val body = JSONObject(client.context).put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true)
                 val url = "${client.base}player?prettyPrint=false"
-                val requestBody = RequestBody.create(body.toString(), "application/json".toMediaType())
-                val request = Request.Builder()
+                val requestBody = RequestBody.create(body.toString().toRequestBody("application/json".toMediaType()))
+                val builder = Request.Builder()
                     .url(url)
                     .post(requestBody)
                     .header("Content-Type", "application/json")
                     .header("Accept-Language", "$HL,en;q=0.9")
-                    .build()
-for ((k, v) in client.headers) {
-    request.header(k, v)
-}
+                client.headers.forEach { (k, v) -> builder.addHeader(k, v) }
+                val request = builder.build()
 
                 val response = httpClient.newCall(request).execute()
                 if (response.isSuccessful && response.body() != null) {

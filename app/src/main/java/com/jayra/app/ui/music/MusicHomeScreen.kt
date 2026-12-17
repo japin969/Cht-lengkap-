@@ -9,16 +9,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextAlign
 import androidx.compose.ui.text.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -156,7 +163,7 @@ fun MusicHomeScreen(
                                     .background(if (isDark) IOSGray6Dark else IOSGray6),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("Putar Musik Full Track", color = if (isDark) IOSLabelDark else IOSLabel, textAlign = Alignment.CenterHorizontally)
+                                Text("Putar Musik Full Track", color = if (isDark) IOSLabelDark else IOSLabel, textAlign = TextAlign.Center)
                             }
                         }
                         is MusicUiState.Error -> {
@@ -168,7 +175,7 @@ fun MusicHomeScreen(
                                     .background(if (isDark) IOSGray6Dark else IOSGray6),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("Gagal memuat musik", color = if (isDark) IOSLabelDark else IOSLabel, textAlign = Alignment.CenterHorizontally)
+                                Text("Gagal memuat musik", color = if (isDark) IOSLabelDark else IOSLabel, textAlign = TextAlign.Center)
                             }
                         }
                         is MusicUiState.Success -> {
@@ -181,7 +188,7 @@ fun MusicHomeScreen(
                                         .background(if (isDark) IOSGray6Dark else IOSGray6),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("Lagu tidak ditemukan", color = if (isDark) IOSLabelDark else IOSLabel, textAlign = Alignment.CenterHorizontally)
+                                    Text("Lagu tidak ditemukan", color = if (isDark) IOSLabelDark else IOSLabel, textAlign = TextAlign.Center)
                                 }
                             } else {
                                 LazyColumn(
@@ -217,7 +224,7 @@ fun MusicHomeScreen(
                                         .background(if (isDark) IOSGray6Dark else IOSGray6),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("Lagu tidak ditemukan", color = if (isDark) IOSLabelDark else IOSLabel, textAlign = Alignment.CenterHorizontally)
+                                    Text("Lagu tidak ditemukan", color = if (isDark) IOSLabelDark else IOSLabel, textAlign = TextAlign.Center)
                                 }
                             } else {
                                 LazyColumn(

@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 class YtMusicParser {
 
-    private const val TAG = "YtMusicParser"
+    private val TAG = "YtMusicParser"
 
     // ── thumbBest: ambil thumbnail terbesar lalu normalisasi URL ──
     fun thumbBest(node: JSONObject?): String {
@@ -82,7 +82,12 @@ class YtMusicParser {
 
     fun colText(node: JSONObject?): String? {
         val runs = runsOf(node) ?: return null
-        return runs.joinToString("") { it.optString("text", "") }
+        val sb = StringBuilder()
+        for (i in 0 until runs.length()) {
+            val run = runs.optJSONObject(i) ?: continue
+            sb.append(run.optString("text", ""))
+        }
+        return sb.toString()
     }
 
     // ── watchFromNav / rowEndpoints ──
@@ -118,10 +123,10 @@ class YtMusicParser {
         val type = classifyRow(node)
         val result = mutableMapOf<String, Any>()
         result["type"] = type
-        result["title"] = colText(node?.optJSONObject("title"))
-        result["videoId"] = watchFromNav(node)
+        result["title"] = colText(node?.optJSONObject("title")) ?: ""
+        result["videoId"] = watchFromNav(node) ?: ""
         result["thumbnail"] = thumbBest(node?.optJSONObject("thumbnail"))
-        result["durationText"] = colText(node?.optJSONObject("duration"))
+        result["durationText"] = colText(node?.optJSONObject("duration")) ?: ""
         result["durationMs"] = parseHMS(colText(node?.optJSONObject("duration")) ?: "")
         result["explicit"] = rowExplicit(node)
         return result
@@ -226,7 +231,7 @@ class YtMusicParser {
         if (streamingData == null) return null
         val formats = streamingData.optJSONArray("formats")
         val adaptiveFormats = streamingData.optJSONArray("adaptiveFormats")
-        val result = mutableMapOf<String, Any>()
+        val result = mutableMapOf<String, Any?>()
         result["formats"] = formats
         result["adaptiveFormats"] = adaptiveFormats
         result["expiresInSeconds"] = streamingData.optString("expiresInSeconds", "")
