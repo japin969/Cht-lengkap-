@@ -237,7 +237,7 @@ class YtMusicClient(private val context: Context) {
                     val data = JSONObject(response.body!!.string())
                     val status = data.optJSONObject("playabilityStatus")?.optString("status") ?: ""
                     val sd = data.optJSONObject("streamingData")
-                    val formats = (sd?.optJSONArray("formats") ?: JSONArray()).toList<JSONObject>() + (sd?.optJSONArray("adaptiveFormats") ?: JSONArray()).toList<JSONObject>()
+                    val formats = (sd?.optJSONArray("formats") ?: JSONArray()).toList() + (sd?.optJSONArray("adaptiveFormats") ?: JSONArray()).toList()
                     if (status == "OK" && formats.isNotEmpty()) {
                         return data
                     }
