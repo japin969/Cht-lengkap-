@@ -104,7 +104,7 @@ fun MusicHomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = { onBack?.invoke() },
                         modifier = Modifier
                             .size(44.dp)
                             .testTag("music_back_button")

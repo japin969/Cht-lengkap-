@@ -208,7 +208,7 @@ class YtMusicParser {
             "title" to response.optString("title", ""),
             "year" to response.optInt("year", 0),
             "thumbnail" to thumbBest(response.optJSONObject("thumbnail")),
-            "tracks" to response.optJSONArray("tracks")?.length() ?: 0
+            "tracks" to (response.optJSONArray("tracks")?.length() ?: 0)
         )
     }
 
