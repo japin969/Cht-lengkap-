@@ -1,5 +1,7 @@
 package com.jayra.app.data
 
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
 import retrofit2.Response
 import retrofit2.Retrofit

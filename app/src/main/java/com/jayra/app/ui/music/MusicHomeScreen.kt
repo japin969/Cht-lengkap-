@@ -1,10 +1,6 @@
 package com.jayra.app.ui.music
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +16,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,18 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
@@ -61,13 +58,14 @@ import com.jayra.app.ui.theme.IOSGray5
 import com.jayra.app.ui.theme.IOSGray5Dark
 import com.jayra.app.ui.theme.IOSGray6
 import com.jayra.app.ui.theme.IOSGray6Dark
+import com.jayra.app.ui.theme.IOSLabel
+import com.jayra.app.ui.theme.IOSLabelDark
+import com.jayra.app.ui.theme.IOSRed
+import com.jayra.app.ui.theme.IOSSecondaryLabel
+import com.jayra.app.ui.theme.IOSSecondaryLabelDark
 import com.jayra.app.ui.theme.IOSSystemGroupedBackground
 import com.jayra.app.ui.theme.IOSSystemGroupedBackgroundDark
-import com.jayra.app.ui.theme.IOSSystemBackground
-import com.jayra.app.ui.theme.IOSSystemBackgroundDark
 import com.jayra.app.ui.theme.JayraTheme
-import com.jayra.app.util.GlassEffectPrefs
-import com.jayra.app.util.glassSurfaceV2
 
 @Composable
 fun MusicHomeScreen(
@@ -86,7 +84,7 @@ fun MusicHomeScreen(
         Scaffold(
             containerColor = if (isDark) com.jayra.app.ui.theme.IOSSystemGroupedBackgroundDark
             else com.jayra.app.ui.theme.IOSSystemGroupedBackground,
-            topBar = { backButton ->
+            topBar = {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -94,7 +92,7 @@ fun MusicHomeScreen(
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    backButton(
+                    IconButton(
                         onClick = onBack,
                         modifier = Modifier
                             .size(44.dp)
@@ -142,12 +140,8 @@ fun MusicHomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(200.dp)
-                                    .glassSurface(glassSpec = remember(GlassEffectPrefs.enabledState.value) {
-                                        LiquidGlassSpecV2.forTier(GlassEffectPrefs.resolveTier(), isDark).surface
-                                    },
-                                    solidColor = if (isDark) IOSGray6Dark else IOSGray6,
-                                    cornerRadius = 24.dp
-                                ),
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(if (isDark) IOSGray6Dark else IOSGray6),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text("Memuat musik...", color = if (isDark) IOSLabelDark else IOSLabel)
@@ -268,7 +262,7 @@ fun MusicSectionSimple(
                 text = section.title,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isDark) IOSLabel else IOSLabel
+                color = if (isDark) IOSLabelDark else IOSLabel
             )
             Text(
                 text = "Lihat Semua",
@@ -381,7 +375,6 @@ fun MusicSongItemSimple(
     onClick: (YtMusicSong) -> Unit
 ) {
     val titleColor = if (isCurrentSong == true) IOSBlue else IOSLabel
-    val explicitColor = if (song.isExplicit) IOSRed else Color.Transparent
 
     Row(
         modifier = Modifier

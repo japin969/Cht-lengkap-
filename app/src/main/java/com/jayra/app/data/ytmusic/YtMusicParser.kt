@@ -32,7 +32,7 @@ class YtMusicParser {
 
     private fun normalizeThumb(url: String): String {
         // w544-h544-l90-rj
-        return url.replaceFirstRegex(
+        return url.replaceFirst(
             Regex("""s\d+-c-k-c-d\w+"""),
             "s544-c-k-c-d"
         )

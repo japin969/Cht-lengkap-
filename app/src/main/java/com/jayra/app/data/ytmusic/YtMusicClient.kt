@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
@@ -98,7 +99,12 @@ class YtMusicClient(private val context: Context) {
                 val request = Request.Builder()
                     .url(url)
                     .post(requestBody)
-                    .headers(Headers.of(headers))
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("User-Agent", UA_DESKTOP)
+                    .addHeader("Origin", "https://music.youtube.com")
+                    .addHeader("X-Youtube-Client-Name", "67")
+                    .addHeader("X-Youtube-Client-Version", clientVersion)
+                    .addHeader("Accept-Language", "$HL,en;q=0.9")
                     .build()
 
                 val response = httpClient.newCall(request).execute()
@@ -222,8 +228,10 @@ class YtMusicClient(private val context: Context) {
                     .post(requestBody)
                     .header("Content-Type", "application/json")
                     .header("Accept-Language", "$HL,en;q=0.9")
-                    .headers(Headers.of(client.headers))
                     .build()
+for ((k, v) in client.headers) {
+    request.header(k, v)
+}
 
                 val response = httpClient.newCall(request).execute()
                 if (response.isSuccessful && response.body() != null) {
