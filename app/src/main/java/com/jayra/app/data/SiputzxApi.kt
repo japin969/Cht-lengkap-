@@ -1,7 +1,5 @@
 package com.jayra.app.data
 
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
 import retrofit2.Response
 import retrofit2.Retrofit
@@ -11,12 +9,6 @@ import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 
 interface SiputzxApi {
-
-    @GET("api/s/applemusic")
-    suspend fun searchAppleMusic(
-        @Query("query") query: String,
-        @Query("region") region: String = "id"
-    ): Response<AppleMusicResponse>
 
     @GET("api/s/pinterest")
     suspend fun searchPinterest(

@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -60,30 +59,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.jayra.app.data.Song
+import com.jayra.app.data.ytmusic.MusicUiState
+import com.jayra.app.data.ytmusic.YtMusicSection
+import com.jayra.app.data.ytmusic.YtMusicSong
 import com.jayra.app.ui.theme.IOSBlue
 import com.jayra.app.ui.theme.IOSBlueDark
 import com.jayra.app.ui.theme.IOSGray5
@@ -107,12 +90,11 @@ import com.jayra.app.ui.theme.LiquidGlassSpecV2
 import com.jayra.app.ui.theme.squircle
 import com.jayra.app.util.GlassEffectPrefs
 import com.jayra.app.util.glassSurfaceV2
-import com.jayra.app.ui.theme.GlassSurfaceSpec
 
 @Composable
 fun MusicHomeScreen(
     onBack: (() -> Unit)? = null,
-    onSongClick: (Song) -> Unit,
+    onSongClick: (YtMusicSong) -> Unit,
     viewModel: MusicViewModel = viewModel()
 ) {
     if (onBack != null) {
@@ -121,24 +103,18 @@ fun MusicHomeScreen(
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
-    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
-    val isBuffering by viewModel.isBuffering.collectAsStateWithLifecycle()
-    val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
-    val currentPosition by viewModel.currentPosition.collectAsStateWithLifecycle()
-    val duration by viewModel.duration.collectAsStateWithLifecycle()
 
     MusicHomeContent(
         uiState = uiState,
         searchQuery = searchQuery,
-        currentSong = currentSong,
-        isPlaying = isPlaying,
-        isBuffering = isBuffering,
-        currentPosition = currentPosition,
-        duration = duration,
-        searchHistory = searchHistory,
-        onHistoryClick = viewModel::onHistoryClick,
-        onClearHistory = viewModel::onClearHistory,
+        currentSong = null,
+        isPlaying = false,
+        isBuffering = false,
+        currentPosition = 0L,
+        duration = 0L,
+        searchHistory = emptyList(),
+        onHistoryClick = { viewModel.onSearchQueryChange(it); viewModel.searchNow(it) },
+        onClearHistory = { },
         onSearchQueryChange = viewModel::onSearchQueryChange,
         onSearchSubmit = { viewModel.searchNow() },
         onSongClick = { song ->
@@ -156,39 +132,37 @@ fun MusicHomeScreen(
 fun MusicHomeContent(
     uiState: MusicUiState,
     searchQuery: String,
-    currentSong: Song?,
+    currentSong: YtMusicSong?,
     isPlaying: Boolean,
     isBuffering: Boolean = false,
     currentPosition: Long = 0L,
     duration: Long = 0L,
     searchHistory: List<String> = emptyList(),
-    onHistoryClick: (String) -> Unit = {},
-    onClearHistory: () -> Unit = {},
+    onHistoryClick: (String) -> Unit = { },
+    onClearHistory: () -> Unit = { },
     onSearchQueryChange: (String) -> Unit,
-    onSearchSubmit: () -> Unit = {},
-    onSongClick: (Song) -> Unit,
+    onSearchSubmit: () -> Unit = { },
+    onSongClick: (YtMusicSong) -> Unit,
     onPlayPauseClick: () -> Unit,
-    onNextClick: () -> Unit = {},
+    onNextClick: () -> Unit = { },
     onRetry: () -> Unit,
     onBack: (() -> Unit)? = null
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val bgColor = if (isDark) IOSSystemGroupedBackgroundDark else IOSSystemGroupedBackground
-    val cardBg = if (isDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemGroupedBackground
-    val searchBg = if (isDark) IOSGray6Dark else Color(0xFFE5E5EA)
-    val labelColor = if (isDark) IOSLabelDark else IOSLabel
-    val subLabelColor = if (isDark) IOSSecondaryLabelDark else IOSSecondaryLabel
-    val accentBlue = if (isDark) IOSBlueDark else IOSBlue
-    val borderColor = if (isDark) LiquidGlassSpecV2.DarkBorderTop else Color(0x14000000)
+    val bgColor = if (isDark) com.jayra.app.ui.theme.IOSSystemGroupedBackgroundDark else com.jayra.app.ui.theme.IOSSystemGroupedBackground
+    val cardBg = if (isDark) com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark else com.jayra.app.ui.theme.IOSSecondarySystemGroupedBackground
+    val searchBg = if (isDark) com.jayra.app.ui.theme.IOSGray6Dark else com.jayra.app.ui.theme.Color(0xFFE5E5EA)
+    val labelColor = if (isDark) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel
+    val subLabelColor = if (isDark) com.jayra.app.ui.theme.IOSSecondaryLabelDark else com.jayra.app.ui.theme.IOSSecondaryLabel
+    val accentBlue = if (isDark) com.jayra.app.ui.theme.IOSBlueDark else com.jayra.app.ui.theme.IOSBlue
+    val borderColor = if (isDark) com.jayra.app.ui.theme.LiquidGlassSpecV2.DarkBorderTop else com.jayra.app.ui.theme.Color(0x14000000)
 
-    // Glass spec (tanpa blur) untuk komponen Music — spes dari LiquidGlassSpecV2
     val glassTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
     val glassSpec = remember(glassTier, isDark) { LiquidGlassSpecV2.forTier(glassTier, isDark).surface }
 
     val keyboardController = LocalSoftwareKeyboardController.current
     var showMenu by remember { mutableStateOf(false) }
 
-    // Ruang aman agar floating LiquidNavBarRow di MainScreen tidak menutupi MiniPlayer/item terbawah
     val navSafeBottom = if (onBack == null) 88.dp else 12.dp
 
     Scaffold(
@@ -212,11 +186,11 @@ fun MusicHomeContent(
                             onClick = onBack,
                             modifier = Modifier
                                 .size(44.dp)
-                                .testTag("music_back_button")
+                                .testTag(\"music_back_button\")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Kembali",
+                                contentDescription = \"Kembali\",
                                 tint = accentBlue
                             )
                         }
@@ -225,7 +199,7 @@ fun MusicHomeContent(
                     }
 
                     Text(
-                        text = "Musik",
+                        text = \"Musik\",
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = labelColor,
@@ -239,7 +213,7 @@ fun MusicHomeContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Menu Lainnya",
+                                contentDescription = \"Menu Lainnya\",
                                 tint = accentBlue
                             )
                         }
@@ -248,7 +222,7 @@ fun MusicHomeContent(
                             onDismissRequest = { showMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Segarkan") },
+                                text = { Text(\"Segarkan\") },
                                 onClick = {
                                     showMenu = false
                                     onRetry()
@@ -256,7 +230,7 @@ fun MusicHomeContent(
                             )
                             if (searchHistory.isNotEmpty()) {
                                 DropdownMenuItem(
-                                    text = { Text("Hapus Riwayat") },
+                                    text = { Text(\"Hapus Riwayat\") },
                                     onClick = {
                                         showMenu = false
                                         onClearHistory()
@@ -267,7 +241,6 @@ fun MusicHomeContent(
                     }
                 }
 
-                // iOS Search Pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -279,7 +252,7 @@ fun MusicHomeContent(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
-                        contentDescription = "Cari",
+                        contentDescription = \"Cari\",
                         tint = subLabelColor,
                         modifier = Modifier.size(18.dp)
                     )
@@ -287,7 +260,7 @@ fun MusicHomeContent(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Cari lagu atau artis...",
+                                text = \"Cari lagu, artis, atau album...\",
                                 fontSize = 15.sp,
                                 color = subLabelColor
                             )
@@ -297,7 +270,7 @@ fun MusicHomeContent(
                             onValueChange = onSearchQueryChange,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("music_search_input"),
+                                .testTag(\"music_search_input\"),
                             textStyle = TextStyle(
                                 fontSize = 15.sp,
                                 color = labelColor
@@ -315,16 +288,16 @@ fun MusicHomeContent(
                                 }
                             )
                         )
-                    }
-                    if (searchQuery.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Hapus teks",
-                            tint = subLabelColor,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable { onSearchQueryChange("") }
-                        )
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = \"Hapus teks\",
+                                tint = subLabelColor,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { onSearchQueryChange(\"\") }
+                            )
+                        }
                     }
                 }
             }
@@ -337,143 +310,102 @@ fun MusicHomeContent(
                 .padding(innerPadding)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                if (searchQuery.isBlank() && searchHistory.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Pencarian Terakhir",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = subLabelColor
-                            )
-                            Text(
-                                text = "Hapus",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = accentBlue,
-                                modifier = Modifier.clickable { onClearHistory() }
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(searchHistory, key = { it }) { q ->
-                                Box(
-                                    modifier = Modifier
-                                        .glassSurfaceV2(glassSpec, solidColor = cardBg, cornerRadius = 16.dp)
-                                        .clickable { onHistoryClick(q) }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = q,
-                                        fontSize = 13.sp,
-                                        color = labelColor,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    when (uiState) {
-                        is MusicUiState.Loading -> MusicShimmerLoading(isDark = isDark)
-                        is MusicUiState.Empty -> MusicEmptyState(
-                            isDark = isDark,
-                            accentBlue = accentBlue,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(bottom = navSafeBottom)
-                        )
-                        is MusicUiState.Error -> MusicErrorState(
-                            message = uiState.message,
-                            accentBlue = accentBlue,
-                            labelColor = labelColor,
-                            onRetry = onRetry,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(bottom = navSafeBottom)
-                        )
-                        is MusicUiState.Success -> {
-                            if (uiState.songs.isEmpty()) {
-                                MusicEmptyState(
-                                    isDark = isDark,
-                                    accentBlue = accentBlue,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(bottom = navSafeBottom)
-                                )
-                            } else {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        top = 8.dp,
-                                        bottom = navSafeBottom + if (currentSong != null) 80.dp else 12.dp
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    items(
-                                        items = uiState.songs,
-                                        key = { it.id },
-                                        contentType = { "song_item" }
-                                    ) { song ->
-                                        val isCurrent = currentSong?.id == song.id
-                                        MusicSongItem(
-                                            song = song,
-                                            isCurrentSong = isCurrent,
-                                            isPlaying = isCurrent && isPlaying,
-                                            isBuffering = isCurrent && isBuffering,
-                                            isDark = isDark,
-                                            cardBg = cardBg,
-                                            borderColor = borderColor,
-                                            glassSpec = glassSpec,
-                                            labelColor = labelColor,
-                                            subLabelColor = subLabelColor,
-                                            accentBlue = accentBlue,
-                                            onClick = { onSongClick(song) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = currentSong != null,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = navSafeBottom)
-            ) {
-                if (currentSong != null) {
-                    MusicMiniPlayer(
-                        song = currentSong,
-                        isPlaying = isPlaying,
-                        isBuffering = isBuffering,
-                        progress = if (duration > 0L) (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f,
+                when (uiState) {
+                    is MusicUiState.Loading -> MusicShimmerLoading(isDark = isDark)
+                    is MusicUiState.Empty -> MusicEmptyState(
                         isDark = isDark,
                         accentBlue = accentBlue,
-                        glassSpec = glassSpec,
-                        onPlayPauseClick = onPlayPauseClick,
-                        onNextClick = onNextClick,
-                        onClick = { onSongClick(currentSong) }
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = navSafeBottom)
                     )
+                    is MusicUiState.Error -> MusicErrorState(
+                        message = uiState.message,
+                        accentBlue = accentBlue,
+                        labelColor = labelColor,
+                        onRetry = onRetry,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = navSafeBottom)
+                    )
+                    is MusicUiState.Success -> {
+                        if (uiState.songs.isEmpty()) {
+                            MusicEmptyState(
+                                isDark = isDark,
+                                accentBlue = accentBlue,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(bottom = navSafeBottom)
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 8.dp,
+                                    bottom = navSafeBottom + if (currentSong != null) 80.dp else 12.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(
+                                    items = uiState.songs,
+                                    key = { it.id },
+                                    contentType = { \"song_item\" }
+                                ) { song -> MusicSongItem(
+                                    song = song,
+                                    isCurrentSong = currentSong?.id == song.id,
+                                    isPlaying = currentSong?.id == song.id && isPlaying,
+                                    isBuffering = currentSong?.id == song.id && isBuffering,
+                                    isDark = isDark,
+                                    cardBg = cardBg,
+                                    borderColor = borderColor,
+                                    glassSpec = glassSpec,
+                                    labelColor = labelColor,
+                                    subLabelColor = subLabelColor,
+                                    accentBlue = accentBlue,
+                                    onClick = { onSongClick(song) }
+                                )}
+                            }
+                        }
+                    }
+                    is MusicUiState.HomeSuccess -> {
+                        if (uiState.sections.isEmpty()) {
+                            MusicEmptyState(
+                                isDark = isDark,
+                                accentBlue = accentBlue,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(bottom = navSafeBottom)
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 8.dp,
+                                    bottom = navSafeBottom + if (currentSong != null) 80.dp else 12.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)
+                            ) {
+                                items(
+                                    items = uiState.sections,
+                                    key = { it.id }
+                                ) { section -> MusicSection(
+                                    section = section,
+                                    isDark = isDark,
+                                    cardBg = cardBg,
+                                    borderColor = borderColor,
+                                    glassSpec = glassSpec,
+                                    labelColor = labelColor,
+                                    subLabelColor = subLabelColor,
+                                    accentBlue = accentBlue,
+                                    onSongClick = onSongClick
+                                )}
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -481,8 +413,140 @@ fun MusicHomeContent(
 }
 
 @Composable
+fun MusicSection(
+    section: YtMusicSection,
+    isDark: Boolean,
+    cardBg: Color,
+    borderColor: Color,
+    glassSpec: GlassSurfaceSpec,
+    labelColor: Color,
+    subLabelColor: Color,
+    accentBlue: Color,
+    onSongClick: (YtMusicSong) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = section.title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = labelColor
+            )
+            Text(
+                text = \"Lihat Semua\",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = accentBlue
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(
+                items = section.songs,
+                key = { it.id }
+            ) { song -> MusicCardItem(
+                song = song,
+                isDark = isDark,
+                cardBg = cardBg,
+                borderColor = borderColor,
+                glassSpec = glassSpec,
+                labelColor = labelColor,
+                subLabelColor = subLabelColor,
+                accentBlue = accentBlue,
+                onClick = { onSongClick(song) }
+            )}
+        }
+    }
+}
+
+@Composable
+fun MusicCardItem(
+    song: YtMusicSong,
+    isDark: Boolean,
+    cardBg: Color,
+    borderColor: Color,
+    glassSpec: GlassSurfaceSpec,
+    labelColor: Color,
+    subLabelColor: Color,
+    accentBlue: Color,
+    onClick: () -> Unit
+) {
+    val shape = squircle(14)
+    val size = 160.dp
+
+    Box(
+        modifier = Modifier
+            .width(size)
+            .glassSurfaceV2(glassSpec, solidColor = cardBg, cornerRadius = 18.dp)
+            .clickable(onClick = onClick)
+            .testTag(\"music_card_${song.id}\")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(squircle(14))
+                    .background(if (isDark) com.jayra.app.ui.theme.IOSGray6Dark else com.jayra.app.ui.theme.IOSGray6),
+                contentAlignment = Alignment.Center
+            ) {
+                if (song.coverUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(song.coverUrl)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = \"Cover\",
+                        tint = subLabelColor,
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = song.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = labelColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = song.artist,
+                    fontSize = 12.sp,
+                    color = subLabelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MusicSongItem(
-    song: Song,
+    song: YtMusicSong,
     isCurrentSong: Boolean,
     isPlaying: Boolean,
     isBuffering: Boolean,
@@ -504,14 +568,14 @@ private fun MusicSongItem(
             .glassSurfaceV2(glassSpec, solidColor = cardBg, cornerRadius = 14.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("song_item_${song.id}"),
+            .testTag(\"song_item_${song.id}\"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(56.dp)
                 .clip(squircle(10))
-                .background(if (isDark) IOSGray6Dark else IOSGray6),
+                .background(if (isDark) com.jayra.app.ui.theme.IOSGray6Dark else com.jayra.app.ui.theme.IOSGray6),
             contentAlignment = Alignment.Center
         ) {
             if (song.coverUrl.isNotBlank()) {
@@ -527,7 +591,7 @@ private fun MusicSongItem(
             } else {
                 Icon(
                     imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = "Cover",
+                    contentDescription = \"Cover\",
                     tint = subLabelColor,
                     modifier = Modifier.size(26.dp)
                 )
@@ -547,26 +611,19 @@ private fun MusicSongItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (song.source.isNotBlank()) {
+                if (song.isExplicit) {
                     Spacer(Modifier.width(6.dp))
-                    val isYt = song.source == "youtube"
-                    val badge = if (isYt) "YouJay" else "SpoJay"
-                    val badgeColor = if (isYt) {
-                        if (isDark) IOSRedDark else IOSRed
-                    } else {
-                        if (isDark) IOSGreenDark else IOSGreen
-                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
-                            .background(badgeColor.copy(alpha = 0.16f))
+                            .background(com.jayra.app.ui.theme.IOSRed.copy(alpha = 0.16f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = badge,
+                            text = \"E\",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = badgeColor
+                            color = com.jayra.app.ui.theme.IOSRed
                         )
                     }
                 }
@@ -581,7 +638,7 @@ private fun MusicSongItem(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "${song.duration} • Full Track",
+                text = song.duration,
                 fontSize = 12.sp,
                 color = subLabelColor
             )
@@ -604,134 +661,17 @@ private fun MusicSongItem(
                     onClick = onClick,
                     modifier = Modifier
                         .size(44.dp)
-                        .testTag("play_song_${song.id}")
+                        .testTag(\"play_song_${song.id}\")
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Jeda" else "Putar",
+                        contentDescription = if (isPlaying) \"Jeda\" else \"Putar\",
                         tint = accentBlue,
                         modifier = Modifier.size(26.dp)
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MusicMiniPlayer(
-    song: Song,
-    isPlaying: Boolean,
-    isBuffering: Boolean,
-    progress: Float,
-    isDark: Boolean,
-    accentBlue: Color,
-    glassSpec: GlassSurfaceSpec,
-    onPlayPauseClick: () -> Unit,
-    onNextClick: () -> Unit,
-    onClick: () -> Unit
-) {
-    val bg = if (isDark) LiquidGlassSpecV2.DarkGlassElevated else LiquidGlassSpecV2.LightGlassElevated
-    val border = if (isDark) LiquidGlassSpecV2.DarkBorderTop else Color(0x1F000000)
-    val label = if (isDark) IOSLabelDark else IOSLabel
-    val sub = if (isDark) IOSSecondaryLabelDark else IOSSecondaryLabel
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .glassSurfaceV2(glassSpec, solidColor = bg, cornerRadius = 16.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(squircle(9))
-                    .background(accentBlue.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (song.coverUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(song.coverUrl)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = song.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = accentBlue,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = song.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (isBuffering) "Menghubungkan audio..." else song.artist,
-                    fontSize = 12.sp,
-                    color = if (isBuffering) accentBlue else sub,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (isBuffering) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.dp,
-                    color = accentBlue
-                )
-            } else {
-                IconButton(onClick = onPlayPauseClick, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = accentBlue,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-
-            IconButton(onClick = onNextClick, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Berikutnya",
-                    tint = label,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp),
-            color = accentBlue,
-            trackColor = Color.Transparent
-        )
     }
 }
 
@@ -741,8 +681,8 @@ private fun MusicEmptyState(
     accentBlue: Color,
     modifier: Modifier = Modifier
 ) {
-    val label = if (isDark) IOSLabelDark else IOSLabel
-    val sub = if (isDark) IOSSecondaryLabelDark else IOSSecondaryLabel
+    val label = if (isDark) com.jayra.app.ui.theme.IOSLabelDark else com.jayra.app.ui.theme.IOSLabel
+    val sub = if (isDark) com.jayra.app.ui.theme.IOSSecondaryLabelDark else com.jayra.app.ui.theme.IOSSecondaryLabel
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -758,14 +698,14 @@ private fun MusicEmptyState(
         ) {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
-                contentDescription = "Music",
+                contentDescription = \"Music\",
                 tint = accentBlue,
                 modifier = Modifier.size(36.dp)
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "Putar Musik Full Track",
+            text = \"Putar Musik Full Track\",
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = label,
@@ -773,7 +713,7 @@ private fun MusicEmptyState(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Ketik judul lagu atau nama artis di kolom pencarian",
+            text = \"Ketik judul lagu atau nama artis di kolom pencarian\",
             fontSize = 14.sp,
             color = sub,
             textAlign = TextAlign.Center
@@ -797,13 +737,13 @@ private fun MusicErrorState(
     ) {
         Icon(
             imageVector = Icons.Rounded.Warning,
-            contentDescription = "Warning",
-            tint = IOSRed,
+            contentDescription = \"Warning\",
+            tint = com.jayra.app.ui.theme.IOSRed,
             modifier = Modifier.size(44.dp)
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = message.ifBlank { "Gagal memuat musik" },
+            text = message.ifBlank { \"Gagal memuat musik\" },
             fontSize = 16.sp,
             color = labelColor,
             textAlign = TextAlign.Center
@@ -815,7 +755,7 @@ private fun MusicErrorState(
             shape = RoundedCornerShape(12.dp)
         ) {
             Text(
-                text = "Coba Lagi",
+                text = \"Coba Lagi\",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White
@@ -826,10 +766,10 @@ private fun MusicErrorState(
 
 @Composable
 private fun MusicShimmerLoading(isDark: Boolean) {
-    val baseColor = if (isDark) IOSGray6Dark else IOSGray5
-    val highlightColor = if (isDark) IOSGray5Dark else IOSGray6
+    val baseColor = if (isDark) com.jayra.app.ui.theme.IOSGray6Dark else com.jayra.app.ui.theme.IOSGray5
+    val highlightColor = if (isDark) com.jayra.app.ui.theme.IOSGray5Dark else com.jayra.app.ui.theme.IOSGray6
 
-    val transition = rememberInfiniteTransition(label = "shimmer_transition")
+    val transition = rememberInfiniteTransition(label = \"shimmer_transition\")
     val translateAnim by transition.animateFloat(
         initialValue = 0f,
         targetValue = 900f,
@@ -837,7 +777,7 @@ private fun MusicShimmerLoading(isDark: Boolean) {
             animation = tween(durationMillis = 900, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "shimmer_anim"
+        label = \"shimmer_anim\"
     )
 
     val brush = Brush.linearGradient(
@@ -859,30 +799,6 @@ private fun MusicShimmerLoading(isDark: Boolean) {
                     .height(76.dp)
                     .clip(squircle(14))
                     .background(brush)
-            )
-        }
-    }
-}
-
-@Preview(name = "Music Home Light", showBackground = true)
-@Composable
-private fun MusicHomeScreenLightPreview() {
-    JayraTheme(darkTheme = false) {
-        Surface {
-            MusicHomeContent(
-                uiState = MusicUiState.Success(
-                    songs = listOf(
-                        Song(id = "1", title = "Karena Kamu", artist = "Geisha", duration = "3:54", source = "spotify"),
-                        Song(id = "2", title = "Geisha - Karena Kamu (Lyrics)", artist = "RinaiMelodi", duration = "03:55", source = "youtube")
-                    )
-                ),
-                searchQuery = "karna kamu",
-                currentSong = Song(id = "1", title = "Karena Kamu", artist = "Geisha", duration = "3:54", source = "spotify"),
-                isPlaying = true,
-                onSearchQueryChange = {},
-                onSongClick = {},
-                onPlayPauseClick = {},
-                onRetry = {}
             )
         }
     }
