@@ -451,7 +451,7 @@ fun MainScreen(
                 Modifier.fillMaxSize()
             }
             )
-            if (islandMusicSong != null && currentRoute != "music_player" && currentRoute != "music" && !currentRoute.startsWith("music")) {
+            if (islandMusicSong != null && currentRoute != "music_player" && currentRoute != "music" && currentRoute?.startsWith("music") != true) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -935,18 +935,17 @@ private fun MainNavigationGraph(
 
         composable(MainViewModel.ROUTE_MUSIC_HOME) {
             MusicHomeScreen(
-                onBack = null,
-                onSongClick = {
+                viewModel = sharedMusicViewModel,
+                onOpenPlayer = {
                     navController.navigate("music_player")
-                },
-                viewModel = sharedMusicViewModel
+                }
             )
         }
 
         composable("music_player") {
             MusicPlayerScreen(
-                onBack = { navController.popBackStack() },
-                viewModel = sharedMusicViewModel
+                viewModel = sharedMusicViewModel,
+                onDismiss = { navController.popBackStack() }
             )
         }
 

@@ -108,7 +108,7 @@ fun MusicPlayerScreen(
                 if (showLyrics) {
                     val lines = lyrics?.lines.orEmpty()
                     val activeIndex = remember(position, lines) {
-                        lines.indexOfLast { it.timeMs <= position }.coerceAtLeast(0)
+                        lines.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
                     }
                     val listState = rememberLazyListState()
                     LaunchedEffect(activeIndex) {
@@ -147,7 +147,7 @@ fun MusicPlayerScreen(
                                     lineHeight = if (isActive) 32.sp else 28.sp,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { viewModel.onSeekTo(line.timeMs) }
+                                        .clickable { viewModel.onSeekTo(line.startMs) }
                                         .padding(vertical = 10.dp)
                                 )
                             }
@@ -301,7 +301,7 @@ fun MusicPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = { viewModel.onPrevious() },
+                    onClick = { viewModel.onPrev() },
                     modifier = Modifier.size(56.dp)
                 ) {
                     Icon(
@@ -363,7 +363,7 @@ fun MusicPlayerScreen(
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                IconButton(onClick = { viewModel.toggleShuffle() }) {
+                IconButton(onClick = { viewModel.onShuffleToggle() }) {
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = "Shuffle",
@@ -371,7 +371,7 @@ fun MusicPlayerScreen(
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                IconButton(onClick = { viewModel.toggleRepeat() }) {
+                IconButton(onClick = { viewModel.onRepeatToggle() }) {
                     Icon(
                         imageVector = Icons.Rounded.Repeat,
                         contentDescription = "Repeat",

@@ -114,7 +114,7 @@ fun MusicHomeScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
-                                    viewModel.onSearchSubmit()
+                                    viewModel.searchNow()
                                     focusManager.clearFocus()
                                 }
                             ),
@@ -142,7 +142,7 @@ fun MusicHomeScreen(
                             .fillMaxWidth()
                             .clickable {
                                 viewModel.onSearchQueryChange(suggestion)
-                                viewModel.onSearchSubmit()
+                                viewModel.searchNow()
                                 focusManager.clearFocus()
                             }
                             .padding(horizontal = 24.dp, vertical = 10.dp),
@@ -204,7 +204,7 @@ fun MusicHomeScreen(
                                 color = AppleRed,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { viewModel.onSearchSubmit() }
+                                modifier = Modifier.clickable { viewModel.searchNow() }
                             )
                         }
                     }
@@ -254,7 +254,7 @@ fun MusicHomeScreen(
                                     color = AppleRed,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.clickable { viewModel.clearSearchHistory() }
+                                    modifier = Modifier.clickable { viewModel.onClearHistory() }
                                 )
                             }
                         }
@@ -270,7 +270,7 @@ fun MusicHomeScreen(
                                             .background(AppleSurface)
                                             .clickable {
                                                 viewModel.onSearchQueryChange(q)
-                                                viewModel.onSearchSubmit()
+                                                viewModel.searchNow()
                                             }
                                             .padding(horizontal = 14.dp, vertical = 7.dp)
                                     ) {
@@ -295,7 +295,7 @@ fun MusicHomeScreen(
                                         .background(AppleSurface)
                                         .clickable {
                                             viewModel.onSearchQueryChange(mood)
-                                            viewModel.onSearchSubmit()
+                                            viewModel.searchNow()
                                         }
                                         .padding(horizontal = 14.dp, vertical = 8.dp)
                                 ) {
@@ -424,7 +424,7 @@ fun MusicHomeScreen(
                                             .width(92.dp)
                                             .clickable {
                                                 viewModel.onSearchQueryChange(song.artist)
-                                                viewModel.onSearchSubmit()
+                                                viewModel.searchNow()
                                             },
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
