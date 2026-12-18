@@ -18,12 +18,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.jayra.app.R
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,8 +36,15 @@ import coil.compose.AsyncImage
 import com.jayra.app.data.Song
 
 private val AppleRed = Color(0xFFFA243C)
-private val AppleBg = Color(0xFF000000)
-private val AppleSurface = Color(0xFF1C1C1E)
+private val AppleBg = Color(0xFF0B0B0F)
+private val AppleBgTop = Color(0xFF15151C)
+private val SfProFont = FontFamily(
+    Font(R.font.sf_pro_regular, FontWeight.Normal),
+    Font(R.font.sf_pro_medium, FontWeight.Medium),
+    Font(R.font.sf_pro_semibold, FontWeight.SemiBold),
+    Font(R.font.sf_pro_bold, FontWeight.Bold)
+)
+private val AppleSurface = Color.White.copy(alpha = 0.08f)
 private val AppleSubtle = Color(0xFF8E8E93)
 
 @Composable
@@ -57,7 +68,7 @@ fun MusicHomeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(AppleBg)
+            .background(Brush.verticalGradient(listOf(AppleBgTop, AppleBg, Color(0xFF070709))))
     ) {
         LazyColumn(
             modifier = Modifier
@@ -342,6 +353,7 @@ fun MusicHomeScreen(
                         item {
                             Text(
                                 text = "Trending Sekarang",
+                                fontFamily = SfProFont,
                                 color = Color.White,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
@@ -534,7 +546,7 @@ fun MusicHomeScreen(
                     .padding(horizontal = 12.dp, vertical = 78.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF212124))
+                    .background(Color(0xFF1A1A22).copy(alpha = 0.82f))
                     .clickable { onOpenPlayer() }
             ) {
                 Row(

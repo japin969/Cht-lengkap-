@@ -183,6 +183,34 @@ object YtMusicClient {
         val clients = listOf(
             Triple(
                 "${YT_API}player?prettyPrint=false",
+                "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip",
+                JSONObject()
+                    .put("context", JSONObject().put("client", JSONObject()
+                        .put("clientName", "ANDROID_VR")
+                        .put("clientVersion", "1.56.21")
+                        .put("androidSdkVersion", 32)
+                        .put("hl", "en")
+                        .put("gl", "ID")))
+                    .put("videoId", videoId)
+                    .put("contentCheckOk", true)
+                    .put("racyCheckOk", true)
+            ) to mapOf("X-Youtube-Client-Name" to "28", "X-Youtube-Client-Version" to "1.56.21"),
+            Triple(
+                "${YT_API}player?prettyPrint=false",
+                "com.google.android.youtube/19.29.37 (Linux; U; Android 11) gzip",
+                JSONObject()
+                    .put("context", JSONObject().put("client", JSONObject()
+                        .put("clientName", "ANDROID")
+                        .put("clientVersion", "19.29.37")
+                        .put("androidSdkVersion", 30)
+                        .put("hl", "en")
+                        .put("gl", "ID")))
+                    .put("videoId", videoId)
+                    .put("contentCheckOk", true)
+                    .put("racyCheckOk", true)
+            ) to mapOf("X-Youtube-Client-Name" to "3", "X-Youtube-Client-Version" to "19.29.37"),
+            Triple(
+                "${YT_API}player?prettyPrint=false",
                 UA_IOS,
                 JSONObject()
                     .put("context", JSONObject().put("client", JSONObject()
@@ -226,6 +254,12 @@ object YtMusicClient {
                 }
             }
             if (!bestUrl.isNullOrBlank()) return@withContext bestUrl
+            val formats = sd.optJSONArray("formats") ?: JSONArray()
+            for (i in 0 until formats.length()) {
+                val f = formats.optJSONObject(i) ?: continue
+                val streamUrl = f.optString("url")
+                if (streamUrl.isNotBlank()) return@withContext streamUrl
+            }
         }
         null
     }

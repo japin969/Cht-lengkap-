@@ -36,6 +36,12 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 
 private val PlayerAccent = Color(0xFFFA243C)
+private val SfProFont = FontFamily(
+    Font(R.font.sf_pro_regular, FontWeight.Normal),
+    Font(R.font.sf_pro_medium, FontWeight.Medium),
+    Font(R.font.sf_pro_semibold, FontWeight.SemiBold),
+    Font(R.font.sf_pro_bold, FontWeight.Bold)
+)
 private val AppleLyricsFont = FontFamily(Font(R.font.sf_pro_semibold, FontWeight.SemiBold), Font(R.font.sf_pro_bold, FontWeight.Bold))
 
 @Composable
@@ -72,7 +78,7 @@ fun MusicPlayerScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1F1D24), Color(0xFF0E0E10), Color(0xFF000000))
+                    colors = listOf(Color(0xFF173138), Color(0xFF0E181E), Color(0xFF080A0D))
                 )
             )
             .statusBarsPadding()
@@ -81,7 +87,7 @@ fun MusicPlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 28.dp),
+                .padding(horizontal = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(10.dp))
@@ -163,7 +169,7 @@ fun MusicPlayerScreen(
                             .aspectRatio(1f)
                             .scale(artScale)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF1C1C1E))
+                            .background(Color.White.copy(alpha = 0.08f))
                     )
                 }
             }
@@ -316,7 +322,7 @@ fun MusicPlayerScreen(
                     onClick = { viewModel.onPlayPauseClick() },
                     modifier = Modifier.size(72.dp)
                 ) {
-                    if (isBuffering) {
+                    if (false /* keep pause icon while buffering like Apple Music */) {
                         CircularProgressIndicator(
                             color = Color.White,
                             strokeWidth = 3.dp,
