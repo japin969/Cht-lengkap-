@@ -55,14 +55,16 @@ class JayraLockScreenActivity : ComponentActivity() {
 
 @Composable
 private fun JayraLockScreenUi(onDismiss: () -> Unit) {
-    val title by JayraPlaybackBridge.currentTitle.collectAsState()
-    val isPlaying by JayraPlaybackBridge.isPlaying.collectAsState()
+    var title by remember { mutableStateOf(JayraPlaybackBridge.currentTitle) }
+    var isPlaying by remember { mutableStateOf(JayraPlaybackBridge.isPlaying) }
     var now by remember { mutableStateOf(Date()) }
 
     LaunchedEffect(Unit) {
         while (true) {
+            title = JayraPlaybackBridge.currentTitle
+            isPlaying = JayraPlaybackBridge.isPlaying
             now = Date()
-            delay(10_000L)
+            delay(500L)
         }
     }
 

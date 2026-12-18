@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.jayra.app.ui.theme.SFProFontFamily
 
 object JayraPlaybackBridge {
+    var currentTitle: String = ""
     var isPlaying by mutableStateOf(false)
     var positionMs by mutableStateOf(0L)
     var durationMs by mutableStateOf(0L)
