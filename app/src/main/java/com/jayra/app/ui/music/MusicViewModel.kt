@@ -112,7 +112,14 @@ class MusicViewModel @JvmOverloads constructor(
         exoPlayer?.let { return it }
 
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(NetworkClient.BROWSER_UA)
+            .setUserAgent("com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)")
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(
+                mapOf(
+                    "Origin" to "https://music.youtube.com",
+                    "Referer" to "https://music.youtube.com/"
+                )
+            )
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000)
@@ -165,7 +172,7 @@ class MusicViewModel @JvmOverloads constructor(
                         _isPlaying.value = false
                         _isBuffering.value = false
                         val current = _currentSong.value
-                        if (current != null && (current.source == "spotify" || current.source == "applemusic")) {
+                        if (current != null) {
                             fallbackToYouTubeFullTrack(current)
                         } else {
                             _playbackError.value = "Gagal memutar audio (${error.errorCodeName})"
@@ -256,6 +263,11 @@ class MusicViewModel @JvmOverloads constructor(
             return
         }
         _currentSong.value = song
+        JayraPlaybackBridge.currentTitle = song.title
+        JayraPlaybackBridge.currentArtist = song.artist
+        JayraPlaybackBridge.lyricPrev = ""
+        JayraPlaybackBridge.lyricCurrent = ""
+        JayraPlaybackBridge.lyricNext = ""
         playSong(song)
     }
 
@@ -297,7 +309,7 @@ class MusicViewModel @JvmOverloads constructor(
                         _playbackError.value = "Stream audio tidak ditemukan"
                     }
                 }
-            } else if (song.source == "spotify" || song.source == "applemusic") {
+            } else if (song.audioUrl.isBlank()) {
                 fallbackToYouTubeFullTrack(song)
             } else {
                 _isPlaying.value = false

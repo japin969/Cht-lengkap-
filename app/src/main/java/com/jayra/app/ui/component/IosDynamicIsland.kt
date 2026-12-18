@@ -56,6 +56,10 @@ import com.jayra.app.ui.theme.SFProFontFamily
 
 object JayraPlaybackBridge {
     var currentTitle: String = ""
+    var currentArtist: String = ""
+    var lyricPrev: String = ""
+    var lyricCurrent: String = ""
+    var lyricNext: String = ""
     var isPlaying by mutableStateOf(false)
     var positionMs by mutableStateOf(0L)
     var durationMs by mutableStateOf(0L)

@@ -1,457 +1,392 @@
 package com.jayra.app.ui.music
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.jayra.app.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import com.jayra.app.data.Song
-import com.jayra.app.ui.theme.IOSBlueDark
-import com.jayra.app.ui.theme.IOSGreenDark
-import com.jayra.app.ui.theme.IOSRedDark
-import com.jayra.app.ui.theme.IOSSecondaryLabelDark
-import com.jayra.app.ui.theme.JayraTheme
-import com.jayra.app.ui.theme.LiquidGlassSpecV2
-import com.jayra.app.ui.theme.GlassSurfaceSpec
-import com.jayra.app.ui.theme.squircle
-import com.jayra.app.util.GlassEffectPrefs
-import com.jayra.app.util.glassSurfaceV2
-import java.util.Locale
+
+private val PlayerAccent = Color(0xFFFA243C)
+private val AppleLyricsFont = FontFamily(Font(R.font.sf_pro_semibold, FontWeight.SemiBold), Font(R.font.sf_pro_bold, FontWeight.Bold))
 
 @Composable
 fun MusicPlayerScreen(
-    onBack: () -> Unit,
-    viewModel: MusicViewModel = viewModel()
+    viewModel: MusicViewModel,
+    onDismiss: () -> Unit
 ) {
-    BackHandler { onBack() }
+    val song by viewModel.currentSong.collectAsState()
+    val isPlaying by viewModel.isPlaying.collectAsState()
+    val isBuffering by viewModel.isBuffering.collectAsState()
+    val playbackError by viewModel.playbackError.collectAsState()
+    val position by viewModel.currentPosition.collectAsState()
+    val duration by viewModel.duration.collectAsState()
+    val isShuffle by viewModel.isShuffle.collectAsState()
+    val isRepeat by viewModel.isRepeat.collectAsState()
+    val lyrics by viewModel.lyrics.collectAsState()
+    val isLyricsLoading by viewModel.isLyricsLoading.collectAsState()
 
-    val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
-    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
-    val isBuffering by viewModel.isBuffering.collectAsStateWithLifecycle()
-    val playbackError by viewModel.playbackError.collectAsStateWithLifecycle()
-    val currentPosition by viewModel.currentPosition.collectAsStateWithLifecycle()
-    val duration by viewModel.duration.collectAsStateWithLifecycle()
-    val isShuffle by viewModel.isShuffle.collectAsStateWithLifecycle()
-    val isRepeat by viewModel.isRepeat.collectAsStateWithLifecycle()
+    var showLyrics by remember { mutableStateOf(false) }
 
-    MusicPlayerContent(
-        song = currentSong,
-        isPlaying = isPlaying,
-        isBuffering = isBuffering,
-        playbackError = playbackError,
-        currentPosition = currentPosition,
-        duration = duration,
-        isShuffle = isShuffle,
-        isRepeat = isRepeat,
-        onBack = onBack,
-        onPlayPauseClick = viewModel::onPlayPauseClick,
-        onSeekTo = viewModel::onSeekTo,
-        onNext = viewModel::onNext,
-        onPrev = viewModel::onPrev,
-        onShuffleToggle = viewModel::onShuffleToggle,
-        onRepeatToggle = viewModel::onRepeatToggle,
-        onDismissError = viewModel::clearPlaybackError
-    )
-}
-
-@Composable
-fun MusicPlayerContent(
-    song: Song?,
-    isPlaying: Boolean,
-    isBuffering: Boolean = false,
-    playbackError: String? = null,
-    currentPosition: Long,
-    duration: Long,
-    isShuffle: Boolean,
-    isRepeat: Boolean,
-    onBack: () -> Unit,
-    onPlayPauseClick: () -> Unit,
-    onSeekTo: (Long) -> Unit,
-    onNext: () -> Unit,
-    onPrev: () -> Unit,
-    onShuffleToggle: () -> Unit,
-    onRepeatToggle: () -> Unit,
-    onDismissError: () -> Unit = {}
-) {
-    val gradientBackground = Brush.verticalGradient(
-        colors = listOf(Color(0xFF1B1020), Color(0xFF0D0D12), Color(0xFF050507))
+    val artScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.88f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "artScale"
     )
 
-    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val glassTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
-    val glassSpec = remember(glassTier, isDark) { LiquidGlassSpecV2.forTier(glassTier, isDark).surface }
+    val currentSong = song ?: return
 
-    var isUserSeeking by remember { mutableStateOf(false) }
-    var seekPosition by remember { mutableFloatStateOf(0f) }
-    var showMenu by remember { mutableStateOf(false) }
-
-    val effectivePosition = if (isUserSeeking) seekPosition.toLong() else currentPosition
-    val effectiveDuration = if (duration > 0L) duration else 180000L
-
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(gradientBackground)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF1F1D24), Color(0xFF0E0E10), Color(0xFF000000))
+                )
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconButton(
-                onClick = onBack,
+            Spacer(Modifier.height(10.dp))
+
+            // iOS Drag Handle
+            Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .testTag("player_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Tutup Pemutar",
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
+                    .width(38.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White.copy(alpha = 0.28f))
+                    .clickable { onDismiss() }
+            )
 
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "SEDANG DIPUTAR",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp,
-                    color = IOSSecondaryLabelDark
-                )
-                if (song != null && song.source.isNotBlank()) {
-                    val isYt = song.source == "youtube"
-                    Text(
-                        text = if (isYt) "YouJay Full Track" else "SpoJay Full Track",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isYt) IOSRedDark else IOSGreenDark
-                    )
-                }
-            }
+            Spacer(Modifier.height(28.dp))
 
-            Box {
-                IconButton(
-                    onClick = { showMenu = true },
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Menu Lainnya",
-                        tint = Color.White
-                    )
-                }
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Album: ${song?.album ?: "-"}") },
-                        onClick = { showMenu = false }
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.weight(0.5f))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .aspectRatio(1f)
-                .glassSurfaceV2(glassSpec, solidColor = Color(0x18FFFFFF), cornerRadius = 26.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (song != null && song.coverUrl.isNotBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(song.coverUrl)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = song.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = "Cover",
-                    tint = IOSSecondaryLabelDark,
-                    modifier = Modifier.size(96.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.weight(0.5f))
-
-        if (!playbackError.isNullOrBlank()) {
+            // Area Cover Art / Synced Lyrics
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(IOSRedDark.copy(alpha = 0.22f))
-                    .clickable { onDismissError() }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = playbackError,
-                    fontSize = 12.sp,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        Text(
-            text = song?.title ?: "Tidak ada lagu dipilih",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-            text = song?.artist ?: "Pilih lagu untuk memulai",
-            fontSize = 16.sp,
-            color = IOSSecondaryLabelDark,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Slider(
-            value = effectivePosition.toFloat().coerceIn(0f, effectiveDuration.toFloat()),
-            onValueChange = {
-                isUserSeeking = true
-                seekPosition = it
-            },
-            onValueChangeFinished = {
-                isUserSeeking = false
-                onSeekTo(seekPosition.toLong())
-            },
-            valueRange = 0f..effectiveDuration.toFloat(),
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color(0xFFFA243C),
-                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("player_progress_slider")
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = formatTime(effectivePosition),
-                fontSize = 12.sp,
-                color = IOSSecondaryLabelDark
-            )
-            Text(
-                text = formatTime(effectiveDuration),
-                fontSize = 12.sp,
-                color = IOSSecondaryLabelDark
-            )
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onShuffleToggle, modifier = Modifier.size(44.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Acak",
-                    tint = if (isShuffle) Color(0xFFFA243C) else IOSSecondaryLabelDark,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onPrev,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("player_prev_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "Sebelumnya",
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(Color.White),
+                    .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                if (isBuffering) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(28.dp),
-                        strokeWidth = 3.dp,
-                        color = Color(0xFF0E1B2B)
-                    )
-                } else {
-                    IconButton(
-                        onClick = onPlayPauseClick,
-                        modifier = Modifier
-                            .size(64.dp)
-                            .testTag("player_play_pause_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Jeda" else "Putar",
-                            tint = Color(0xFF0E1B2B),
-                            modifier = Modifier.size(38.dp)
-                        )
+                if (showLyrics) {
+                    val lines = lyrics?.lines.orEmpty()
+                    val activeIndex = remember(position, lines) {
+                        lines.indexOfLast { it.timeMs <= position }.coerceAtLeast(0)
                     }
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(activeIndex) {
+                        if (lines.isNotEmpty()) {
+                            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+                        }
+                    }
+                    if (isLyricsLoading) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    } else if (lines.isEmpty()) {
+                        Text(
+                            text = "Lirik tidak tersedia untuk lagu ini",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 16.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 32.dp)
+                        ) {
+                            itemsIndexed(lines) { index, line ->
+                                val isActive = index == activeIndex
+                                Text(
+                                    text = line.text,
+                                    color = if (isActive) Color.White else Color.White.copy(alpha = 0.35f),
+                                    fontSize = if (isActive) 24.sp else 20.sp,
+                                    fontFamily = AppleLyricsFont,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                                    letterSpacing = (-0.4).sp,
+                                    lineHeight = if (isActive) 32.sp else 28.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { viewModel.onSeekTo(line.timeMs) }
+                                        .padding(vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    AsyncImage(
+                        model = currentSong.coverUrl,
+                        contentDescription = currentSong.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .scale(artScale)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF1C1C1E))
+                    )
                 }
             }
 
-            IconButton(
-                onClick = onNext,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("player_next_button")
+            if (!playbackError.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF3A1216))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = playbackError ?: "",
+                        color = Color(0xFFFFB4B9),
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Judul Rata Kiri & Artis ala Apple Music
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Berikutnya",
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = currentSong.title,
+                        color = Color.White,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = currentSong.artist,
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable { showLyrics = !showLyrics },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            // Apple Music Thin Progress Bar (tanpa thumb besar)
+            val progress = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .pointerInput(duration) {
+                        detectTapGestures { offset ->
+                            if (duration > 0L && size.width > 0) {
+                                val fraction = (offset.x / size.width).coerceIn(0f, 1f)
+                                viewModel.onSeekTo((fraction * duration).toLong())
+                            }
+                        }
+                    }
+                    .pointerInput(duration) {
+                        detectHorizontalDragGestures { change, _ ->
+                            if (duration > 0L && size.width > 0) {
+                                val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                viewModel.onSeekTo((fraction * duration).toLong())
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.White.copy(alpha = 0.22f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color.White.copy(alpha = 0.85f))
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatTime(position),
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = if (duration > 0L) "-${formatTime((duration - position).coerceAtLeast(0L))}" else "--:--",
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
 
-            IconButton(onClick = onRepeatToggle, modifier = Modifier.size(44.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Repeat,
-                    contentDescription = "Ulangi",
-                    tint = if (isRepeat) Color(0xFFFA243C) else IOSSecondaryLabelDark,
-                    modifier = Modifier.size(24.dp)
-                )
+            Spacer(Modifier.height(22.dp))
+
+            // Kontrol Utama Bersih (tanpa lingkaran putih solid)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { viewModel.onPrevious() },
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FastRewind,
+                        contentDescription = "Previous",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { viewModel.onPlayPauseClick() },
+                    modifier = Modifier.size(72.dp)
+                ) {
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play/Pause",
+                            tint = Color.White,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = { viewModel.onNext() },
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = "Next",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(26.dp))
+
+            // Bar Bawah 3 Ikon: Lirik, Shuffle, Repeat
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 18.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { showLyrics = !showLyrics }) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChatBubbleOutline,
+                        contentDescription = "Lyrics",
+                        tint = if (showLyrics) Color.White else Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                IconButton(onClick = { viewModel.toggleShuffle() }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = if (isShuffle) PlayerAccent else Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                IconButton(onClick = { viewModel.toggleRepeat() }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Repeat,
+                        contentDescription = "Repeat",
+                        tint = if (isRepeat) PlayerAccent else Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
-
-        Spacer(modifier = Modifier.weight(0.4f))
     }
 }
 
-private fun formatTime(millis: Long): String {
-    val totalSeconds = (millis / 1000).coerceAtLeast(0)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
-}
-
-@Preview(name = "Music Player Dark", showBackground = true)
-@Composable
-private fun MusicPlayerScreenDarkPreview() {
-    JayraTheme(darkTheme = true) {
-        Surface {
-            MusicPlayerContent(
-                song = Song(
-                    id = "1",
-                    title = "Karena Kamu",
-                    artist = "Geisha",
-                    album = "Meraih Bintang",
-                    duration = "3:54",
-                    source = "spotify"
-                ),
-                isPlaying = true,
-                currentPosition = 84000L,
-                duration = 234000L,
-                isShuffle = false,
-                isRepeat = true,
-                onBack = {},
-                onPlayPauseClick = {},
-                onSeekTo = {},
-                onNext = {},
-                onPrev = {},
-                onShuffleToggle = {},
-                onRepeatToggle = {}
-            )
-        }
-    }
+private fun formatTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return "%d:%02d".format(min, sec)
 }

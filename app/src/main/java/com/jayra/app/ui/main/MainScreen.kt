@@ -451,7 +451,7 @@ fun MainScreen(
                 Modifier.fillMaxSize()
             }
             )
-            if (islandMusicSong != null && currentRoute != "music_player") {
+            if (islandMusicSong != null && currentRoute != "music_player" && currentRoute != "music" && !currentRoute.startsWith("music")) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
