@@ -15,8 +15,16 @@ object YtMusicClient {
     private const val YT_API = "https://www.youtube.com/youtubei/v1/"
     private const val UA_DESKTOP = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     private const val UA_IOS = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
-    private const val CLIENT_VERSION = "1.20261027.10.00"
+    private const val UA_ANDROID_VR = "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip"
+    private const val UA_ANDROID = "com.google.android.youtube/19.29.37 (Linux; U; Android 11) gzip"
+    private const val CLIENT_VERSION = "1.20250317.01.00"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+    data class StreamResult(
+        val url: String,
+        val userAgent: String,
+        val needsMusicOrigin: Boolean = false
+    )
 
     private val client by lazy {
         OkHttpClient.Builder()
@@ -33,7 +41,12 @@ object YtMusicClient {
             .put("clientVersion", CLIENT_VERSION)
     )
 
-    private fun postJson(url: String, body: JSONObject, ua: String = UA_DESKTOP, extraHeaders: Map<String, String> = emptyMap()): JSONObject? {
+    private fun postJson(
+        url: String,
+        body: JSONObject,
+        ua: String = UA_DESKTOP,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): JSONObject? {
         val reqBuilder = Request.Builder()
             .url(url)
             .post(body.toString().toRequestBody(JSON_MEDIA))
@@ -158,7 +171,8 @@ object YtMusicClient {
             "X-Youtube-Client-Name" to "67",
             "X-Youtube-Client-Version" to CLIENT_VERSION
         )
-        val json = postJson("${MUSIC_API}search?prettyPrint=false", body, UA_DESKTOP, headers) ?: return@withContext emptyList()
+        val json = postJson("${MUSIC_API}search?prettyPrint=false", body, UA_DESKTOP, headers)
+            ?: return@withContext emptyList()
         val results = mutableListOf<Song>()
         collectSongs(json, results, mutableSetOf())
         results.take(limit)
@@ -173,17 +187,26 @@ object YtMusicClient {
             "X-Youtube-Client-Name" to "67",
             "X-Youtube-Client-Version" to CLIENT_VERSION
         )
-        val json = postJson("${MUSIC_API}browse?prettyPrint=false", body, UA_DESKTOP, headers) ?: return@withContext emptyList()
+        val json = postJson("${MUSIC_API}browse?prettyPrint=false", body, UA_DESKTOP, headers)
+            ?: return@withContext emptyList()
         val results = mutableListOf<Song>()
         collectSongs(json, results, mutableSetOf())
         results.take(15)
     }
 
-    suspend fun resolveAudioStream(videoId: String): String? = withContext(Dispatchers.IO) {
+    suspend fun resolveStreamResult(videoId: String): StreamResult? = withContext(Dispatchers.IO) {
+        data class ClientCfg(
+            val url: String,
+            val ua: String,
+            val payload: JSONObject,
+            val headers: Map<String, String>,
+            val needsMusicOrigin: Boolean
+        )
+
         val clients = listOf(
-            Triple(
+            ClientCfg(
                 "${YT_API}player?prettyPrint=false",
-                "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip",
+                UA_ANDROID_VR,
                 JSONObject()
                     .put("context", JSONObject().put("client", JSONObject()
                         .put("clientName", "ANDROID_VR")
@@ -193,11 +216,13 @@ object YtMusicClient {
                         .put("gl", "ID")))
                     .put("videoId", videoId)
                     .put("contentCheckOk", true)
-                    .put("racyCheckOk", true)
-            ) to mapOf("X-Youtube-Client-Name" to "28", "X-Youtube-Client-Version" to "1.56.21"),
-            Triple(
+                    .put("racyCheckOk", true),
+                mapOf("X-Youtube-Client-Name" to "28", "X-Youtube-Client-Version" to "1.56.21"),
+                false
+            ),
+            ClientCfg(
                 "${YT_API}player?prettyPrint=false",
-                "com.google.android.youtube/19.29.37 (Linux; U; Android 11) gzip",
+                UA_ANDROID,
                 JSONObject()
                     .put("context", JSONObject().put("client", JSONObject()
                         .put("clientName", "ANDROID")
@@ -207,9 +232,11 @@ object YtMusicClient {
                         .put("gl", "ID")))
                     .put("videoId", videoId)
                     .put("contentCheckOk", true)
-                    .put("racyCheckOk", true)
-            ) to mapOf("X-Youtube-Client-Name" to "3", "X-Youtube-Client-Version" to "19.29.37"),
-            Triple(
+                    .put("racyCheckOk", true),
+                mapOf("X-Youtube-Client-Name" to "3", "X-Youtube-Client-Version" to "19.29.37"),
+                false
+            ),
+            ClientCfg(
                 "${YT_API}player?prettyPrint=false",
                 UA_IOS,
                 JSONObject()
@@ -223,22 +250,29 @@ object YtMusicClient {
                         .put("gl", "ID")))
                     .put("videoId", videoId)
                     .put("contentCheckOk", true)
-                    .put("racyCheckOk", true)
-            ) to mapOf("X-Ios-Bundle-Identifier" to "com.google.ios.youtube"),
-            Triple(
+                    .put("racyCheckOk", true),
+                mapOf("X-Ios-Bundle-Identifier" to "com.google.ios.youtube"),
+                false
+            ),
+            ClientCfg(
                 "${MUSIC_API}player?prettyPrint=false",
                 UA_DESKTOP,
                 JSONObject()
                     .put("context", webRemixContext())
                     .put("videoId", videoId)
                     .put("contentCheckOk", true)
-                    .put("racyCheckOk", true)
-            ) to mapOf("X-Youtube-Client-Name" to "67", "X-Youtube-Client-Version" to CLIENT_VERSION)
+                    .put("racyCheckOk", true),
+                mapOf(
+                    "Origin" to "https://music.youtube.com",
+                    "X-Youtube-Client-Name" to "67",
+                    "X-Youtube-Client-Version" to CLIENT_VERSION
+                ),
+                true
+            )
         )
 
-        for ((cfg, headers) in clients) {
-            val (url, ua, payload) = cfg
-            val json = postJson(url, payload, ua, headers) ?: continue
+        for (cfg in clients) {
+            val json = postJson(cfg.url, cfg.payload, cfg.ua, cfg.headers) ?: continue
             val sd = json.optJSONObject("streamingData") ?: continue
             val adaptive = sd.optJSONArray("adaptiveFormats") ?: JSONArray()
             var bestUrl: String? = null
@@ -253,16 +287,23 @@ object YtMusicClient {
                     bestUrl = streamUrl
                 }
             }
-            if (!bestUrl.isNullOrBlank()) return@withContext bestUrl
+            if (!bestUrl.isNullOrBlank()) {
+                return@withContext StreamResult(bestUrl, cfg.ua, cfg.needsMusicOrigin)
+            }
             val formats = sd.optJSONArray("formats") ?: JSONArray()
             for (i in 0 until formats.length()) {
                 val f = formats.optJSONObject(i) ?: continue
                 val streamUrl = f.optString("url")
-                if (streamUrl.isNotBlank()) return@withContext streamUrl
+                if (streamUrl.isNotBlank()) {
+                    return@withContext StreamResult(streamUrl, cfg.ua, cfg.needsMusicOrigin)
+                }
             }
         }
         null
     }
+
+    suspend fun resolveAudioStream(videoId: String): String? =
+        resolveStreamResult(videoId)?.url
 
     data class LyricLine(val text: String, val startMs: Long, val endMs: Long)
     data class LyricsResult(val synced: Boolean, val lines: List<LyricLine>, val plainText: String)
@@ -375,5 +416,4 @@ object YtMusicClient {
         }
         null
     }
-
 }

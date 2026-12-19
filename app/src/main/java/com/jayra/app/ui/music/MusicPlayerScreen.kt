@@ -21,28 +21,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import com.jayra.app.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.jayra.app.ui.theme.SFProFontFamily
 
-private val PlayerAccent = Color(0xFFFA243C)
-private val SfProFont = FontFamily(
-    Font(R.font.sf_pro_regular, FontWeight.Normal),
-    Font(R.font.sf_pro_medium, FontWeight.Medium),
-    Font(R.font.sf_pro_semibold, FontWeight.SemiBold),
-    Font(R.font.sf_pro_bold, FontWeight.Bold)
-)
-private val AppleLyricsFont = FontFamily(Font(R.font.sf_pro_semibold, FontWeight.SemiBold), Font(R.font.sf_pro_bold, FontWeight.Bold))
+private val PlayerBg = Color(0xFF0A0A0A)
+private val PlayerSurface = Color(0xFF1C1C1E)
+private val PlayerAccent = Color(0xFFD95D29)
+private val PlayerSubtle = Color(0xFF8E8E93)
 
 @Composable
 fun MusicPlayerScreen(
@@ -63,7 +56,7 @@ fun MusicPlayerScreen(
     var showLyrics by remember { mutableStateOf(false) }
 
     val artScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.88f,
+        targetValue = if (isPlaying) 1f else 0.94f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
@@ -76,35 +69,64 @@ fun MusicPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF173138), Color(0xFF0E181E), Color(0xFF080A0D))
-                )
-            )
+            .background(PlayerBg)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
-            // iOS Drag Handle
-            Box(
-                modifier = Modifier
-                    .width(38.dp)
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color.White.copy(alpha = 0.28f))
-                    .clickable { onDismiss() }
-            )
+            // Top Bar (Part 2 Reference)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Tutup",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "SEDANG DIPUTAR",
+                        fontFamily = SFProFontFamily,
+                        color = PlayerSubtle,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = currentSong.artist,
+                        fontFamily = SFProFontFamily,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = { showLyrics = !showLyrics }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = "Menu",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Area Cover Art / Synced Lyrics
+            // Cover Art / Synced Lyrics
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -124,14 +146,15 @@ fun MusicPlayerScreen(
                     }
                     if (isLyricsLoading) {
                         CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(26.dp)
+                            color = PlayerAccent,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(28.dp)
                         )
                     } else if (lines.isEmpty()) {
                         Text(
                             text = "Lirik tidak tersedia untuk lagu ini",
-                            color = Color.White.copy(alpha = 0.55f),
+                            fontFamily = SFProFontFamily,
+                            color = PlayerSubtle,
                             fontSize = 16.sp,
                             textAlign = TextAlign.Center
                         )
@@ -139,22 +162,21 @@ fun MusicPlayerScreen(
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 32.dp)
+                            contentPadding = PaddingValues(vertical = 24.dp)
                         ) {
                             itemsIndexed(lines) { index, line ->
                                 val isActive = index == activeIndex
                                 Text(
                                     text = line.text,
-                                    color = if (isActive) Color.White else Color.White.copy(alpha = 0.35f),
+                                    fontFamily = SFProFontFamily,
+                                    color = if (isActive) PlayerAccent else Color.White.copy(alpha = 0.34f),
                                     fontSize = if (isActive) 24.sp else 20.sp,
-                                    fontFamily = AppleLyricsFont,
                                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                                    letterSpacing = (-0.4).sp,
                                     lineHeight = if (isActive) 32.sp else 28.sp,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { viewModel.onSeekTo(line.startMs) }
-                                        .padding(vertical = 10.dp)
+                                        .padding(vertical = 8.dp)
                                 )
                             }
                         }
@@ -168,8 +190,8 @@ fun MusicPlayerScreen(
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .scale(artScale)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(PlayerSurface)
                     )
                 }
             }
@@ -179,13 +201,14 @@ fun MusicPlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF3A1216))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF2B1712))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
                         text = playbackError ?: "",
-                        color = Color(0xFFFFB4B9),
+                        fontFamily = SFProFontFamily,
+                        color = Color(0xFFFFB499),
                         fontSize = 12.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -195,9 +218,9 @@ fun MusicPlayerScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
 
-            // Judul Rata Kiri & Artis ala Apple Music
+            // Title & Artist
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -205,8 +228,9 @@ fun MusicPlayerScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = currentSong.title,
+                        fontFamily = SFProFontFamily,
                         color = Color.White,
-                        fontSize = 21.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -214,17 +238,18 @@ fun MusicPlayerScreen(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = currentSong.artist,
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 16.sp,
+                        fontFamily = SFProFontFamily,
+                        color = PlayerSubtle,
+                        fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
+                        .background(PlayerSurface)
                         .clickable { showLyrics = !showLyrics },
                     contentAlignment = Alignment.Center
                 ) {
@@ -239,9 +264,9 @@ fun MusicPlayerScreen(
 
             Spacer(Modifier.height(22.dp))
 
-            // Apple Music Thin Progress Bar (tanpa thumb besar)
+            // Rust Orange Progress Bar + Thumb Putih Kecil
             val progress = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(24.dp)
@@ -261,23 +286,30 @@ fun MusicPlayerScreen(
                             }
                         }
                     },
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.CenterStart
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(Color.White.copy(alpha = 0.22f))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color.White.copy(alpha = 0.85f))
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(PlayerAccent)
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .offset(x = (maxWidth * progress) - 5.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                )
             }
 
             Row(
@@ -286,21 +318,23 @@ fun MusicPlayerScreen(
             ) {
                 Text(
                     text = formatTime(position),
-                    color = Color.White.copy(alpha = 0.5f),
+                    fontFamily = SFProFontFamily,
+                    color = PlayerSubtle,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = if (duration > 0L) "-${formatTime((duration - position).coerceAtLeast(0L))}" else "--:--",
-                    color = Color.White.copy(alpha = 0.5f),
+                    fontFamily = SFProFontFamily,
+                    color = PlayerSubtle,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(20.dp))
 
-            // Kontrol Utama Bersih (tanpa lingkaran putih solid)
+            // Main Controls (Part 2: Lingkaran Putih Besar di Tengah)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -308,52 +342,56 @@ fun MusicPlayerScreen(
             ) {
                 IconButton(
                     onClick = { viewModel.onPrev() },
-                    modifier = Modifier.size(56.dp)
+                    modifier = Modifier.size(52.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.FastRewind,
+                        imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous",
                         tint = Color.White,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(34.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = { viewModel.onPlayPauseClick() },
-                    modifier = Modifier.size(72.dp)
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable { viewModel.onPlayPauseClick() },
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (false /* keep pause icon while buffering like Apple Music */) {
+                    if (isBuffering) {
                         CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(32.dp)
+                            color = PlayerBg,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(28.dp)
                         )
                     } else {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "Play/Pause",
-                            tint = Color.White,
-                            modifier = Modifier.size(56.dp)
+                            tint = PlayerBg,
+                            modifier = Modifier.size(38.dp)
                         )
                     }
                 }
 
                 IconButton(
                     onClick = { viewModel.onNext() },
-                    modifier = Modifier.size(56.dp)
+                    modifier = Modifier.size(52.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.FastForward,
+                        imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next",
                         tint = Color.White,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(34.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(22.dp))
 
-            // Bar Bawah 3 Ikon: Lirik, Shuffle, Repeat
+            // Bottom Action Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,7 +403,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.ChatBubbleOutline,
                         contentDescription = "Lyrics",
-                        tint = if (showLyrics) Color.White else Color.White.copy(alpha = 0.45f),
+                        tint = if (showLyrics) PlayerAccent else PlayerSubtle,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -373,7 +411,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = "Shuffle",
-                        tint = if (isShuffle) PlayerAccent else Color.White.copy(alpha = 0.45f),
+                        tint = if (isShuffle) PlayerAccent else PlayerSubtle,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -381,7 +419,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.Repeat,
                         contentDescription = "Repeat",
-                        tint = if (isRepeat) PlayerAccent else Color.White.copy(alpha = 0.45f),
+                        tint = if (isRepeat) PlayerAccent else PlayerSubtle,
                         modifier = Modifier.size(22.dp)
                     )
                 }

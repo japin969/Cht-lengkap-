@@ -82,6 +82,8 @@ class MusicViewModel @JvmOverloads constructor(
     val isRepeat: StateFlow<Boolean> = _isRepeat.asStateFlow()
 
     private var exoPlayer: ExoPlayer? = null
+    private var activeUserAgent: String = "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip"
+    private var activeNeedsMusicOrigin: Boolean = false
     private var progressUpdateJob: Job? = null
     private var fallbackJob: Job? = null
     private var lastQuery: String = ""
@@ -112,15 +114,18 @@ class MusicViewModel @JvmOverloads constructor(
         exoPlayer?.let { return it }
 
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)")
+            .setUserAgent(activeUserAgent)
             .setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Origin" to "https://music.youtube.com",
-                    "Referer" to "https://music.youtube.com/"
-                )
-            )
-            .setAllowCrossProtocolRedirects(true)
+            .apply {
+                if (activeNeedsMusicOrigin) {
+                    setDefaultRequestProperties(
+                        mapOf(
+                            "Origin" to "https://music.youtube.com",
+                            "Referer" to "https://music.youtube.com/"
+                        )
+                    )
+                }
+            }
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000)
 
@@ -271,6 +276,25 @@ class MusicViewModel @JvmOverloads constructor(
         playSong(song)
     }
 
+    private fun playStreamResult(result: YtMusicClient.StreamResult) {
+        try {
+            if (exoPlayer != null && (activeUserAgent != result.userAgent || activeNeedsMusicOrigin != result.needsMusicOrigin)) {
+                releasePlayer()
+            }
+            activeUserAgent = result.userAgent
+            activeNeedsMusicOrigin = result.needsMusicOrigin
+            _isBuffering.value = true
+            val player = ensurePlayer()
+            player.setMediaItem(MediaItem.fromUri(result.url))
+            player.prepare()
+            player.playWhenReady = true
+        } catch (e: Exception) {
+            _isBuffering.value = false
+            _isPlaying.value = false
+            _playbackError.value = e.localizedMessage ?: "Gagal memutar lagu"
+        }
+    }
+
     private fun playSong(song: Song) {
         fallbackJob?.cancel()
         _playbackError.value = null
@@ -291,18 +315,9 @@ class MusicViewModel @JvmOverloads constructor(
             if (song.source == "youtube" && song.id.isNotBlank()) {
                 _isBuffering.value = true
                 fallbackJob = viewModelScope.launch {
-                    val streamUrl = YtMusicClient.resolveAudioStream(song.id)
-                    if (!streamUrl.isNullOrBlank()) {
-                        try {
-                            val player = ensurePlayer()
-                            player.setMediaItem(MediaItem.fromUri(streamUrl))
-                            player.prepare()
-                            player.playWhenReady = true
-                        } catch (e: Exception) {
-                            _isBuffering.value = false
-                            _isPlaying.value = false
-                            _playbackError.value = e.localizedMessage ?: "Gagal memutar lagu"
-                        }
+                    val streamResult = YtMusicClient.resolveStreamResult(song.id)
+                    if (streamResult != null && streamResult.url.isNotBlank()) {
+                        playStreamResult(streamResult)
                     } else {
                         _isBuffering.value = false
                         _isPlaying.value = false
@@ -335,24 +350,15 @@ class MusicViewModel @JvmOverloads constructor(
         fallbackJob?.cancel()
         _isBuffering.value = true
         fallbackJob = viewModelScope.launch {
-            val streamUrl = withContext(Dispatchers.IO) {
+            val streamResult = withContext(Dispatchers.IO) {
                 runCatching {
                     val q = "${song.title} ${song.artist}".trim()
                     val first = YtMusicClient.searchSongs(q, 1).firstOrNull()
-                    first?.let { YtMusicClient.resolveAudioStream(it.id) }
+                    first?.let { YtMusicClient.resolveStreamResult(it.id) }
                 }.getOrNull()
             }
-            if (!streamUrl.isNullOrBlank()) {
-                try {
-                    val player = ensurePlayer()
-                    player.setMediaItem(MediaItem.fromUri(streamUrl))
-                    player.prepare()
-                    player.playWhenReady = true
-                } catch (e: Exception) {
-                    _isBuffering.value = false
-                    _isPlaying.value = false
-                    _playbackError.value = e.localizedMessage ?: "Gagal memutar lagu"
-                }
+            if (streamResult != null && streamResult.url.isNotBlank()) {
+                playStreamResult(streamResult)
             } else {
                 _isBuffering.value = false
                 _isPlaying.value = false
