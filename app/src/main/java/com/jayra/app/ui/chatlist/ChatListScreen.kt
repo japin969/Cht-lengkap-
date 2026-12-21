@@ -182,9 +182,21 @@ fun ChatListScreen(
     val bgDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val bgTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
     val bgSpec = remember(bgTier, bgDark) { LiquidGlassSpecV2.forTier(bgTier, bgDark) }
-    val bgGradient = androidx.compose.ui.graphics.Brush.verticalGradient(
-        *bgSpec.backdrop.gradientStops.map { it.position to it.color }.toTypedArray()
-    )
+    val bgStops = bgSpec.backdrop.gradientStops
+    val bgGradient = when {
+        bgStops.size >= 2 -> androidx.compose.ui.graphics.Brush.verticalGradient(
+            *bgStops.map { it.position to it.color }.toTypedArray()
+        )
+        bgStops.size == 1 -> androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(bgStops[0].color, bgStops[0].color)
+        )
+        else -> androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(
+                if (bgDark) androidx.compose.ui.graphics.Color(0xFF000000) else androidx.compose.ui.graphics.Color(0xFFF5F7FB),
+                if (bgDark) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color(0xFFEAF0FA)
+            )
+        )
+    }
 
     val bgOrbs = remember(bgSpec) { bgSpec.backdrop.radialOrbs }
 

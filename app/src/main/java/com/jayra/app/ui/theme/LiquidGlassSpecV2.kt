@@ -281,11 +281,16 @@ data class LiquidGlassSpecV2(
         // ── OFF: solid, no glass, no sheen, no border ─────────────
         private fun off(dark: Boolean): LiquidGlassSpecV2 {
             val solid = if (dark) MESH_DARK_BOTTOM else MESH_LIGHT_TOP
+            val solidEnd = if (dark) DarkGlassElevated else MESH_LIGHT_MID
             return LiquidGlassSpecV2(
                 tier = GlassTier.OFF,
                 isDark = dark,
                 backdrop = BackdropSpec(
-                    gradientStops = listOf(GradientStop(solid, 0f)),
+                    // Minimal 2 stops agar Compose LinearGradient tidak pernah crash (< 2 colors)
+                    gradientStops = listOf(
+                        GradientStop(solid, 0f),
+                        GradientStop(solidEnd, 1f)
+                    ),
                     radialOrbs = emptyList(),
                     ambientDriftEnabled = false
                 ),

@@ -62,7 +62,17 @@ fun ArchivedChatsScreen(
     val screenBg = if (isDark) IOSSystemGroupedBackgroundDark else IOSSystemGroupedBackground
     val secondaryColor = if (isDark) IOSSecondaryLabelDark else IOSSecondaryLabel
     val labelColor = if (isDark) IOSLabelDark else IOSLabel
-    val bgGradient = Brush.verticalGradient(*spec.backdrop.gradientStops.map { it.position to it.color }.toTypedArray())
+    val bgStops = spec.backdrop.gradientStops
+    val bgGradient = when {
+        bgStops.size >= 2 -> Brush.verticalGradient(*bgStops.map { it.position to it.color }.toTypedArray())
+        bgStops.size == 1 -> Brush.verticalGradient(listOf(bgStops[0].color, bgStops[0].color))
+        else -> Brush.verticalGradient(
+            listOf(
+                if (isDark) androidx.compose.ui.graphics.Color(0xFF000000) else androidx.compose.ui.graphics.Color(0xFFF5F7FB),
+                if (isDark) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color(0xFFEAF0FA)
+            )
+        )
+    }
     val bgOrbs = remember(spec) { spec.backdrop.radialOrbs }
 
     Column(modifier = Modifier.fillMaxSize().background(bgGradient).drawBehind {

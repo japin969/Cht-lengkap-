@@ -199,6 +199,13 @@ fun Modifier.glassSurfaceV2(
 }
 
 private fun stopsBrush(stops: List<GradientStop>): Brush {
+    if (stops.isEmpty()) {
+        return Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF1C1C1E)))
+    }
+    if (stops.size == 1) {
+        val c = stops[0].color
+        return Brush.verticalGradient(listOf(c, c))
+    }
     val arr = stops.map { it.position to it.color }.toTypedArray()
     return Brush.verticalGradient(*arr)
 }
