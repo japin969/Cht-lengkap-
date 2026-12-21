@@ -39,24 +39,26 @@ import androidx.compose.ui.unit.sp
 private const val THEME_TRANSITION_DURATION_MS = 300
 
 private val JayraShapes = Shapes(
-    small = RoundedCornerShape(14.dp),
+    small = RoundedCornerShape(16.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp)
+    large = RoundedCornerShape(24.dp)
 )
 
 private val JayraDarkColorScheme = darkColorScheme(
-    primary = JayraBlue,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = JayraDarkTopBar,
-    onPrimaryContainer = Color(0xFFFFFFFF),
-    background = Color(0xFF0F1721),
-    onBackground = Color(0xFFFFFFFF),
-    surface = Color(0xFF17212B),
-    onSurface = Color(0xFFFFFFFF),
-    surfaceVariant = JayraSearchDark,
-    onSurfaceVariant = JayraSubtext,
-    outline = JayraSeparatorDark,
-    error = JayraDangerRed
+    primary = AuralysAccent,
+    onPrimary = AuralysTextPrimary,
+    primaryContainer = AuralysSurface,
+    onPrimaryContainer = AuralysTextPrimary,
+    secondary = AuralysAccent,
+    onSecondary = AuralysTextPrimary,
+    background = AuralysBackground,
+    onBackground = AuralysTextPrimary,
+    surface = AuralysSurface,
+    onSurface = AuralysTextPrimary,
+    surfaceVariant = AuralysPill,
+    onSurfaceVariant = AuralysTextSecondary,
+    outline = AuralysOutline,
+    error = IOSRedDark
 )
 
 private val JayraLightColorScheme = lightColorScheme(

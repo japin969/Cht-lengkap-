@@ -71,33 +71,44 @@ val IOSNavBarTintLight      = IOSBlue
 val IOSNavBarTintDark       = IOSBlueDark
 
 // ═══════════════════════════════════════════════════════════
+// iOS / Auralys Music — Dark Mode (Flat, No Blur)
+// ═══════════════════════════════════════════════════════════
+val AuralysBackground    = Color(0xFF000000)
+val AuralysSurface       = Color(0xFF1C1C1E)
+val AuralysPill          = Color(0xFF2C2C2E)
+val AuralysAccent        = Color(0xFFFA2D48)
+val AuralysTextPrimary   = Color(0xFFFFFFFF)
+val AuralysTextSecondary = Color(0xFF98989F)
+val AuralysOutline       = Color(0xFF38383A)
+
+// ═══════════════════════════════════════════════════════════
 // BACKWARD COMPAT — nama Jayra lama TETAP & AMAN
 // ═══════════════════════════════════════════════════════════
 val JayraBlue          = IOSBlue
 val JayraLightTopBar   = Color(0xFF517DA2)   // ← TIDAK diubah (Telegram-style lama)
-val JayraDarkTopBar    = Color(0xFF212D3B)   // ← TIDAK diubah
+val JayraDarkTopBar    = AuralysSurface
 
 val JayraLightChatBg   = Color(0xFFE6EBEE)
-val JayraDarkChatBg    = Color(0xFF0E1621)
+val JayraDarkChatBg    = AuralysBackground
 
 val JayraBubbleOutLight = Color(0xFFEFFDDE)
 val JayraBubbleOutDark  = Color(0xFF2B5278)
 val JayraBubbleInLight  = Color(0xFFFFFFFF)
-val JayraBubbleInDark   = Color(0xFF182533)
+val JayraBubbleInDark   = AuralysSurface
 
 val JayraReplyLight    = Color(0xFFD3E2ED)
-val JayraReplyDark     = Color(0xFF17354B)
-val JayraSubtext       = IOSGray
+val JayraReplyDark     = Color(0xFF2C2C2E)
+val JayraSubtext       = AuralysTextSecondary
 val JayraStatusOnline  = Color(0xFFA0C4E2)
 
 val JayraInputLight    = Color(0xFFFFFFFF)
-val JayraInputDark     = Color(0xFF17212B)
+val JayraInputDark     = AuralysPill
 val JayraSearchLight   = Color(0xFFF0F0F0)
-val JayraSearchDark    = Color(0xFF2C2C2E)
+val JayraSearchDark    = AuralysPill
 val JayraCardLight     = Color(0xFFFFFFFF)
-val JayraCardDark      = Color(0xFF1C1C1E)
+val JayraCardDark      = AuralysSurface
 val JayraSeparatorLight = Color(0xFFE0E0E0)
-val JayraSeparatorDark  = Color(0xFF38383A)
+val JayraSeparatorDark  = AuralysOutline
 
 val JayraDangerRed     = IOSRed
 val JayraSuccessGreen  = IOSGreen

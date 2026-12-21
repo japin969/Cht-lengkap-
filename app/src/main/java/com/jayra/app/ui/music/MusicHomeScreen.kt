@@ -1,6 +1,7 @@
 package com.jayra.app.ui.music
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,17 +26,20 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.jayra.app.data.Song
+import com.jayra.app.ui.theme.AuralysAccent
+import com.jayra.app.ui.theme.AuralysBackground
+import com.jayra.app.ui.theme.AuralysOutline
+import com.jayra.app.ui.theme.AuralysPill
+import com.jayra.app.ui.theme.AuralysSurface
+import com.jayra.app.ui.theme.AuralysTextPrimary
+import com.jayra.app.ui.theme.AuralysTextSecondary
 import com.jayra.app.ui.theme.SFProFontFamily
-
-private val MatteBlack = Color(0xFF0A0A0A)
-private val SurfaceCard = Color(0xFF1C1C1E)
-private val RustOrange = Color(0xFFD95D29)
-private val SubtleGray = Color(0xFF8E8E93)
 
 @Composable
 fun MusicHomeScreen(
@@ -47,7 +51,11 @@ fun MusicHomeScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val currentSong by viewModel.currentSong.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
+    val isBuffering by viewModel.isBuffering.collectAsState()
+    val playbackError by viewModel.playbackError.collectAsState()
     val quickPicks by viewModel.quickPicks.collectAsState()
+    val isQuickPicksLoading by viewModel.isQuickPicksLoading.collectAsState()
+    val quickPicksError by viewModel.quickPicksError.collectAsState()
     val searchHistory by viewModel.searchHistory.collectAsState()
     val currentPosition by viewModel.currentPosition.collectAsState()
     val duration by viewModel.duration.collectAsState()
@@ -57,16 +65,16 @@ fun MusicHomeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MatteBlack)
+            .background(AuralysBackground)
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(top = 12.dp),
-            contentPadding = PaddingValues(bottom = if (currentSong != null) 168.dp else 104.dp)
+                .padding(top = 8.dp),
+            contentPadding = PaddingValues(bottom = if (currentSong != null) 182.dp else 108.dp)
         ) {
-            // Header
+            // Header — iOS / Auralys large title
             item {
                 Row(
                     modifier = Modifier
@@ -77,40 +85,43 @@ fun MusicHomeScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Musik",
+                            text = "AURALYS MUSIC",
                             fontFamily = SFProFontFamily,
-                            color = SubtleGray,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Dengarkan Sekarang",
-                            fontFamily = SFProFontFamily,
-                            color = Color.White,
-                            fontSize = 26.sp,
+                            color = AuralysAccent,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.4).sp
+                            letterSpacing = 1.1.sp
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Dengarkan",
+                            fontFamily = SFProFontFamily,
+                            color = AuralysTextPrimary,
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.6).sp
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
-                            .background(SurfaceCard)
+                            .background(AuralysSurface)
+                            .border(1.dp, AuralysOutline, CircleShape)
                             .clickable { viewModel.onRetry() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NotificationsNone,
-                            contentDescription = null,
-                            tint = Color.White,
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Muat Ulang",
+                            tint = AuralysTextPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            // Search Bar Matte + Accent Button
+            // Search Pill (#2C2C2E) + Auralys Red Action Button (#FA2D48)
             item {
                 Row(
                     modifier = Modifier
@@ -121,25 +132,26 @@ fun MusicHomeScreen(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SurfaceCard)
-                            .padding(horizontal = 12.dp),
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(AuralysPill)
+                            .border(0.75.dp, AuralysOutline, RoundedCornerShape(24.dp))
+                            .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = SubtleGray,
-                            modifier = Modifier.size(18.dp)
+                            tint = AuralysTextSecondary,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(10.dp))
                         Box(modifier = Modifier.weight(1f)) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "Cari lagu, artis, atau album...",
+                                    text = "Cari lagu, artis, atau lirik...",
                                     fontFamily = SFProFontFamily,
-                                    color = SubtleGray,
+                                    color = AuralysTextSecondary,
                                     fontSize = 15.sp
                                 )
                             }
@@ -149,10 +161,10 @@ fun MusicHomeScreen(
                                 singleLine = true,
                                 textStyle = TextStyle(
                                     fontFamily = SFProFontFamily,
-                                    color = Color.White,
+                                    color = AuralysTextPrimary,
                                     fontSize = 15.sp
                                 ),
-                                cursorBrush = SolidColor(RustOrange),
+                                cursorBrush = SolidColor(AuralysAccent),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(
                                     onSearch = {
@@ -166,8 +178,8 @@ fun MusicHomeScreen(
                         if (searchQuery.isNotEmpty()) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear",
-                                tint = SubtleGray,
+                                contentDescription = "Hapus",
+                                tint = AuralysTextSecondary,
                                 modifier = Modifier
                                     .size(18.dp)
                                     .clickable { viewModel.onSearchQueryChange("") }
@@ -177,9 +189,9 @@ fun MusicHomeScreen(
                     Spacer(Modifier.width(10.dp))
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(RustOrange)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(AuralysAccent)
                             .clickable {
                                 viewModel.searchNow()
                                 focusManager.clearFocus()
@@ -188,9 +200,9 @@ fun MusicHomeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = "Search",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            contentDescription = "Cari",
+                            tint = AuralysTextPrimary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -202,13 +214,13 @@ fun MusicHomeScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 56.dp),
+                                .padding(vertical = 64.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(
-                                color = RustOrange,
+                                color = AuralysAccent,
                                 strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                         }
                     }
@@ -225,30 +237,39 @@ fun MusicHomeScreen(
                             Text(
                                 text = state.message,
                                 fontFamily = SFProFontFamily,
-                                color = SubtleGray,
-                                fontSize = 14.sp
+                                color = AuralysTextSecondary,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center
                             )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = "Coba Lagi",
-                                fontFamily = SFProFontFamily,
-                                color = RustOrange,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { viewModel.onRetry() }
-                            )
+                            Spacer(Modifier.height(14.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(AuralysAccent)
+                                    .clickable { viewModel.onRetry() }
+                                    .padding(horizontal = 22.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "Coba Lagi",
+                                    fontFamily = SFProFontFamily,
+                                    color = AuralysTextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
 
                 is MusicUiState.Success -> {
                     item {
-                        SectionHeader(title = "Hasil Pencarian", action = "${state.songs.size} lagu")
+                        AuralysSectionHeader(title = "Hasil Pencarian", action = "${state.songs.size} lagu")
                     }
                     items(state.songs, key = { it.id }) { song ->
-                        MatteSongRow(
+                        AuralysSongRow(
                             song = song,
                             isCurrent = currentSong?.id == song.id,
+                            isPlaying = isPlaying && currentSong?.id == song.id,
                             onClick = {
                                 viewModel.onSongClick(song)
                                 onOpenPlayer()
@@ -260,7 +281,7 @@ fun MusicHomeScreen(
                 is MusicUiState.Empty -> {
                     if (searchHistory.isNotEmpty()) {
                         item {
-                            SectionHeader(
+                            AuralysSectionHeader(
                                 title = "Terakhir Dicari",
                                 action = "Hapus",
                                 onActionClick = { viewModel.onClearHistory() }
@@ -274,15 +295,16 @@ fun MusicHomeScreen(
                                 items(searchHistory) { q ->
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(SurfaceCard)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(AuralysPill)
+                                            .border(0.75.dp, AuralysOutline, RoundedCornerShape(20.dp))
                                             .clickable { viewModel.onHistoryClick(q) }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
                                     ) {
                                         Text(
                                             text = q,
                                             fontFamily = SFProFontFamily,
-                                            color = Color.White,
+                                            color = AuralysTextPrimary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -294,16 +316,17 @@ fun MusicHomeScreen(
 
                     if (quickPicks.isNotEmpty()) {
                         item {
-                            SectionHeader(title = "Baru Dirilis", action = "Lihat Semua")
+                            AuralysSectionHeader(title = "Pilihan Teratas", action = "${quickPicks.size} lagu")
                         }
                         item {
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                items(quickPicks.take(8), key = { "rel_${it.id}" }) { song ->
-                                    MatteAlbumCard(
+                                items(quickPicks.take(8).distinctBy { it.id }, key = { "rel_${it.id}" }) { song ->
+                                    AuralysAlbumCard(
                                         song = song,
+                                        isCurrent = currentSong?.id == song.id,
                                         onClick = {
                                             viewModel.onSongClick(song)
                                             onOpenPlayer()
@@ -314,19 +337,20 @@ fun MusicHomeScreen(
                         }
 
                         item {
-                            SectionHeader(title = "Playlist Untukmu", action = "Lihat Semua")
+                            AuralysSectionHeader(title = "Untukmu", action = "Putar")
                         }
-                        items(quickPicks, key = { "pick_${it.id}" }) { song ->
-                            MatteSongRow(
+                        items(quickPicks.distinctBy { it.id }, key = { "pick_${it.id}" }) { song ->
+                            AuralysSongRow(
                                 song = song,
                                 isCurrent = currentSong?.id == song.id,
+                                isPlaying = isPlaying && currentSong?.id == song.id,
                                 onClick = {
                                     viewModel.onSongClick(song)
                                     onOpenPlayer()
                                 }
                             )
                         }
-                    } else {
+                    } else if (isQuickPicksLoading) {
                         item {
                             Column(
                                 modifier = Modifier
@@ -335,17 +359,57 @@ fun MusicHomeScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 CircularProgressIndicator(
-                                    color = RustOrange,
+                                    color = AuralysAccent,
                                     strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(30.dp)
                                 )
                                 Spacer(Modifier.height(14.dp))
                                 Text(
-                                    text = "Memuat musik dari YouTube Music...",
+                                    text = "Memuat katalog musik...",
                                     fontFamily = SFProFontFamily,
-                                    color = SubtleGray,
+                                    color = AuralysTextSecondary,
                                     fontSize = 14.sp
                                 )
+                            }
+                        }
+                    } else {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 72.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = AuralysTextSecondary,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = quickPicksError ?: "Belum ada daftar musik",
+                                    fontFamily = SFProFontFamily,
+                                    color = AuralysTextSecondary,
+                                    fontSize = 14.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(AuralysAccent)
+                                        .clickable { viewModel.loadQuickPicks() }
+                                        .padding(horizontal = 22.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "Coba Lagi",
+                                        fontFamily = SFProFontFamily,
+                                        color = AuralysTextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -353,16 +417,17 @@ fun MusicHomeScreen(
             }
         }
 
-        // Matte Mini Player (Part 1 Reference)
+        // Auralys / Apple Music Flat Mini-Player (NO blur)
         currentSong?.let { song ->
             val progress = if (duration > 0L) (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 14.dp, vertical = 82.dp)
+                    .padding(horizontal = 14.dp, vertical = 88.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceCard)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(AuralysSurface.copy(alpha = 0.96f))
+                    .border(1.dp, AuralysOutline, RoundedCornerShape(20.dp))
                     .clickable { onOpenPlayer() }
             ) {
                 Row(
@@ -376,63 +441,92 @@ fun MusicHomeScreen(
                         contentDescription = song.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF2C2C2E))
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AuralysPill)
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = song.title,
                             fontFamily = SFProFontFamily,
-                            color = Color.White,
+                            color = AuralysTextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = song.artist,
+                            text = when {
+                                !playbackError.isNullOrBlank() -> "Gagal memutar — ketuk coba lagi"
+                                isBuffering -> "Memuat stream..."
+                                else -> song.artist
+                            },
                             fontFamily = SFProFontFamily,
-                            color = SubtleGray,
+                            color = if (!playbackError.isNullOrBlank()) AuralysAccent else AuralysTextSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = { viewModel.onPrev() }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Prev", tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(RustOrange)
-                            .clickable { viewModel.onPlayPauseClick() },
-                        contentAlignment = Alignment.Center
-                    ) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Play/Pause",
-                            tint = Color.White,
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Sebelumnya",
+                            tint = AuralysTextPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(AuralysAccent)
+                            .clickable {
+                                if (!playbackError.isNullOrBlank()) viewModel.retryPlayback()
+                                else viewModel.onPlayPauseClick()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isBuffering) {
+                            CircularProgressIndicator(
+                                color = AuralysTextPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = when {
+                                    !playbackError.isNullOrBlank() -> Icons.Rounded.Refresh
+                                    isPlaying -> Icons.Rounded.Pause
+                                    else -> Icons.Rounded.PlayArrow
+                                },
+                                contentDescription = "Play/Pause",
+                                tint = AuralysTextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
                     IconButton(onClick = { viewModel.onNext() }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Berikutnya",
+                            tint = AuralysTextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .background(Color.White.copy(alpha = 0.08f))
+                        .height(3.dp)
+                        .background(AuralysPill)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress)
-                            .height(2.dp)
-                            .background(RustOrange)
+                            .height(3.dp)
+                            .background(AuralysAccent)
                     )
                 }
             }
@@ -441,7 +535,7 @@ fun MusicHomeScreen(
 }
 
 @Composable
-private fun SectionHeader(
+private fun AuralysSectionHeader(
     title: String,
     action: String? = null,
     onActionClick: (() -> Unit)? = null
@@ -449,24 +543,25 @@ private fun SectionHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
             fontFamily = SFProFontFamily,
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
+            color = AuralysTextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp
         )
         if (!action.isNullOrBlank()) {
             Text(
                 text = action,
                 fontFamily = SFProFontFamily,
-                color = RustOrange,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                color = AuralysAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
                 modifier = if (onActionClick != null) Modifier.clickable(onClick = onActionClick) else Modifier
             )
         }
@@ -474,13 +569,15 @@ private fun SectionHeader(
 }
 
 @Composable
-private fun MatteAlbumCard(
+private fun AuralysAlbumCard(
     song: Song,
+    isCurrent: Boolean,
     onClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
-            .width(128.dp)
+            .width(142.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
     ) {
         Box {
@@ -489,24 +586,29 @@ private fun MatteAlbumCard(
                 contentDescription = song.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(128.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SurfaceCard)
+                    .size(142.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(AuralysSurface)
+                    .border(
+                        width = if (isCurrent) 1.5.dp else 0.75.dp,
+                        color = if (isCurrent) AuralysAccent else AuralysOutline,
+                        shape = RoundedCornerShape(18.dp)
+                    )
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .size(28.dp)
+                    .padding(10.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
-                    .background(RustOrange),
+                    .background(AuralysAccent),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                    tint = AuralysTextPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -514,7 +616,7 @@ private fun MatteAlbumCard(
         Text(
             text = song.title,
             fontFamily = SFProFontFamily,
-            color = Color.White,
+            color = if (isCurrent) AuralysAccent else AuralysTextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -523,7 +625,7 @@ private fun MatteAlbumCard(
         Text(
             text = song.artist,
             fontFamily = SFProFontFamily,
-            color = SubtleGray,
+            color = AuralysTextSecondary,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -532,16 +634,25 @@ private fun MatteAlbumCard(
 }
 
 @Composable
-private fun MatteSongRow(
+private fun AuralysSongRow(
     song: Song,
     isCurrent: Boolean,
+    isPlaying: Boolean,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isCurrent) AuralysSurface else Color.Transparent)
+            .border(
+                width = if (isCurrent) 0.75.dp else 0.dp,
+                color = if (isCurrent) AuralysOutline else Color.Transparent,
+                shape = RoundedCornerShape(16.dp)
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
@@ -549,35 +660,45 @@ private fun MatteSongRow(
             contentDescription = song.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(SurfaceCard)
+                .size(52.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(AuralysSurface)
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
                 fontFamily = SFProFontFamily,
-                color = if (isCurrent) RustOrange else Color.White,
+                color = if (isCurrent) AuralysAccent else AuralysTextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = "${song.artist} • ${song.duration}",
                 fontFamily = SFProFontFamily,
-                color = SubtleGray,
-                fontSize = 12.sp,
+                color = AuralysTextSecondary,
+                fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Icon(
-            imageVector = Icons.Rounded.MoreHoriz,
-            contentDescription = null,
-            tint = SubtleGray,
-            modifier = Modifier.size(20.dp)
-        )
+        if (isCurrent) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                tint = AuralysAccent,
+                modifier = Modifier.size(22.dp)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.MoreHoriz,
+                contentDescription = null,
+                tint = AuralysTextSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }

@@ -17,33 +17,47 @@ class JayraMusicWidget : AppWidgetProvider() {
     ) {
         for (appWidgetId in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.widget_jayra_music)
-            val title = JayraPlaybackBridge.currentTitle.ifBlank { "Jayra Music" }
+            val title = JayraPlaybackBridge.currentTitle.ifBlank { "Auralys Music" }
+            val artist = JayraPlaybackBridge.currentArtist.ifBlank { "YouTube Music" }
             val isPlaying = JayraPlaybackBridge.isPlaying
             views.setTextViewText(R.id.widget_title, title)
+            views.setTextViewText(R.id.widget_artist, artist)
             views.setTextViewText(R.id.widget_play_btn, if (isPlaying) "❚❚" else "▶")
 
-            val toggleIntent = Intent(context, JayraMusicWidget::class.java).apply {
-                action = ACTION_TOGGLE
+            val progress = if (JayraPlaybackBridge.durationMs > 0L) {
+                ((JayraPlaybackBridge.positionMs * 100L) / JayraPlaybackBridge.durationMs).toInt().coerceIn(0, 100)
+            } else 0
+            views.setProgressBar(R.id.widget_progress, 100, progress, false)
+
+            fun actionPendingIntent(action: String, requestCode: Int): PendingIntent {
+                val intent = Intent(context, JayraMusicWidget::class.java).apply { this.action = action }
+                return PendingIntent.getBroadcast(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
             }
-            val pi = PendingIntent.getBroadcast(
-                context,
-                0,
-                toggleIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_play_btn, pi)
+
+            views.setOnClickPendingIntent(R.id.widget_play_btn, actionPendingIntent(ACTION_TOGGLE, 0))
+            views.setOnClickPendingIntent(R.id.widget_prev_btn, actionPendingIntent(ACTION_PREV, 1))
+            views.setOnClickPendingIntent(R.id.widget_next_btn, actionPendingIntent(ACTION_NEXT, 2))
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_TOGGLE) {
-            JayraPlaybackBridge.onTogglePlayPause?.invoke()
+        when (intent.action) {
+            ACTION_TOGGLE -> JayraPlaybackBridge.onTogglePlayPause?.invoke()
+            ACTION_PREV -> JayraPlaybackBridge.onPrev?.invoke()
+            ACTION_NEXT -> JayraPlaybackBridge.onNext?.invoke()
         }
     }
 
     companion object {
         const val ACTION_TOGGLE = "com.jayra.app.ACTION_WIDGET_TOGGLE"
+        const val ACTION_PREV = "com.jayra.app.ACTION_WIDGET_PREV"
+        const val ACTION_NEXT = "com.jayra.app.ACTION_WIDGET_NEXT"
     }
 }

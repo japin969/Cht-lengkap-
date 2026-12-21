@@ -64,6 +64,8 @@ object JayraPlaybackBridge {
     var positionMs by mutableStateOf(0L)
     var durationMs by mutableStateOf(0L)
     var onTogglePlayPause: (() -> Unit)? = null
+    var onNext: (() -> Unit)? = null
+    var onPrev: (() -> Unit)? = null
 
     fun formatMs(ms: Long): String {
         val totalSec = (ms / 1000L).coerceAtLeast(0L)
@@ -105,9 +107,9 @@ fun IosDynamicIslandDetail(
             .padding(top = 4.dp)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .widthIn(min = if (expanded) 300.dp else 150.dp, max = if (expanded) 346.dp else 220.dp)
-            .clip(RoundedCornerShape(if (expanded) 28.dp else 50.dp))
-            .background(Color.Black)
-            .border(0.6.dp, Color.White.copy(alpha = if (expanded) 0.14f else 0.09f), RoundedCornerShape(if (expanded) 28.dp else 50.dp))
+            .clip(RoundedCornerShape(if (expanded) 24.dp else 50.dp))
+            .background(Color(0xFF1C1C1E))
+            .border(1.dp, Color(0xFF38383A), RoundedCornerShape(if (expanded) 24.dp else 50.dp))
             .animateContentSize(animationSpec = spring(dampingRatio = 0.76f, stiffness = 380f))
             .clickable(interactionSource = interactionSource, indication = null) { expanded = !expanded }
             .padding(horizontal = if (expanded) 16.dp else 12.dp, vertical = if (expanded) 13.dp else 7.dp)
@@ -127,7 +129,7 @@ fun IosDynamicIslandDetail(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = totalCountText.ifBlank { "Detail" },
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = Color(0xFF98989F),
                     fontFamily = SFProFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 10.5.sp,
@@ -204,9 +206,9 @@ fun IosDynamicIslandPlayer(
             .padding(top = 4.dp)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .widthIn(min = if (expanded) 310.dp else 164.dp, max = if (expanded) 348.dp else 236.dp)
-            .clip(RoundedCornerShape(if (expanded) 28.dp else 50.dp))
-            .background(Color.Black)
-            .border(0.6.dp, Color.White.copy(alpha = if (expanded) 0.14f else 0.09f), RoundedCornerShape(if (expanded) 28.dp else 50.dp))
+            .clip(RoundedCornerShape(if (expanded) 24.dp else 50.dp))
+            .background(Color(0xFF1C1C1E))
+            .border(1.dp, Color(0xFF38383A), RoundedCornerShape(if (expanded) 24.dp else 50.dp))
             .animateContentSize(animationSpec = spring(dampingRatio = 0.76f, stiffness = 380f))
             .clickable(interactionSource = interactionSource, indication = null) { expanded = !expanded }
             .padding(horizontal = if (expanded) 16.dp else 12.dp, vertical = if (expanded) 13.dp else 7.dp)
@@ -238,7 +240,7 @@ fun IosDynamicIslandPlayer(
                 if (playing) {
                     IphoneWaveformBars(color = accentColor)
                 } else {
-                    Text(posText, color = Color.White.copy(alpha = 0.7f), fontFamily = SFProFontFamily, fontSize = 10.5.sp)
+                    Text(posText, color = Color(0xFF98989F), fontFamily = SFProFontFamily, fontSize = 10.5.sp)
                 }
             }
         } else {

@@ -6,8 +6,10 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -22,6 +24,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jayra.app.ui.component.JayraPlaybackBridge
+import com.jayra.app.ui.theme.AuralysAccent
+import com.jayra.app.ui.theme.AuralysOutline
+import com.jayra.app.ui.theme.AuralysPill
+import com.jayra.app.ui.theme.AuralysSurface
+import com.jayra.app.ui.theme.AuralysTextPrimary
+import com.jayra.app.ui.theme.AuralysTextSecondary
+import com.jayra.app.ui.theme.SFProFontFamily
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -31,7 +40,6 @@ class JayraLockScreenActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Tampilkan di atas lock screen + wallpaper asli terlihat di belakang
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -56,12 +64,20 @@ class JayraLockScreenActivity : ComponentActivity() {
 @Composable
 private fun JayraLockScreenUi(onDismiss: () -> Unit) {
     var title by remember { mutableStateOf(JayraPlaybackBridge.currentTitle) }
+    var artist by remember { mutableStateOf(JayraPlaybackBridge.currentArtist) }
+    var lyricPrev by remember { mutableStateOf(JayraPlaybackBridge.lyricPrev) }
+    var lyricCurrent by remember { mutableStateOf(JayraPlaybackBridge.lyricCurrent) }
+    var lyricNext by remember { mutableStateOf(JayraPlaybackBridge.lyricNext) }
     var isPlaying by remember { mutableStateOf(JayraPlaybackBridge.isPlaying) }
     var now by remember { mutableStateOf(Date()) }
 
     LaunchedEffect(Unit) {
         while (true) {
             title = JayraPlaybackBridge.currentTitle
+            artist = JayraPlaybackBridge.currentArtist
+            lyricPrev = JayraPlaybackBridge.lyricPrev
+            lyricCurrent = JayraPlaybackBridge.lyricCurrent
+            lyricNext = JayraPlaybackBridge.lyricNext
             isPlaying = JayraPlaybackBridge.isPlaying
             now = Date()
             delay(500L)
@@ -78,8 +94,8 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                 Brush.verticalGradient(
                     colors = listOf(
                         Color(0x99000000),
-                        Color(0x66000000),
-                        Color(0xCC0A0A0D)
+                        Color(0x88000000),
+                        Color(0xE6000000)
                     )
                 )
             )
@@ -94,19 +110,21 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
         ) {
             Text(
                 text = dateStr,
-                color = Color.White.copy(alpha = 0.85f),
+                fontFamily = SFProFontFamily,
+                color = AuralysTextPrimary.copy(alpha = 0.85f),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium
             )
             Text(
                 text = timeStr,
-                color = Color.White,
+                fontFamily = SFProFontFamily,
+                color = AuralysTextPrimary,
                 fontSize = 72.sp,
                 fontWeight = FontWeight.Thin
             )
         }
 
-        // 3 Baris Synced Lyrics + Dark Glass Media Card
+        // 3 Baris Synced Lyrics + Flat Dark Auralys Media Card (NO blur)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -118,38 +136,46 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                     .padding(bottom = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (lyricPrev.isNotBlank()) {
+                    Text(
+                        text = lyricPrev,
+                        fontFamily = SFProFontFamily,
+                        color = AuralysTextSecondary.copy(alpha = 0.6f),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
-                    text = "dan semua yang kita punya",
-                    color = Color.White.copy(alpha = 0.40f),
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = title.ifBlank { "Putar lagu di Jayra Music" },
-                    color = Color.White,
+                    text = lyricCurrent.ifBlank { title.ifBlank { "Putar lagu di Auralys Music" } },
+                    fontFamily = SFProFontFamily,
+                    color = AuralysTextPrimary,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "lirik sinkron otomatis dari YouTube Music",
-                    color = Color.White.copy(alpha = 0.40f),
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (lyricNext.isNotBlank()) {
+                    Text(
+                        text = lyricNext,
+                        fontFamily = SFProFontFamily,
+                        color = AuralysTextSecondary.copy(alpha = 0.6f),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
-            // Dark Glass Media Card
+            // Flat Dark Media Card (#1C1C1E, #38383A outline, no blur)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xB818181C))
+                    .background(AuralysSurface.copy(alpha = 0.94f))
+                    .border(1.dp, AuralysOutline, RoundedCornerShape(24.dp))
                     .padding(16.dp)
             ) {
                 Row(
@@ -158,32 +184,37 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF2C2C32)),
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(AuralysPill),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "♪", color = Color(0xFFFA243C), fontSize = 20.sp)
+                        Text(text = "♪", color = AuralysAccent, fontSize = 22.sp)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = title.ifBlank { "Jayra Music" },
-                            color = Color.White,
+                            text = title.ifBlank { "Auralys Music" },
+                            fontFamily = SFProFontFamily,
+                            color = AuralysTextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "YouTube Music",
-                            color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 12.sp
+                            text = artist.ifBlank { "YouTube Music" },
+                            fontFamily = SFProFontFamily,
+                            color = AuralysTextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Text(
                         text = if (isPlaying) "ılıl" else "•••",
-                        color = Color(0xFFFA243C),
+                        fontFamily = SFProFontFamily,
+                        color = AuralysAccent,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -191,30 +222,52 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Kontrol Play/Pause
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = "⏮", color = Color.White, fontSize = 22.sp)
                     Text(
-                        text = if (isPlaying) "❚❚" else "▶",
-                        color = Color.White,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable {
-                            JayraPlaybackBridge.onTogglePlayPause?.invoke()
-                        }
+                        text = "⏮",
+                        color = AuralysTextPrimary,
+                        fontSize = 22.sp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { JayraPlaybackBridge.onPrev?.invoke() }
+                            .padding(10.dp)
                     )
-                    Text(text = "⏭", color = Color.White, fontSize = 22.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(AuralysAccent)
+                            .clickable { JayraPlaybackBridge.onTogglePlayPause?.invoke() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isPlaying) "❚❚" else "▶",
+                            color = AuralysTextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "⏭",
+                        color = AuralysTextPrimary,
+                        fontSize = 22.sp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { JayraPlaybackBridge.onNext?.invoke() }
+                            .padding(10.dp)
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "Ketuk untuk tutup",
-                color = Color.White.copy(alpha = 0.45f),
+                fontFamily = SFProFontFamily,
+                color = AuralysTextSecondary,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier

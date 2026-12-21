@@ -458,9 +458,9 @@ fun MainScreen(
                         .padding(top = 2.dp)
                 ) {
                     IosDynamicIslandPlayer(
-                        providerName = "Jayra Music",
+                        providerName = "Auralys Music",
                         episodeLabel = islandMusicSong?.title ?: "",
-                        accentColor = Color(0xFFFA243C),
+                        accentColor = com.jayra.app.ui.theme.AuralysAccent,
                         hasPrev = true,
                         hasNext = true,
                         onPrev = { sharedMusicViewModel.onPrev() },
@@ -569,10 +569,9 @@ private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
                 }
                 .width(220.dp)
                 .aspectRatio(16f / 9f)
-                .shadow(12.dp, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(Color.Black)
-                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                .border(1.dp, com.jayra.app.ui.theme.AuralysOutline, RoundedCornerShape(20.dp))
         ) {
             JayraCustomExoPlayer(
                 videoUrl = session.videoUrl,
@@ -611,78 +610,71 @@ fun JayraBottomNavigationBar(
     modifier: Modifier = Modifier
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val barBgColor = if (isDark) androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.9f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f)
-    val dividerColor = if (isDark) JayraSeparatorDark else JayraSeparatorLight
+    val barBgColor = if (isDark) com.jayra.app.ui.theme.AuralysSurface else Color.White
+    val dividerColor = if (isDark) com.jayra.app.ui.theme.AuralysOutline else JayraSeparatorLight
+    val activeAccent = if (isDark) com.jayra.app.ui.theme.AuralysAccent else JayraBlue
+    val inactiveColor = if (isDark) com.jayra.app.ui.theme.AuralysTextSecondary else JayraSubtext
 
     Surface(
-        color = barBgColor,
+        color = Color.Transparent,
         tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 4.dp, spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.1f))
             .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
             .testTag("jayra_bottom_navigation_bar")
     ) {
-        val navBgDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-        val navBgTier = remember(GlassEffectPrefs.enabledState.value) { GlassEffectPrefs.resolveTier() }
-        val navBgSpec = remember(navBgTier, navBgDark) { LiquidGlassSpecV2.forTier(navBgTier, navBgDark) }
-        val navBgSolid = if (navBgDark) IOSSecondarySystemBackgroundDark else IOSSecondarySystemBackground
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = dividerColor
-            )
-            NavigationBar(
-                containerColor = Color.Transparent,
-                tonalElevation = 0.dp,
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(80.dp)
-                    .clipToBounds()
-                    .glassSurfaceV2(navBgSpec.surface, solidColor = navBgSolid, cornerRadius = 0.dp)
-            ) {
-                items.forEach { item ->
-                    val isSelected = currentRoute == item.route
-                    val animatedTint by animateColorAsState(
-                        targetValue = if (isSelected) JayraBlue else JayraSubtext,
-                        animationSpec = tween(durationMillis = 200),
-                        label = "nav_item_tint_${item.route}"
-                    )
-                    val animatedIndicatorBg by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            JayraBlue.copy(alpha = 0.1f)
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = tween(durationMillis = 200),
-                        label = "nav_item_indicator_${item.route}"
-                    )
+        NavigationBar(
+            containerColor = barBgColor,
+            tonalElevation = 0.dp,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .border(1.dp, dividerColor, RoundedCornerShape(24.dp))
+        ) {
+            items.forEach { item ->
+                val isSelected = currentRoute == item.route
+                val animatedTint by animateColorAsState(
+                    targetValue = if (isSelected) activeAccent else inactiveColor,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "nav_item_tint_${item.route}"
+                )
+                val animatedIndicatorBg by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        if (isDark) com.jayra.app.ui.theme.AuralysPill else activeAccent.copy(alpha = 0.1f)
+                    } else {
+                        Color.Transparent
+                    },
+                    animationSpec = tween(durationMillis = 200),
+                    label = "nav_item_indicator_${item.route}"
+                )
 
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = { onItemClick(item.route) },
-                        alwaysShowLabel = true,
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("bottom_nav_item_${item.route}"),
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = JayraBlue,
-                            unselectedIconColor = JayraSubtext,
-                            selectedTextColor = JayraBlue,
-                            unselectedTextColor = JayraSubtext,
-                            indicatorColor = Color.Transparent
-                        ),
-                        icon = {
-                            if (item.lottieAsset != null) {
-                                LottieIcon(
-                                    assetName = item.lottieAsset,
-                                    size = 26.dp
-                                )
-                            } else {
+                NavigationBarItem(
+                    selected = isSelected,
+                    onClick = { onItemClick(item.route) },
+                    alwaysShowLabel = true,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("bottom_nav_item_${item.route}"),
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = activeAccent,
+                        unselectedIconColor = inactiveColor,
+                        selectedTextColor = activeAccent,
+                        unselectedTextColor = inactiveColor,
+                        indicatorColor = Color.Transparent
+                    ),
+                    icon = {
+                        if (item.lottieAsset != null) {
+                            LottieIcon(
+                                assetName = item.lottieAsset,
+                                size = 24.dp
+                            )
+                        } else {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(animatedIndicatorBg)
                                     .padding(horizontal = 16.dp, vertical = 4.dp),
                                 contentAlignment = Alignment.Center
@@ -691,7 +683,7 @@ fun JayraBottomNavigationBar(
                                     BadgedBox(
                                         badge = {
                                             Badge(
-                                                containerColor = JayraDangerRed,
+                                                containerColor = activeAccent,
                                                 contentColor = Color(0xFFFFFFFF)
                                             ) {
                                                 Text(
@@ -710,7 +702,7 @@ fun JayraBottomNavigationBar(
                                             imageVector = item.icon,
                                             contentDescription = item.label,
                                             tint = animatedTint,
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
                                 } else {
@@ -718,22 +710,21 @@ fun JayraBottomNavigationBar(
                                         imageVector = item.icon,
                                         contentDescription = item.label,
                                         tint = animatedTint,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = item.label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = animatedTint
-                            )
                         }
-                    )
-                }
+                    },
+                    label = {
+                        Text(
+                            text = item.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = animatedTint
+                        )
+                    }
+                )
             }
         }
     }

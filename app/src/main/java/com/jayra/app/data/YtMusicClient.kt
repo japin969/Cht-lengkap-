@@ -1,5 +1,6 @@
 package com.jayra.app.data
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -8,54 +9,181 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 object YtMusicClient {
+    private const val TAG = "YtMusicClient"
     private const val MUSIC_API = "https://music.youtube.com/youtubei/v1/"
     private const val YT_API = "https://www.youtube.com/youtubei/v1/"
-    private const val UA_DESKTOP = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    private const val UA_IOS = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
-    private const val UA_ANDROID_VR = "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip"
-    private const val UA_ANDROID = "com.google.android.youtube/19.29.37 (Linux; U; Android 11) gzip"
-    private const val CLIENT_VERSION = "1.20250317.01.00"
+
+    private const val UA_DESKTOP =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val UA_IOS =
+        "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    private const val UA_ANDROID_VR =
+        "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+    private const val UA_ANDROID_MUSIC =
+        "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; en_US; Pixel 8) gzip"
+    private const val UA_ANDROID =
+        "com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US; Pixel 8) gzip"
+    private const val UA_TV =
+        "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
+
+    private const val FALLBACK_WEB_REMIX_VERSION = "1.20250512.01.00"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+    @Volatile
+    private var sessionClientVersion: String = FALLBACK_WEB_REMIX_VERSION
+
+    @Volatile
+    private var sessionVisitorData: String = ""
+
+    @Volatile
+    private var sessionInitialized: Boolean = false
+
+    private val PIPED_INSTANCES = listOf(
+        "https://pipedapi.kavin.rocks",
+        "https://api.piped.private.coffee",
+        "https://pipedapi.adminforge.de"
+    )
+
+    private val INVIDIOUS_INSTANCES = listOf(
+        "https://inv.nadeko.net",
+        "https://invidious.nerdvpn.de",
+        "https://yewtu.be"
+    )
 
     data class StreamResult(
         val url: String,
         val userAgent: String,
-        val needsMusicOrigin: Boolean = false
+        val needsMusicOrigin: Boolean = false,
+        val headers: Map<String, String> = emptyMap(),
+        val mimeType: String? = null,
+        val isHls: Boolean = false,
+        val clientName: String = ""
     )
 
-    private val client by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+    private val client: OkHttpClient by lazy {
+        NetworkClient.videoOkHttpClient.newBuilder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .build()
     }
 
-    private fun webRemixContext(): JSONObject = JSONObject().put(
-        "client", JSONObject()
+    private val probeClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun logWarn(msg: String) {
+        runCatching { Log.w(TAG, msg) }
+    }
+
+    private fun ensureSession() {
+        if (sessionInitialized) return
+        synchronized(this) {
+            if (sessionInitialized) return
+            runCatching {
+                val req = Request.Builder()
+                    .url("https://music.youtube.com/")
+                    .header("User-Agent", UA_DESKTOP)
+                    .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+                    .build()
+                probeClient.newCall(req).execute().use { res ->
+                    if (res.isSuccessful) {
+                        val html = res.body?.string().orEmpty()
+                        Regex("\"INNERTUBE_CLIENT_VERSION\"\\s*:\\s*\"([\\d.]+)\"").find(html)
+                            ?.groupValues?.getOrNull(1)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { sessionClientVersion = it }
+                        Regex("\"VISITOR_DATA\"\\s*:\\s*\"([^\"]+)\"").find(html)
+                            ?.groupValues?.getOrNull(1)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { sessionVisitorData = it }
+                    }
+                }
+            }.onFailure {
+                logWarn("ensureSession failed: ${it.message}")
+            }
+            sessionInitialized = true
+        }
+    }
+
+    private fun musicHeaders(): Map<String, String> {
+        val map = mutableMapOf(
+            "Origin" to "https://music.youtube.com",
+            "Referer" to "https://music.youtube.com/",
+            "X-Youtube-Client-Name" to "67",
+            "X-Youtube-Client-Version" to sessionClientVersion
+        )
+        if (sessionVisitorData.isNotBlank()) {
+            map["X-Goog-Visitor-Id"] = sessionVisitorData
+        }
+        return map
+    }
+
+    private fun webRemixContext(): JSONObject {
+        val clientObj = JSONObject()
             .put("hl", "en")
             .put("gl", "ID")
             .put("clientName", "WEB_REMIX")
-            .put("clientVersion", CLIENT_VERSION)
-    )
+            .put("clientVersion", sessionClientVersion)
+        if (sessionVisitorData.isNotBlank()) {
+            clientObj.put("visitorData", sessionVisitorData)
+        }
+        return JSONObject().put("client", clientObj)
+    }
+
+    private fun postJsonWithCode(
+        url: String,
+        body: JSONObject,
+        ua: String = UA_DESKTOP,
+        extraHeaders: Map<String, String> = emptyMap(),
+        httpClient: OkHttpClient = client
+    ): Pair<Int, JSONObject?> {
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .post(body.toString().toRequestBody(JSON_MEDIA))
+            .header("User-Agent", ua)
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", "en-US,en;q=0.9,id;q=0.8")
+        extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+        return runCatching {
+            httpClient.newCall(reqBuilder.build()).execute().use { res ->
+                val txt = res.body?.string().orEmpty()
+                if (!res.isSuccessful || txt.isBlank()) {
+                    res.code to null
+                } else {
+                    res.code to JSONObject(txt)
+                }
+            }
+        }.getOrElse { e ->
+            logWarn("POST $url failed: ${e.message}")
+            -1 to null
+        }
+    }
 
     private fun postJson(
         url: String,
         body: JSONObject,
         ua: String = UA_DESKTOP,
         extraHeaders: Map<String, String> = emptyMap()
-    ): JSONObject? {
-        val reqBuilder = Request.Builder()
+    ): JSONObject? = postJsonWithCode(url, body, ua, extraHeaders).second
+
+    private fun getJson(url: String): JSONObject? {
+        val req = Request.Builder()
             .url(url)
-            .post(body.toString().toRequestBody(JSON_MEDIA))
-            .header("User-Agent", ua)
-            .header("Content-Type", "application/json")
-            .header("Accept-Language", "en,id;q=0.9")
-        extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+            .header("User-Agent", UA_DESKTOP)
+            .header("Accept", "application/json")
+            .build()
         return runCatching {
-            client.newCall(reqBuilder.build()).execute().use { res ->
+            probeClient.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return@use null
                 val txt = res.body?.string().orEmpty()
                 if (txt.isBlank()) null else JSONObject(txt)
@@ -112,6 +240,9 @@ object YtMusicClient {
                 }
             }
         }
+        if (videoId.isBlank()) {
+            videoId = renderer.optJSONObject("playlistItemData")?.optString("videoId").orEmpty()
+        }
         if (videoId.isBlank()) return null
 
         var artist = ""
@@ -135,8 +266,30 @@ object YtMusicClient {
         return Song(
             id = videoId,
             title = title,
-            artist = artist.ifBlank { "YouTube Music" },
+            artist = artist.ifBlank { "Auralys Music" },
             duration = duration.ifBlank { "3:30" },
+            coverUrl = thumb,
+            audioUrl = "",
+            source = "youtube"
+        )
+    }
+
+    private fun parseTwoRowItem(renderer: JSONObject?): Song? {
+        if (renderer == null) return null
+        val videoId = renderer.optJSONObject("navigationEndpoint")
+            ?.optJSONObject("watchEndpoint")
+            ?.optString("videoId").orEmpty()
+        if (videoId.isBlank()) return null
+        val title = parseRunsText(renderer.optJSONObject("title")?.optJSONArray("runs"))
+        if (title.isBlank()) return null
+        val subtitle = parseRunsText(renderer.optJSONObject("subtitle")?.optJSONArray("runs"))
+            .split("•").firstOrNull()?.trim().orEmpty()
+        val thumb = bestThumb(renderer.optJSONObject("thumbnailRenderer"))
+        return Song(
+            id = videoId,
+            title = title,
+            artist = subtitle.ifBlank { "Auralys Music" },
+            duration = "3:30",
             coverUrl = thumb,
             audioUrl = "",
             source = "youtube"
@@ -148,6 +301,11 @@ object YtMusicClient {
             is JSONObject -> {
                 if (node.has("musicResponsiveListItemRenderer")) {
                     parseItem(node.optJSONObject("musicResponsiveListItemRenderer"))?.let { s ->
+                        if (seen.add(s.id)) out.add(s)
+                    }
+                }
+                if (node.has("musicTwoRowItemRenderer")) {
+                    parseTwoRowItem(node.optJSONObject("musicTwoRowItemRenderer"))?.let { s ->
                         if (seen.add(s.id)) out.add(s)
                     }
                 }
@@ -163,144 +321,481 @@ object YtMusicClient {
     }
 
     suspend fun searchSongs(query: String, limit: Int = 20): List<Song> = withContext(Dispatchers.IO) {
+        ensureSession()
         val body = JSONObject()
             .put("context", webRemixContext())
             .put("query", query)
-        val headers = mapOf(
-            "Origin" to "https://music.youtube.com",
-            "X-Youtube-Client-Name" to "67",
-            "X-Youtube-Client-Version" to CLIENT_VERSION
-        )
-        val json = postJson("${MUSIC_API}search?prettyPrint=false", body, UA_DESKTOP, headers)
-            ?: return@withContext emptyList()
-        val results = mutableListOf<Song>()
-        collectSongs(json, results, mutableSetOf())
-        results.take(limit)
+        val json = postJson("${MUSIC_API}search?prettyPrint=false", body, UA_DESKTOP, musicHeaders())
+        if (json != null) {
+            val results = mutableListOf<Song>()
+            collectSongs(json, results, mutableSetOf())
+            if (results.isNotEmpty()) return@withContext results.take(limit)
+        }
+        // Fallback: Piped search jika YouTube Music search gagal/diblokir
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        for (instance in PIPED_INSTANCES) {
+            val piped = getJson("$instance/search?q=$encoded&filter=music_songs") ?: continue
+            val items = piped.optJSONArray("items") ?: continue
+            val fallbackSongs = mutableListOf<Song>()
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                val url = obj.optString("url")
+                val videoId = url.substringAfter("v=", "").substringBefore("&")
+                val title = obj.optString("title").trim()
+                if (videoId.isBlank() || title.isBlank()) continue
+                val durSec = obj.optLong("duration", 210L).coerceAtLeast(0L)
+                val durText = "%d:%02d".format(durSec / 60L, durSec % 60L)
+                fallbackSongs.add(
+                    Song(
+                        id = videoId,
+                        title = title,
+                        artist = obj.optString("uploaderName").ifBlank { "Music" },
+                        duration = durText,
+                        coverUrl = obj.optString("thumbnail"),
+                        audioUrl = "",
+                        source = "youtube"
+                    )
+                )
+            }
+            if (fallbackSongs.isNotEmpty()) return@withContext fallbackSongs.take(limit)
+        }
+        emptyList()
     }
 
     suspend fun fetchQuickPicks(): List<Song> = withContext(Dispatchers.IO) {
+        ensureSession()
         val body = JSONObject()
             .put("context", webRemixContext())
             .put("browseId", "FEmusic_home")
-        val headers = mapOf(
-            "Origin" to "https://music.youtube.com",
-            "X-Youtube-Client-Name" to "67",
-            "X-Youtube-Client-Version" to CLIENT_VERSION
-        )
-        val json = postJson("${MUSIC_API}browse?prettyPrint=false", body, UA_DESKTOP, headers)
-            ?: return@withContext emptyList()
-        val results = mutableListOf<Song>()
-        collectSongs(json, results, mutableSetOf())
-        results.take(15)
+        val json = postJson("${MUSIC_API}browse?prettyPrint=false", body, UA_DESKTOP, musicHeaders())
+        if (json != null) {
+            val results = mutableListOf<Song>()
+            collectSongs(json, results, mutableSetOf())
+            if (results.isNotEmpty()) return@withContext results.take(16)
+        }
+        val charts = fetchCharts()
+        if (charts.isNotEmpty()) return@withContext charts.take(16)
+        searchSongs("Indonesia top hits", 16)
     }
 
-    suspend fun resolveStreamResult(videoId: String): StreamResult? = withContext(Dispatchers.IO) {
-        data class ClientCfg(
-            val url: String,
-            val ua: String,
-            val payload: JSONObject,
-            val headers: Map<String, String>,
-            val needsMusicOrigin: Boolean
-        )
+    private fun normalizeMimeType(rawMime: String): String {
+        val base = rawMime.substringBefore(";").trim().lowercase()
+        return base
+    }
 
-        val clients = listOf(
-            ClientCfg(
-                "${YT_API}player?prettyPrint=false",
-                UA_ANDROID_VR,
-                JSONObject()
-                    .put("context", JSONObject().put("client", JSONObject()
-                        .put("clientName", "ANDROID_VR")
-                        .put("clientVersion", "1.56.21")
-                        .put("androidSdkVersion", 32)
-                        .put("hl", "en")
-                        .put("gl", "ID")))
-                    .put("videoId", videoId)
-                    .put("contentCheckOk", true)
-                    .put("racyCheckOk", true),
-                mapOf("X-Youtube-Client-Name" to "28", "X-Youtube-Client-Version" to "1.56.21"),
-                false
-            ),
-            ClientCfg(
-                "${YT_API}player?prettyPrint=false",
-                UA_ANDROID,
-                JSONObject()
-                    .put("context", JSONObject().put("client", JSONObject()
-                        .put("clientName", "ANDROID")
-                        .put("clientVersion", "19.29.37")
-                        .put("androidSdkVersion", 30)
-                        .put("hl", "en")
-                        .put("gl", "ID")))
-                    .put("videoId", videoId)
-                    .put("contentCheckOk", true)
-                    .put("racyCheckOk", true),
-                mapOf("X-Youtube-Client-Name" to "3", "X-Youtube-Client-Version" to "19.29.37"),
-                false
-            ),
-            ClientCfg(
-                "${YT_API}player?prettyPrint=false",
-                UA_IOS,
-                JSONObject()
-                    .put("context", JSONObject().put("client", JSONObject()
-                        .put("clientName", "IOS")
-                        .put("clientVersion", "20.10.4")
-                        .put("deviceModel", "iPhone16,2")
-                        .put("osName", "iPhone")
-                        .put("osVersion", "18.3.2.21E236")
-                        .put("hl", "en")
-                        .put("gl", "ID")))
-                    .put("videoId", videoId)
-                    .put("contentCheckOk", true)
-                    .put("racyCheckOk", true),
-                mapOf("X-Ios-Bundle-Identifier" to "com.google.ios.youtube"),
-                false
-            ),
-            ClientCfg(
-                "${MUSIC_API}player?prettyPrint=false",
-                UA_DESKTOP,
-                JSONObject()
-                    .put("context", webRemixContext())
-                    .put("videoId", videoId)
-                    .put("contentCheckOk", true)
-                    .put("racyCheckOk", true),
-                mapOf(
-                    "Origin" to "https://music.youtube.com",
-                    "X-Youtube-Client-Name" to "67",
-                    "X-Youtube-Client-Version" to CLIENT_VERSION
-                ),
-                true
+    private fun isStreamReachable(candidate: StreamResult): Boolean {
+        val reqBuilder = Request.Builder()
+            .url(candidate.url)
+            .get()
+            .header("User-Agent", candidate.userAgent)
+            .header("Range", "bytes=0-1")
+        candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+        return runCatching {
+            probeClient.newCall(reqBuilder.build()).execute().use { res ->
+                val ok = res.code in 200..299 || res.code == 302 || res.code == 301
+                if (!ok) {
+                    logWarn("Probe rejected [${candidate.clientName}] HTTP ${res.code} (${candidate.mimeType ?: "unknown"})")
+                }
+                ok
+            }
+        }.getOrElse { e ->
+            logWarn("Probe error [${candidate.clientName}]: ${e.message}")
+            false
+        }
+    }
+
+    private fun extractCandidatesFromPlayerJson(
+        json: JSONObject,
+        clientName: String,
+        ua: String,
+        headers: Map<String, String>,
+        needsMusicOrigin: Boolean
+    ): Pair<List<StreamResult>, String?> {
+        val playability = json.optJSONObject("playabilityStatus")
+        val status = playability?.optString("status").orEmpty()
+        val reason = playability?.optString("reason")?.takeIf { it.isNotBlank() }
+
+        if (status.isNotBlank() && status != "OK") {
+            logWarn("Client $clientName unplayable: $status — $reason")
+            return emptyList<StreamResult>() to (reason ?: status)
+        }
+
+        val sd = json.optJSONObject("streamingData") ?: return emptyList<StreamResult>() to "NO_STREAMING_DATA"
+        val out = mutableListOf<StreamResult>()
+
+        val adaptive = sd.optJSONArray("adaptiveFormats") ?: JSONArray()
+        val audioMp4 = mutableListOf<Pair<Int, StreamResult>>()
+        val audioOther = mutableListOf<Pair<Int, StreamResult>>()
+
+        for (i in 0 until adaptive.length()) {
+            val f = adaptive.optJSONObject(i) ?: continue
+            val rawMime = f.optString("mimeType")
+            val mime = normalizeMimeType(rawMime)
+            if (!mime.startsWith("audio/")) continue
+            val streamUrl = f.optString("url")
+            if (streamUrl.isBlank()) continue // Skip cipher/signatureCipher-only entries
+            val bitrate = f.optInt("bitrate", 0)
+            val candidate = StreamResult(
+                url = streamUrl,
+                userAgent = ua,
+                needsMusicOrigin = needsMusicOrigin,
+                headers = headers,
+                mimeType = mime,
+                isHls = false,
+                clientName = clientName
             )
-        )
-
-        for (cfg in clients) {
-            val json = postJson(cfg.url, cfg.payload, cfg.ua, cfg.headers) ?: continue
-            val sd = json.optJSONObject("streamingData") ?: continue
-            val adaptive = sd.optJSONArray("adaptiveFormats") ?: JSONArray()
-            var bestUrl: String? = null
-            var bestBitrate = 0
-            for (i in 0 until adaptive.length()) {
-                val f = adaptive.optJSONObject(i) ?: continue
-                val mime = f.optString("mimeType")
-                val streamUrl = f.optString("url")
-                val br = f.optInt("bitrate", 0)
-                if (mime.startsWith("audio/") && streamUrl.isNotBlank() && br > bestBitrate) {
-                    bestBitrate = br
-                    bestUrl = streamUrl
-                }
-            }
-            if (!bestUrl.isNullOrBlank()) {
-                return@withContext StreamResult(bestUrl, cfg.ua, cfg.needsMusicOrigin)
-            }
-            val formats = sd.optJSONArray("formats") ?: JSONArray()
-            for (i in 0 until formats.length()) {
-                val f = formats.optJSONObject(i) ?: continue
-                val streamUrl = f.optString("url")
-                if (streamUrl.isNotBlank()) {
-                    return@withContext StreamResult(streamUrl, cfg.ua, cfg.needsMusicOrigin)
-                }
+            if (mime == "audio/mp4") {
+                audioMp4.add(bitrate to candidate)
+            } else {
+                audioOther.add(bitrate to candidate)
             }
         }
-        null
+
+        // Prioritize audio/mp4 (AAC, universally hardware-decoded on Android) ~128-192kbps, then highest remaining.
+        fun List<Pair<Int, StreamResult>>.sortedForPlayback(): List<StreamResult> {
+            return sortedByDescending { (br, _) ->
+                when {
+                    br in 96_000..200_000 -> 1_000_000 + br
+                    br > 200_000 -> 500_000 + br
+                    else -> br
+                }
+            }.map { it.second }
+        }
+
+        out.addAll(audioMp4.sortedForPlayback().take(2))
+        out.addAll(audioOther.sortedForPlayback().take(2))
+
+        // HLS manifest (especially reliable on IOS client!)
+        val hlsUrl = sd.optString("hlsManifestUrl")
+        if (hlsUrl.isNotBlank()) {
+            out.add(
+                StreamResult(
+                    url = hlsUrl,
+                    userAgent = ua,
+                    needsMusicOrigin = needsMusicOrigin,
+                    headers = headers,
+                    mimeType = "application/x-mpegURL",
+                    isHls = true,
+                    clientName = "${clientName}_HLS"
+                )
+            )
+        }
+
+        // Last resort within this client: muxed progressive formats (audio+video MP4)
+        val formats = sd.optJSONArray("formats") ?: JSONArray()
+        for (i in 0 until formats.length()) {
+            val f = formats.optJSONObject(i) ?: continue
+            val streamUrl = f.optString("url")
+            if (streamUrl.isBlank()) continue
+            val mime = normalizeMimeType(f.optString("mimeType")).ifBlank { "video/mp4" }
+            out.add(
+                StreamResult(
+                    url = streamUrl,
+                    userAgent = ua,
+                    needsMusicOrigin = needsMusicOrigin,
+                    headers = headers,
+                    mimeType = mime,
+                    isHls = false,
+                    clientName = "${clientName}_MUXED"
+                )
+            )
+            break
+        }
+
+        return out to null
     }
+
+    private fun resolveFromPiped(videoId: String): List<StreamResult> {
+        val out = mutableListOf<StreamResult>()
+        for (instance in PIPED_INSTANCES) {
+            val json = getJson("$instance/streams/$videoId") ?: continue
+            val audioStreams = json.optJSONArray("audioStreams") ?: JSONArray()
+            val m4a = mutableListOf<Pair<Int, StreamResult>>()
+            val other = mutableListOf<Pair<Int, StreamResult>>()
+            for (i in 0 until audioStreams.length()) {
+                val s = audioStreams.optJSONObject(i) ?: continue
+                val url = s.optString("url")
+                if (url.isBlank()) continue
+                val mime = normalizeMimeType(s.optString("mimeType")).ifBlank { "audio/mp4" }
+                val br = s.optInt("bitrate", 0)
+                val cand = StreamResult(
+                    url = url,
+                    userAgent = UA_DESKTOP,
+                    needsMusicOrigin = false,
+                    headers = emptyMap(),
+                    mimeType = mime,
+                    isHls = false,
+                    clientName = "PIPED"
+                )
+                if (mime == "audio/mp4" || mime.contains("m4a")) m4a.add(br to cand)
+                else other.add(br to cand)
+            }
+            out.addAll(m4a.sortedByDescending { it.first }.take(2).map { it.second })
+            out.addAll(other.sortedByDescending { it.first }.take(1).map { it.second })
+            val hls = json.optString("hls")
+            if (hls.isNotBlank()) {
+                out.add(
+                    StreamResult(
+                        url = hls,
+                        userAgent = UA_DESKTOP,
+                        needsMusicOrigin = false,
+                        headers = emptyMap(),
+                        mimeType = "application/x-mpegURL",
+                        isHls = true,
+                        clientName = "PIPED_HLS"
+                    )
+                )
+            }
+            if (out.isNotEmpty()) break
+        }
+        return out
+    }
+
+    private fun resolveFromInvidious(videoId: String): List<StreamResult> {
+        val out = mutableListOf<StreamResult>()
+        for (instance in INVIDIOUS_INSTANCES) {
+            val json = getJson("$instance/api/v1/videos/$videoId") ?: continue
+            val adaptive = json.optJSONArray("adaptiveFormats") ?: JSONArray()
+            for (i in 0 until adaptive.length()) {
+                val f = adaptive.optJSONObject(i) ?: continue
+                val rawType = f.optString("type")
+                val mime = normalizeMimeType(rawType)
+                if (!mime.startsWith("audio/")) continue
+                val url = f.optString("url")
+                if (url.isBlank()) continue
+                out.add(
+                    StreamResult(
+                        url = url,
+                        userAgent = UA_DESKTOP,
+                        needsMusicOrigin = false,
+                        headers = emptyMap(),
+                        mimeType = mime,
+                        isHls = false,
+                        clientName = "INVIDIOUS"
+                    )
+                )
+                if (out.size >= 2) break
+            }
+            if (out.isNotEmpty()) break
+        }
+        return out
+    }
+
+    suspend fun resolveStreamCandidates(videoId: String): Pair<List<StreamResult>, String?> =
+        withContext(Dispatchers.IO) {
+            ensureSession()
+            data class ClientCfg(
+                val name: String,
+                val url: String,
+                val ua: String,
+                val payload: JSONObject,
+                val headers: Map<String, String>,
+                val needsMusicOrigin: Boolean
+            )
+
+            val visitorHeader = if (sessionVisitorData.isNotBlank()) {
+                mapOf("X-Goog-Visitor-Id" to sessionVisitorData)
+            } else emptyMap()
+
+            val clients = listOf(
+                ClientCfg(
+                    "ANDROID_VR",
+                    "${YT_API}player?prettyPrint=false",
+                    UA_ANDROID_VR,
+                    JSONObject()
+                        .put("context", JSONObject().put("client", JSONObject()
+                            .put("clientName", "ANDROID_VR")
+                            .put("clientVersion", "1.61.48")
+                            .put("deviceMake", "Oculus")
+                            .put("deviceModel", "Quest 3")
+                            .put("osName", "Android")
+                            .put("osVersion", "12L")
+                            .put("androidSdkVersion", 32)
+                            .put("hl", "en")
+                            .put("gl", "ID")))
+                        .put("videoId", videoId)
+                        .put("contentCheckOk", true)
+                        .put("racyCheckOk", true),
+                    mapOf(
+                        "X-Youtube-Client-Name" to "28",
+                        "X-Youtube-Client-Version" to "1.61.48",
+                        "X-Goog-Api-Format-Version" to "2"
+                    ) + visitorHeader,
+                    false
+                ),
+                ClientCfg(
+                    "IOS",
+                    "${YT_API}player?prettyPrint=false",
+                    UA_IOS,
+                    JSONObject()
+                        .put("context", JSONObject().put("client", JSONObject()
+                            .put("clientName", "IOS")
+                            .put("clientVersion", "20.10.4")
+                            .put("deviceMake", "Apple")
+                            .put("deviceModel", "iPhone16,2")
+                            .put("osName", "iPhone")
+                            .put("osVersion", "18.3.2.21E236")
+                            .put("hl", "en")
+                            .put("gl", "ID")))
+                        .put("videoId", videoId)
+                        .put("contentCheckOk", true)
+                        .put("racyCheckOk", true),
+                    mapOf(
+                        "X-Ios-Bundle-Identifier" to "com.google.ios.youtube",
+                        "X-Youtube-Client-Name" to "5",
+                        "X-Youtube-Client-Version" to "20.10.4"
+                    ) + visitorHeader,
+                    false
+                ),
+                ClientCfg(
+                    "ANDROID_MUSIC",
+                    "${MUSIC_API}player?prettyPrint=false",
+                    UA_ANDROID_MUSIC,
+                    JSONObject()
+                        .put("context", JSONObject().put("client", JSONObject()
+                            .put("clientName", "ANDROID_MUSIC")
+                            .put("clientVersion", "7.27.52")
+                            .put("androidSdkVersion", 34)
+                            .put("osName", "Android")
+                            .put("osVersion", "14")
+                            .put("hl", "en")
+                            .put("gl", "ID")))
+                        .put("videoId", videoId)
+                        .put("contentCheckOk", true)
+                        .put("racyCheckOk", true),
+                    mapOf(
+                        "X-Youtube-Client-Name" to "21",
+                        "X-Youtube-Client-Version" to "7.27.52",
+                        "X-Goog-Api-Format-Version" to "2"
+                    ) + visitorHeader,
+                    true
+                ),
+                ClientCfg(
+                    "ANDROID",
+                    "${YT_API}player?prettyPrint=false",
+                    UA_ANDROID,
+                    JSONObject()
+                        .put("context", JSONObject().put("client", JSONObject()
+                            .put("clientName", "ANDROID")
+                            .put("clientVersion", "20.10.38")
+                            .put("androidSdkVersion", 34)
+                            .put("osName", "Android")
+                            .put("osVersion", "14")
+                            .put("hl", "en")
+                            .put("gl", "ID")))
+                        .put("videoId", videoId)
+                        .put("contentCheckOk", true)
+                        .put("racyCheckOk", true),
+                    mapOf(
+                        "X-Youtube-Client-Name" to "3",
+                        "X-Youtube-Client-Version" to "20.10.38",
+                        "X-Goog-Api-Format-Version" to "2"
+                    ) + visitorHeader,
+                    false
+                ),
+                ClientCfg(
+                    "TV_EMBED",
+                    "${YT_API}player?prettyPrint=false",
+                    UA_TV,
+                    JSONObject()
+                        .put("context", JSONObject()
+                            .put("client", JSONObject()
+                                .put("clientName", "TVHTML5_SIMPLY_EMBEDDED_PLAYER")
+                                .put("clientVersion", "2.0")
+                                .put("hl", "en")
+                                .put("gl", "ID"))
+                            .put("thirdParty", JSONObject()
+                                .put("embedUrl", "https://www.youtube.com/")))
+                        .put("videoId", videoId)
+                        .put("contentCheckOk", true)
+                        .put("racyCheckOk", true),
+                    mapOf(
+                        "X-Youtube-Client-Name" to "85",
+                        "X-Youtube-Client-Version" to "2.0",
+                        "Origin" to "https://www.youtube.com",
+                        "Referer" to "https://www.youtube.com/"
+                    ) + visitorHeader,
+                    false
+                ),
+                ClientCfg(
+                    "WEB_REMIX",
+                    "${MUSIC_API}player?prettyPrint=false",
+                    UA_DESKTOP,
+                    JSONObject()
+                        .put("context", webRemixContext())
+                        .put("videoId", videoId)
+                        .put("contentCheckOk", true)
+                        .put("racyCheckOk", true),
+                    musicHeaders(),
+                    true
+                )
+            )
+
+            val verified = mutableListOf<StreamResult>()
+            val seenUrls = mutableSetOf<String>()
+            var lastReason: String? = null
+
+            for (cfg in clients) {
+                val (code, json) = postJsonWithCode(cfg.url, cfg.payload, cfg.ua, cfg.headers)
+                if (json == null) {
+                    lastReason = if (code > 0) "HTTP $code (${cfg.name})" else "Koneksi gagal (${cfg.name})"
+                    continue
+                }
+                val streamHeaders = if (cfg.needsMusicOrigin) {
+                    mapOf(
+                        "Origin" to "https://music.youtube.com",
+                        "Referer" to "https://music.youtube.com/"
+                    )
+                } else emptyMap()
+
+                val (rawCandidates, reason) = extractCandidatesFromPlayerJson(
+                    json = json,
+                    clientName = cfg.name,
+                    ua = cfg.ua,
+                    headers = streamHeaders,
+                    needsMusicOrigin = cfg.needsMusicOrigin
+                )
+                if (reason != null) lastReason = reason
+
+                for (cand in rawCandidates) {
+                    if (!seenUrls.add(cand.url)) continue
+                    if (isStreamReachable(cand)) {
+                        verified.add(cand)
+                        // Return quickly once we have at least 2 verified playable options (primary + backup)
+                        if (verified.size >= 2) {
+                            return@withContext verified to null
+                        }
+                    }
+                }
+            }
+
+            if (verified.isNotEmpty()) {
+                return@withContext verified to null
+            }
+
+            // Secondary fallback: Piped public API (useful when YouTube flags client IP)
+            val piped = resolveFromPiped(videoId)
+            for (cand in piped) {
+                if (seenUrls.add(cand.url) && isStreamReachable(cand)) {
+                    verified.add(cand)
+                    if (verified.size >= 2) return@withContext verified to null
+                }
+            }
+
+            // Tertiary fallback: Invidious public API
+            val invidious = resolveFromInvidious(videoId)
+            for (cand in invidious) {
+                if (seenUrls.add(cand.url) && isStreamReachable(cand)) {
+                    verified.add(cand)
+                    if (verified.size >= 2) return@withContext verified to null
+                }
+            }
+
+            verified to (lastReason ?: "Server audio tidak merespons")
+        }
+
+    suspend fun resolveStreamResult(videoId: String): StreamResult? =
+        resolveStreamCandidates(videoId).first.firstOrNull()
 
     suspend fun resolveAudioStream(videoId: String): String? =
         resolveStreamResult(videoId)?.url
@@ -310,15 +805,11 @@ object YtMusicClient {
 
     suspend fun getSuggestions(input: String): List<String> = withContext(Dispatchers.IO) {
         if (input.isBlank()) return@withContext emptyList()
+        ensureSession()
         val body = JSONObject()
             .put("context", webRemixContext())
             .put("input", input)
-        val headers = mapOf(
-            "Origin" to "https://music.youtube.com",
-            "X-Youtube-Client-Name" to "67",
-            "X-Youtube-Client-Version" to CLIENT_VERSION
-        )
-        val json = postJson("${MUSIC_API}music/get_search_suggestions?prettyPrint=false", body, UA_DESKTOP, headers)
+        val json = postJson("${MUSIC_API}music/get_search_suggestions?prettyPrint=false", body, UA_DESKTOP, musicHeaders())
             ?: return@withContext emptyList()
         val out = mutableListOf<String>()
         val contents = json.optJSONArray("contents") ?: return@withContext emptyList()
@@ -339,15 +830,11 @@ object YtMusicClient {
     }
 
     suspend fun fetchCharts(): List<Song> = withContext(Dispatchers.IO) {
+        ensureSession()
         val body = JSONObject()
             .put("context", webRemixContext())
             .put("browseId", "FEmusic_charts")
-        val headers = mapOf(
-            "Origin" to "https://music.youtube.com",
-            "X-Youtube-Client-Name" to "67",
-            "X-Youtube-Client-Version" to CLIENT_VERSION
-        )
-        val json = postJson("${MUSIC_API}browse?prettyPrint=false", body, UA_DESKTOP, headers)
+        val json = postJson("${MUSIC_API}browse?prettyPrint=false", body, UA_DESKTOP, musicHeaders())
             ?: return@withContext emptyList()
         val results = mutableListOf<Song>()
         collectSongs(json, results, mutableSetOf())
@@ -356,11 +843,8 @@ object YtMusicClient {
 
     suspend fun fetchLyrics(videoId: String): LyricsResult? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
-        val headers = mapOf(
-            "Origin" to "https://music.youtube.com",
-            "X-Youtube-Client-Name" to "67",
-            "X-Youtube-Client-Version" to CLIENT_VERSION
-        )
+        ensureSession()
+        val headers = musicHeaders()
         val nextBody = JSONObject()
             .put("context", webRemixContext())
             .put("videoId", videoId)
