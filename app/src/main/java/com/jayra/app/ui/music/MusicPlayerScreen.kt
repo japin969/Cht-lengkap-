@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.jayra.app.data.Song
 import com.jayra.app.ui.theme.AuralysAccent
 import com.jayra.app.ui.theme.AuralysBackground
 import com.jayra.app.ui.theme.AuralysOutline
@@ -609,13 +610,13 @@ private fun QueueBottomSheet(
                     )
                 }
             }
-            androidx.compose.foundation.lazy.LazyColumn(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
-                androidx.compose.foundation.lazy.itemsIndexed(queue) { index, song ->
+                itemsIndexed(queue) { index, song ->
                     val isCurrent = song.id == currentSongId
                     Row(
                         modifier = Modifier

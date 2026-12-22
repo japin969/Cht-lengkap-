@@ -346,7 +346,7 @@ class MusicViewModel @JvmOverloads constructor(
         selectAndPlaySong(song)
     }
 
-    private fun selectAndPlaySong(song: Song) {
+    fun selectAndPlaySong(song: Song) {
         _currentSong.value = song
         JayraPlaybackBridge.currentTitle = song.title
         JayraPlaybackBridge.currentArtist = song.artist
