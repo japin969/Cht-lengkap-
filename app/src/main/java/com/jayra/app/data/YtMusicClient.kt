@@ -527,9 +527,9 @@ object YtMusicClient {
             extractor.fetchPage()
             val audioStreams = extractor.getAudioStreams().sortedByDescending { it.bitrate }
             for (s in audioStreams) {
-                val streamUrl = s.url
+                val streamUrl = s.url ?: ""
                 if (streamUrl.isBlank()) continue
-                val mime = s.format?.mimeType ?: "audio/mp4"
+                val mime = (s.format?.mimeType) ?: "audio/mp4"
                 out.add(
                     StreamResult(
                         url = streamUrl,
