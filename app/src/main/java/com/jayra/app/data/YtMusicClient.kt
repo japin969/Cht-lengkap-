@@ -522,7 +522,8 @@ object YtMusicClient {
         runCatching {
             val url = if (videoId.startsWith("http")) videoId else "youtube:$videoId"
             val service = NewPipe.getServiceByUrl(url)
-            val extractor = service.getStreamExtractor(null)
+            val linkHandler = service.getStreamLHFactory().fromId(videoId)
+            val extractor = service.getStreamExtractor(linkHandler)
             extractor.fetchPage()
             val audioStreams = extractor.getAudioStreams().sortedByDescending { it.bitrate }
             for (s in audioStreams) {
