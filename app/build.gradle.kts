@@ -97,6 +97,13 @@ tasks.withType<Test> {
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  // Exclude protolite-well-known-types globally - it duplicates protobuf-javalite
+  // classes (com.google.protobuf.DescriptorProtos etc.) with NewPipeExtractor's
+  // protobuf-javalite:4.35.0, which Rhino (JS engine) requires. Firebase is
+  // protobuf-compatible and uses protobuf-javalite as the single provider.
+  configurations.all {
+    exclude(group = "com.google.firebase", module = "protolite-well-known-types")
+  }
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
   implementation(platform(libs.androidx.compose.bom))
@@ -132,9 +139,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.3.1")
     implementation("androidx.media3:media3-session:1.3.1")
     implementation("org.jsoup:jsoup:1.18.3")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3") {
-            exclude(group = "com.google.protobuf", module = "protobuf-javalite")
-        }
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
