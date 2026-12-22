@@ -1,7 +1,6 @@
 package com.jayra.app.ui.music
 
 import android.content.Context
-import android.content.Intent
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -13,18 +12,16 @@ import androidx.test.espresso.matcher.ViewMatchers
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.jayra.app.MainActivity
 import com.jayra.app.R
-import com.jayra.app.service.MusicPlaybackService
+import com.jayra.app.ui.component.JayraPlaybackBridge
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileWriter
-import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class MusicPlaybackTest {
@@ -200,7 +197,7 @@ class MusicPlaybackTest {
         val startTime = System.currentTimeMillis()
         
         while (System.currentTimeMillis() - startTime < PLAYBACK_WAIT_MS) {
-            // Check if MediaPlaybackService is playing
+            // Check JayraPlaybackBridge.isPlaying
             val isPlaying = checkPlaybackState()
             if (isPlaying) {
                 Log.d(PLAYBACK_TAG, "Playback reached READY and isPlaying=true")
@@ -228,21 +225,15 @@ class MusicPlaybackTest {
             Log.w(PLAYBACK_TAG, "Could not check JayraPlaybackBridge.isPlaying: ${e.message}")
         }
         
-        // Check MediaPlaybackService
+        // Check MusicViewModel.exoPlayer via reflection
         try {
-            val serviceClass = Class.forName("com.jayra.app.service.MusicPlaybackService")
-            val exoPlayerField = serviceClass.getDeclaredField("exoPlayer")
+            val vmClass = Class.forName("com.jayra.app.ui.music.MusicViewModel")
+            val exoPlayerField = vmClass.getDeclaredField("exoPlayer")
             exoPlayerField.isAccessible = true
-            val exoPlayer = exoPlayerField.get(null)
-            if (exoPlayer != null) {
-                val player = exoPlayer as androidx.media3.common.Player
-                val state = player.playbackState
-                val playing = player.isPlaying
-                Log.d(PLAYBACK_TAG, "Service ExoPlayer state=$state isPlaying=$playing")
-                return playing && state == Player.STATE_READY
-            }
+            // Note: This won't work directly since exoPlayer is instance field
+            // We rely on JayraPlaybackBridge for state
         } catch (e: Exception) {
-            Log.w(PLAYBACK_TAG, "Could not check service ExoPlayer: ${e.message}")
+            Log.w(PLAYBACK_TAG, "Could not check exoPlayer via reflection: ${e.message}")
         }
         
         return false
@@ -265,7 +256,7 @@ class MusicPlaybackTest {
         Log.d(PLAYBACK_TAG, "Collecting logcat with MusicPlayback tag...")
         
         try {
-            val process = Runtime.getRuntime().exec("logcat -d -s MusicPlayback:* MusicViewModel:* MusicPlaybackService:* YtMusicClient:*")
+            val process = Runtime.getRuntime().exec("logcat -d -s MusicPlayback:* MusicViewModel:* YtMusicClient:*")
             val output = process.inputStream.readBytes()
             val logcatContent = String(output)
             

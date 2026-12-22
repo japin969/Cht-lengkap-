@@ -2,21 +2,22 @@ package com.jayra.app.ui.music
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
-import android.os.Build
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.session.MediaController
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.jayra.app.data.NetworkClient
 import com.jayra.app.data.Song
 import com.jayra.app.data.YtMusicClient
-import com.jayra.app.service.MusicPlaybackService
 import com.jayra.app.ui.component.JayraPlaybackBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -38,7 +39,7 @@ sealed interface MusicUiState {
     data class Error(val message: String) : MusicUiState
 }
 
-@OptIn(FlowPreview::class, UnstableApi::class)
+@OptIn(FlowPreview::class)
 class MusicViewModel @JvmOverloads constructor(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -103,9 +104,14 @@ class MusicViewModel @JvmOverloads constructor(
         OFF, ALL, ONE
     }
 
-    private var mediaController: MediaController? = null
-    private var mediaControllerCallback: MediaController.Listener? = null
-    private var controllerConnected = false
+    private var exoPlayer: ExoPlayer? = null
+
+    @Volatile
+    private var activeUserAgent: String =
+        "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+
+    @Volatile
+    private var activeStreamHeaders: Map<String, String> = emptyMap()
 
     private var streamCandidates: List<YtMusicClient.StreamResult> = emptyList()
     private var currentCandidateIndex: Int = 0
@@ -121,6 +127,20 @@ class MusicViewModel @JvmOverloads constructor(
     private val _searchHistory = MutableStateFlow<List<String>>(emptyList())
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
+    private val playerHttpClient by lazy {
+        NetworkClient.videoOkHttpClient.newBuilder()
+            .addInterceptor { chain ->
+                val reqBuilder = chain.request().newBuilder()
+                    .header("User-Agent", activeUserAgent)
+                activeStreamHeaders.forEach { (k, v) ->
+                    reqBuilder.header(k, v)
+                }
+                Log.d(PLAYBACK_TAG, "HTTP request: ${chain.request().url} UA=$activeUserAgent headers=$activeStreamHeaders")
+                chain.proceed(reqBuilder.build())
+            }
+            .build()
+    }
+
     init {
         loadHistory()
         loadQuickPicks()
@@ -128,7 +148,6 @@ class MusicViewModel @JvmOverloads constructor(
         JayraPlaybackBridge.onNext = { onNext() }
         JayraPlaybackBridge.onPrev = { onPrev() }
         Log.d(PLAYBACK_TAG, "MusicViewModel initialized")
-        initMediaController()
         viewModelScope.launch {
             _searchQuery
                 .debounce(450L)
@@ -136,79 +155,6 @@ class MusicViewModel @JvmOverloads constructor(
                 .collect { query ->
                     executeSearch(query)
                 }
-        }
-    }
-
-    @OptIn(UnstableApi::class)
-    private fun initMediaController() {
-        viewModelScope.launch {
-            try {
-                val sessionToken = MusicPlaybackService.getSessionToken(getApplication())
-                if (sessionToken != null) {
-                    mediaController = MediaController.Builder(getApplication(), sessionToken).build()
-                    mediaControllerCallback = object : MediaController.Listener {
-                        override fun onPlaybackStateChanged(playbackState: Int) {
-                            val stateName = when (playbackState) {
-                                Player.STATE_IDLE -> "IDLE"
-                                Player.STATE_BUFFERING -> "BUFFERING"
-                                Player.STATE_READY -> "READY"
-                                Player.STATE_ENDED -> "ENDED"
-                                else -> "UNKNOWN($playbackState)"
-                            }
-                            Log.d(PLAYBACK_TAG, "Controller onPlaybackStateChanged: $stateName")
-                            _isBuffering.value = playbackState == Player.STATE_BUFFERING
-                            if (playbackState == Player.STATE_READY) {
-                                _isBuffering.value = false
-                                _playbackError.value = null
-                                val d = mediaController?.playbackInfo?.duration ?: 0L
-                                if (d > 0L) {
-                                    _duration.value = d
-                                    JayraPlaybackBridge.durationMs = d
-                                }
-                            } else if (playbackState == Player.STATE_ENDED) {
-                                _isBuffering.value = false
-                                when (_repeatMode.value) {
-                                    RepeatMode.ONE -> {
-                                        mediaController?.seekTo(0L)
-                                        mediaController?.play()
-                                    }
-                                    RepeatMode.ALL, RepeatMode.OFF -> {
-                                        onNext()
-                                    }
-                                }
-                            } else if (playbackState == Player.STATE_IDLE) {
-                                _isBuffering.value = false
-                            }
-                        }
-
-                        override fun onIsPlayingChanged(playing: Boolean) {
-                            Log.d(PLAYBACK_TAG, "Controller onIsPlayingChanged: playing=$playing")
-                            _isPlaying.value = playing
-                            JayraPlaybackBridge.isPlaying = playing
-                            if (playing) {
-                                _isBuffering.value = false
-                                _playbackError.value = null
-                                startProgressTracking()
-                            } else {
-                                stopProgressTracking()
-                            }
-                        }
-
-                        override fun onPlayerError(error: PlaybackException) {
-                            Log.e(PLAYBACK_TAG, "Controller onPlayerError: ${error.errorCodeName} - ${error.message}", error)
-                            handlePlayerError(error)
-                        }
-                    }
-                    mediaController?.addListener(mediaControllerCallback!!)
-                    controllerConnected = true
-                    Log.d(PLAYBACK_TAG, "MediaController connected")
-                } else {
-                    Log.w(PLAYBACK_TAG, "Session token not available yet, will retry")
-                }
-            } catch (e: Exception) {
-                Log.w(PLAYBACK_TAG, "MediaController init failed: ${e.message}")
-                controllerConnected = false
-            }
         }
     }
 
@@ -229,57 +175,83 @@ class MusicViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun ensureServiceStarted(song: Song) {
-        val intent = Intent(getApplication(), MusicPlaybackService::class.java).apply {
-            action = MusicPlaybackService.ACTION_PLAY_SONG
-            putExtra(MusicPlaybackService.EXTRA_VIDEO_ID, song.id)
-            putExtra(MusicPlaybackService.EXTRA_TITLE, song.title)
-            putExtra(MusicPlaybackService.EXTRA_ARTIST, song.artist)
-            putExtra(MusicPlaybackService.EXTRA_COVER_URL, song.coverUrl)
-            putExtra(MusicPlaybackService.EXTRA_DURATION, song.duration)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getApplication().startForegroundService(intent)
-        } else {
-            getApplication().startService(intent)
-        }
-    }
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun ensurePlayer(): ExoPlayer {
+        exoPlayer?.let { return it }
 
-    private fun playCandidate(result: YtMusicClient.StreamResult) {
-        Log.d(PLAYBACK_TAG, "playCandidate: client=${result.clientName} url=${result.url} mime=${result.mimeType} isHls=${result.isHls} needsMusicOrigin=${result.needsMusicOrigin} headers=${result.headers} sessionId=$playbackSessionId")
-        
-        val mediaItem = MediaItem.Builder()
-            .setUri(result.url)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setMediaId(_currentSong.value?.id ?: "")
-                    .setTitle(_currentSong.value?.title ?: "")
-                    .setArtist(_currentSong.value?.artist ?: "")
-                    .setArtworkUri(_currentSong.value?.coverUrl ?: "")
-                    .build()
-            )
-            .apply {
-                when {
-                    result.isHls || result.url.contains(".m3u8", ignoreCase = true) ||
-                        result.url.contains("/hls_variant/", ignoreCase = true) -> {
-                        setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-                    }
-                    !result.mimeType.isNullOrBlank() -> {
-                        setMimeType(result.mimeType)
-                    }
-                }
-            }
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerHttpClient)
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setUsage(C.USAGE_MEDIA)
             .build()
 
-        if (controllerConnected && mediaController != null) {
-            mediaController?.setMediaItems(listOf(mediaItem))
-            mediaController?.prepare()
-            mediaController?.play()
-            Log.d(PLAYBACK_TAG, "Service: playback started via MediaController sessionId=$playbackSessionId")
-        } else {
-            Log.w(PLAYBACK_TAG, "MediaController not connected")
-            _playbackError.value = "Koneksi ke pemutar media gagal. Coba lagi."
-        }
+        val player = ExoPlayer.Builder(getApplication())
+            .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpDataSourceFactory))
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+            .apply {
+                setAudioAttributes(audioAttributes, true)
+                addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(playing: Boolean) {
+                        Log.d(PLAYBACK_TAG, "onIsPlayingChanged: playing=$playing sessionId=$playbackSessionId")
+                        _isPlaying.value = playing
+                        JayraPlaybackBridge.isPlaying = playing
+                        if (playing) {
+                            _isBuffering.value = false
+                            _playbackError.value = null
+                            startProgressTracking()
+                        } else {
+                            stopProgressTracking()
+                        }
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        val stateName = when (playbackState) {
+                            Player.STATE_IDLE -> "IDLE"
+                            Player.STATE_BUFFERING -> "BUFFERING"
+                            Player.STATE_READY -> "READY"
+                            Player.STATE_ENDED -> "ENDED"
+                            else -> "UNKNOWN($playbackState)"
+                        }
+                        Log.d(PLAYBACK_TAG, "onPlaybackStateChanged: $stateName sessionId=$playbackSessionId")
+                        when (playbackState) {
+                            Player.STATE_BUFFERING -> _isBuffering.value = true
+                            Player.STATE_READY -> {
+                                _isBuffering.value = false
+                                _playbackError.value = null
+                                val d = duration
+                                if (d > 0L) {
+                                    _duration.value = d
+                                    JayraPlaybackBridge.durationMs = d
+                                }
+                            }
+                            Player.STATE_ENDED -> {
+                                _isBuffering.value = false
+                                when (_repeatMode.value) {
+                                    RepeatMode.ONE -> {
+                                        seekTo(0L)
+                                        playWhenReady = true
+                                    }
+                                    RepeatMode.ALL, RepeatMode.OFF -> {
+                                        onNext()
+                                    }
+                                }
+                            }
+                            Player.STATE_IDLE -> _isBuffering.value = false
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        Log.e(PLAYBACK_TAG, "onPlayerError: ${error.errorCodeName} - ${error.message} sessionId=$playbackSessionId", error)
+                        handlePlayerError(error)
+                    }
+                })
+                exoPlayer = this
+                Log.d(PLAYBACK_TAG, "ExoPlayer created sessionId=$playbackSessionId")
+            }
+        return player
     }
 
     private fun handlePlayerError(error: PlaybackException) {
@@ -387,7 +359,7 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     fun onSongClick(song: Song) {
-        if (_currentSong.value?.id == song.id && controllerConnected && _playbackError.value == null) {
+        if (_currentSong.value?.id == song.id && exoPlayer != null && _playbackError.value == null) {
             onPlayPauseClick()
             return
         }
@@ -412,6 +384,44 @@ class MusicViewModel @JvmOverloads constructor(
             _queue.value = currentList.drop(currentIndex)
         } else {
             _queue.value = listOf(currentSong)
+        }
+    }
+
+    private fun playCandidate(result: YtMusicClient.StreamResult) {
+        Log.d(PLAYBACK_TAG, "playCandidate: client=${result.clientName} url=${result.url} mime=${result.mimeType} isHls=${result.isHls} needsMusicOrigin=${result.needsMusicOrigin} headers=${result.headers} sessionId=$playbackSessionId")
+        try {
+            activeUserAgent = result.userAgent
+            activeStreamHeaders = result.headers
+            _isBuffering.value = true
+
+            val itemBuilder = MediaItem.Builder().setUri(result.url)
+            when {
+                result.isHls || result.url.contains(".m3u8", ignoreCase = true) ||
+                    result.url.contains("/hls_variant/", ignoreCase = true) -> {
+                    itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                }
+                !result.mimeType.isNullOrBlank() -> {
+                    itemBuilder.setMimeType(result.mimeType)
+                }
+            }
+
+            val player = ensurePlayer()
+            player.stop()
+            Log.d(PLAYBACK_TAG, "setMediaItem: ${itemBuilder.build().mediaId} sessionId=$playbackSessionId")
+            player.setMediaItem(itemBuilder.build())
+            Log.d(PLAYBACK_TAG, "prepare called sessionId=$playbackSessionId")
+            player.prepare()
+            player.playWhenReady = true
+            Log.d(PLAYBACK_TAG, "playWhenReady=true sessionId=$playbackSessionId")
+        } catch (e: Exception) {
+            Log.e(PLAYBACK_TAG, "playCandidate failed (${result.clientName}): ${e.message} sessionId=$playbackSessionId", e)
+            handlePlayerError(
+                PlaybackException(
+                    e.message ?: "Playback failed",
+                    e,
+                    PlaybackException.ERROR_CODE_UNSPECIFIED
+                )
+            )
         }
     }
 
@@ -445,8 +455,6 @@ class MusicViewModel @JvmOverloads constructor(
         } else {
             _isLyricsLoading.value = false
         }
-
-        ensureServiceStarted(song)
 
         if (song.audioUrl.isNotBlank()) {
             streamCandidates = listOf(
@@ -530,42 +538,43 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     fun onPlayPauseClick() {
+        val player = exoPlayer ?: run {
+            _currentSong.value?.let { playSong(it) }
+            return
+        }
         if (_playbackError.value != null) {
             Log.d(PLAYBACK_TAG, "onPlayPauseClick: retryPlayback due to error sessionId=$playbackSessionId")
             retryPlayback()
             return
         }
-        if (controllerConnected && mediaController != null) {
-            if (mediaController!!.playbackInfo.playbackState == Player.STATE_PLAYING) {
-                Log.d(PLAYBACK_TAG, "onPlayPauseClick: pause sessionId=$playbackSessionId")
-                mediaController?.pause()
-            } else {
-                Log.d(PLAYBACK_TAG, "onPlayPauseClick: play (state=${mediaController?.playbackInfo?.playbackState}) sessionId=$playbackSessionId")
-                if (mediaController?.playbackInfo?.playbackState == Player.STATE_IDLE) {
-                    val song = _currentSong.value
-                    if (streamCandidates.isEmpty() && song != null) {
-                        playSong(song)
-                        return
-                    }
-                    mediaController?.prepare()
-                } else if (mediaController?.playbackInfo?.playbackState == Player.STATE_ENDED) {
-                    mediaController?.seekTo(0L)
-                    mediaController?.prepare()
-                }
-                mediaController?.play()
-            }
+        if (player.isPlaying) {
+            Log.d(PLAYBACK_TAG, "onPlayPauseClick: pause sessionId=$playbackSessionId")
+            player.pause()
         } else {
-            Log.w(PLAYBACK_TAG, "onPlayPauseClick: MediaController not connected")
-            _playbackError.value = "Pemutar media tidak siap. Coba lagi."
+            Log.d(PLAYBACK_TAG, "onPlayPauseClick: play (state=${player.playbackState}) sessionId=$playbackSessionId")
+            if (player.playbackState == Player.STATE_IDLE) {
+                val song = _currentSong.value
+                if (streamCandidates.isEmpty() && song != null) {
+                    playSong(song)
+                    return
+                }
+                player.prepare()
+            } else if (player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(0L)
+                player.prepare()
+            }
+            player.play()
         }
     }
 
     fun onSeekTo(positionMs: Long) {
         val clamped = positionMs.coerceAtLeast(0L)
-        mediaController?.seekTo(clamped)
-        _currentPosition.value = clamped
-        JayraPlaybackBridge.positionMs = clamped
-        updateBridgeLyrics(clamped)
+        exoPlayer?.let { player ->
+            player.seekTo(clamped)
+            _currentPosition.value = clamped
+            JayraPlaybackBridge.positionMs = clamped
+            updateBridgeLyrics(clamped)
+        }
     }
 
     private fun activeQueue(): List<Song> {
@@ -649,13 +658,13 @@ class MusicViewModel @JvmOverloads constructor(
         progressUpdateJob?.cancel()
         progressUpdateJob = viewModelScope.launch {
             while (isActive) {
-                val controller = mediaController ?: break
-                if (controller.playbackInfo.playbackState != Player.STATE_PLAYING) break
-                val p = controller.playbackInfo.position.coerceAtLeast(0L)
+                val player = exoPlayer ?: break
+                if (!player.isPlaying) break
+                val p = player.currentPosition.coerceAtLeast(0L)
                 _currentPosition.value = p
                 JayraPlaybackBridge.positionMs = p
                 updateBridgeLyrics(p)
-                val d = controller.playbackInfo.duration
+                val d = player.duration
                 if (d > 0L) {
                     _duration.value = d
                     JayraPlaybackBridge.durationMs = d
@@ -669,15 +678,17 @@ class MusicViewModel @JvmOverloads constructor(
         progressUpdateJob?.cancel()
     }
 
-    private fun releaseController() {
-        Log.d(PLAYBACK_TAG, "releaseController sessionId=$playbackSessionId")
+    private fun releasePlayer() {
+        Log.d(PLAYBACK_TAG, "releasePlayer sessionId=$playbackSessionId")
         resolveJob?.cancel()
         lyricsJob?.cancel()
         stopProgressTracking()
-        mediaController?.removeListener(mediaControllerCallback!!)
-        mediaController?.release()
-        mediaController = null
-        controllerConnected = false
+        try {
+            exoPlayer?.stop()
+            exoPlayer?.release()
+        } catch (_: Exception) {
+        }
+        exoPlayer = null
         _isPlaying.value = false
         _isBuffering.value = false
         JayraPlaybackBridge.isPlaying = false
@@ -686,6 +697,6 @@ class MusicViewModel @JvmOverloads constructor(
     override fun onCleared() {
         super.onCleared()
         Log.d(PLAYBACK_TAG, "onCleared sessionId=$playbackSessionId")
-        releaseController()
+        releasePlayer()
     }
 }

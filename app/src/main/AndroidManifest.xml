@@ -87,15 +87,6 @@
                 android:resource="@xml/jayra_music_widget_info" />
         </receiver>
 
-        <service
-            android:name=".service.MusicPlaybackService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback">
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-            </intent-filter>
-        </service>
-
         <activity
             android:name=".ui.music.JayraLockScreenActivity"
             android:exported="false"
