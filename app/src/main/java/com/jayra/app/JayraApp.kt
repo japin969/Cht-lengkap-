@@ -47,6 +47,21 @@ class JayraApp : Application(), ImageLoaderFactory {
             Timber.w(error, "AppModule.init gagal pada startup awal")
         }
 
+        // Create notification channel for media playback
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = android.app.NotificationChannel(
+                "media_playback",
+                "Media Playback",
+                android.app.NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Notification channel for music playback controls"
+                setSound(null, null)
+                enableVibration(false)
+            }
+            val manager = getSystemService(android.app.NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+        }
+
         // Presence heartbeat tied to process foreground/background.
         runCatching {
             androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(

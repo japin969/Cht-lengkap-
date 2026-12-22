@@ -69,3 +69,78 @@ jobs:
           name: jayra-release-apk
           path: app/build/outputs/apk/release/*.apk
           retention-days: 30
+
+  instrumented-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Decode Google Services JSON
+        env:
+          DATA: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          echo "$DATA" | base64 -di > app/google-services.json
+          ls -la app/google-services.json
+          head -c 50 app/google-services.json || true
+          echo ""
+
+      - name: Run Instrumented Tests (Music Playback)
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.jayra.app.ui.music.MusicPlaybackTest
+
+      - name: Upload Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-results
+          path: |
+            app/build/outputs/androidTest-results/connected/**
+          retention-days: 30
+
+      - name: Upload Logcat Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-playback-logcat
+          path: |
+            app/build/outputs/**/music_playback_logcat_*.txt
+          retention-days: 30
+
+      - name: Capture Logcat on Failure
+        if: failure()
+        run: |
+          adb logcat -d -s MusicPlayback:* MusicViewModel:* MusicPlaybackService:* YtMusicClient:* > music_playback_failure_logcat.txt || true
+          cat music_playback_failure_logcat.txt
+
+      - name: Upload Failure Logcat
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-playback-failure-logcat
+          path: music_playback_failure_logcat.txt
+          retention-days: 30
