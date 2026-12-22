@@ -119,19 +119,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           emulator-boot-timeout: 600
           script: |
-            # Wait for the emulator to be fully ready for adb device discovery
+            # android-emulator-runner already boots the emulator and waits for it.
+            # Restart adb server so Gradle's device discovery sees the emulator.
+            adb kill-server 2>/dev/null || true
+            adb start-server 2>/dev/null || true
             adb wait-for-device
             adb shell input keyevent 82 2>/dev/null || true
             adb shell wm dismiss-keyguard 2>/dev/null || true
-            # Ensure adb sees the device as "device" (not offline/unauthorized)
-            for i in $(seq 1 30); do
-              if adb devices | grep -q "emulator-5554.*device"; then
-                echo "Device ready: $(adb devices)"
-                break
-              fi
-              echo "Waiting for device... ($i)"
-              sleep 2
-            done
             adb devices
             ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.jayra.app.ui.music.MusicPlaybackTest --max-workers=1
 
