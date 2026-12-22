@@ -72,7 +72,7 @@ jobs:
 
   instrumented-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     needs: build
     steps:
       - uses: actions/checkout@v4
@@ -106,12 +106,12 @@ jobs:
       - name: Run Instrumented Tests (Music Playback)
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: 26
+          api-level: 23
           target: google_apis
           arch: x86_64
           force-avd-creation: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-load -no-snapshot-save -memory 2048
-          timeout: 20
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-load -no-snapshot-save -no-accel -memory 3072
+          timeout: 25
           script: |
             ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.jayra.app.ui.music.MusicPlaybackTest --max-workers=1
 
