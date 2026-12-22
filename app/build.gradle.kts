@@ -97,13 +97,6 @@ tasks.withType<Test> {
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
-  // Exclude protobuf-javalite globally: it duplicates DescriptorProtos with
-  // Firebase's protolite-well-known-types:18.0.1. Keep protolite as the single
-  // protobuf provider (Firestore needs com.google.rpc.Status / com.google.type.LatLng
-  // from protolite; NewPipeExtractor parses YouTube JSON, not protobuf at runtime).
-  configurations.all {
-    exclude(group = "com.google.protobuf", module = "protobuf-javalite")
-  }
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
   implementation(platform(libs.androidx.compose.bom))
@@ -139,7 +132,13 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.3.1")
     implementation("androidx.media3:media3-session:1.3.1")
     implementation("org.jsoup:jsoup:1.18.3")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3") {
+        // NewPipeExtractor parses YouTube JSON (not protobuf at runtime). Excluding
+        // protobuf-javalite avoids duplicate DescriptorProtos with Firebase's
+        // protolite-well-known-types:18.0.1. Firebase keeps its protobuf-javalite
+        // for the test runtime (Robolectric/ChatReceiptsTest needs it).
+        exclude(group = "com.google.protobuf", module = "protobuf-javalite")
+    }
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
