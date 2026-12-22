@@ -132,7 +132,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.3.1")
     implementation("androidx.media3:media3-session:1.3.1")
     implementation("org.jsoup:jsoup:1.18.3")
-    implementation(libs.newpipe.extractor)
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)

@@ -9,8 +9,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import com.schabi.newpipe.extractor.NewPipe
-import com.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -520,16 +520,18 @@ object YtMusicClient {
     private suspend fun resolveFromNewPipe(videoId: String): List<StreamResult> = withContext(Dispatchers.IO) {
         val out = mutableListOf<StreamResult>()
         runCatching {
-            val extractor = if (videoId.startsWith("http")) videoId else "youtube:video:$videoId"
-            val streamInfo: StreamInfo = NewPipe.extract(extractor, StreamInfo::class.java)
-            val audioStreams = streamInfo.getAudioStreams().sortedByDescending { it.bitrate }
+            val url = if (videoId.startsWith("http")) videoId else "youtube:$videoId"
+            val service = NewPipe.getServiceByUrl(url)
+            val extractor = service.getStreamExtractor(null)
+            extractor.fetchPage()
+            val audioStreams = extractor.getAudioStreams().sortedByDescending { it.bitrate }
             for (s in audioStreams) {
-                val url = s.streamUrl
-                if (url.isBlank()) continue
-                val mime = s.mimeType ?: "audio/mp4"
+                val streamUrl = s.url
+                if (streamUrl.isBlank()) continue
+                val mime = s.format?.mimeType ?: "audio/mp4"
                 out.add(
                     StreamResult(
-                        url = url,
+                        url = streamUrl,
                         userAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36",
                         needsMusicOrigin = false,
                         headers = emptyMap(),
@@ -540,7 +542,11 @@ object YtMusicClient {
                 )
             }
             // HLS manifest
-            val hlsUrl = streamInfo.getHlsUrl()
+            val hlsUrl = try {
+                extractor.getHlsUrl()
+            } catch (e: Exception) {
+                ""
+            }
             if (hlsUrl.isNotBlank()) {
                 out.add(
                     StreamResult(
