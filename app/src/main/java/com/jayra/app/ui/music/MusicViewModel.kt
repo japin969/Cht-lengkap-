@@ -13,7 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.datasource.HttpDataSource.HttpResponseException
+import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.jayra.app.data.NetworkClient
@@ -181,10 +181,9 @@ class MusicViewModel @JvmOverloads constructor(
     private fun ensurePlayer(): ExoPlayer {
         exoPlayer?.let { return it }
 
-        // Ensure follow redirects is enabled so that 30x responses from YouTube
-        // are followed and the final stream URL is used.
+        // OkHttpDataSource.Factory wraps our OkHttpClient which follows redirects
+        // by default (OkHttpClient.Builder.followRedirects defaults to true).
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerHttpClient)
-            .setFollowRedirects(true)
             .setConnectTimeout(15, TimeUnit.SECONDS)
             .setReadTimeout(30, TimeUnit.SECONDS)
 
@@ -280,7 +279,6 @@ class MusicViewModel @JvmOverloads constructor(
                 _isBuffering.value = true
                 resolveJob = viewModelScope.launch {
                     val (candidates, reason) = YtMusicClient.resolveStreamCandidates(current.id)
-                    if (sessionId != playbackSessionId) return@launch
                     if (candidates.isNotEmpty()) {
                         Log.d(PLAYBACK_TAG, "handlePlayerError: re-resolve success ${candidates.size} candidates sessionId=$playbackSessionId")
                         streamCandidates = candidates
@@ -325,7 +323,7 @@ class MusicViewModel @JvmOverloads constructor(
         var cause: Throwable? = error
         var depth = 0
         while (cause != null && depth < 10) {
-            if (cause is HttpResponseException) {
+            if (cause is InvalidResponseCodeException) {
                 return cause.responseCode
             }
             cause = cause.cause

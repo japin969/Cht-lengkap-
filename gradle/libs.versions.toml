@@ -47,7 +47,7 @@ firebaseCrashlytics = "3.0.7"
 credentials = "1.5.0"
 googleid = "1.1.1"
 timber = "5.0.1"
-newPipeExtractor = "0.26.3"
+newPipeExtractor = "v0.26.3"
 
 
 [libraries]
