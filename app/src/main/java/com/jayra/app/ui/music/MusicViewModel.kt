@@ -13,6 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.HttpDataSource.HttpResponseException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.jayra.app.data.NetworkClient
@@ -324,7 +325,7 @@ class MusicViewModel @JvmOverloads constructor(
         var cause: Throwable? = error
         var depth = 0
         while (cause != null && depth < 10) {
-            if (cause is androidx.media3.datasource.HttpDataSource.HttpResponseException) {
+            if (cause is HttpResponseException) {
                 return cause.responseCode
             }
             cause = cause.cause
