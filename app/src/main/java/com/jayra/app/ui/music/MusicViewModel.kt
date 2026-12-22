@@ -89,8 +89,15 @@ class MusicViewModel @JvmOverloads constructor(
     private val _isShuffle = MutableStateFlow(false)
     val isShuffle: StateFlow<Boolean> = _isShuffle.asStateFlow()
 
-    private val _isRepeat = MutableStateFlow(false)
-    val isRepeat: StateFlow<Boolean> = _isRepeat.asStateFlow()
+    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    val repeatMode: StateFlow<RepeatMode> = _repeatMode.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<Song>>(emptyList())
+    val queue: StateFlow<List<Song>> = _queue.asStateFlow()
+
+    enum class RepeatMode {
+        OFF, ALL, ONE
+    }
 
     private var exoPlayer: ExoPlayer? = null
 
@@ -206,11 +213,14 @@ class MusicViewModel @JvmOverloads constructor(
                             }
                             Player.STATE_ENDED -> {
                                 _isBuffering.value = false
-                                if (_isRepeat.value) {
-                                    seekTo(0L)
-                                    playWhenReady = true
-                                } else {
-                                    onNext()
+                                when (_repeatMode.value) {
+                                    RepeatMode.ONE -> {
+                                        seekTo(0L)
+                                        playWhenReady = true
+                                    }
+                                    RepeatMode.ALL, RepeatMode.OFF -> {
+                                        onNext()
+                                    }
                                 }
                             }
                             Player.STATE_IDLE -> _isBuffering.value = false
@@ -343,7 +353,18 @@ class MusicViewModel @JvmOverloads constructor(
         JayraPlaybackBridge.lyricPrev = ""
         JayraPlaybackBridge.lyricCurrent = ""
         JayraPlaybackBridge.lyricNext = ""
+        updateQueue(song)
         playSong(song)
+    }
+
+    private fun updateQueue(currentSong: Song) {
+        val currentList = activeQueue()
+        val currentIndex = currentList.indexOfFirst { it.id == currentSong.id }
+        if (currentIndex >= 0) {
+            _queue.value = currentList.drop(currentIndex)
+        } else {
+            _queue.value = listOf(currentSong)
+        }
     }
 
     private fun playCandidate(result: YtMusicClient.StreamResult) {
@@ -526,17 +547,17 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     fun onNext() {
-        val currentList = activeQueue()
-        if (currentList.isEmpty()) return
-        val currentIndex = currentList.indexOfFirst { it.id == _currentSong.value?.id }
-        val nextIndex = if (_isShuffle.value && currentList.size > 1) {
-            var candidate = currentList.indices.random()
-            if (candidate == currentIndex) candidate = (currentIndex + 1) % currentList.size
-            candidate
-        } else {
-            if (currentIndex == -1 || currentIndex >= currentList.size - 1) 0 else currentIndex + 1
+        val currentQueue = _queue.value
+        if (currentQueue.isEmpty()) return
+        if (_isShuffle.value && currentQueue.size > 1) {
+            var candidate = currentQueue.indices.random()
+            if (candidate == 0) candidate = 1
+            selectAndPlaySong(currentQueue[candidate])
+        } else if (currentQueue.size > 1) {
+            selectAndPlaySong(currentQueue[1])
+        } else if (_repeatMode.value == RepeatMode.ALL) {
+            selectAndPlaySong(currentQueue[0])
         }
-        selectAndPlaySong(currentList[nextIndex])
     }
 
     fun onPrev() {
@@ -552,7 +573,11 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     fun onRepeatToggle() {
-        _isRepeat.value = !_isRepeat.value
+        _repeatMode.value = when (_repeatMode.value) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
     }
 
     fun onRetry() {

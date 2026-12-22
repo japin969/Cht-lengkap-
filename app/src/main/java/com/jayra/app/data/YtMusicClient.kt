@@ -18,19 +18,19 @@ object YtMusicClient {
     private const val YT_API = "https://www.youtube.com/youtubei/v1/"
 
     private const val UA_DESKTOP =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
     private const val UA_IOS =
-        "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+        "com.google.ios.youtube/20.11.3 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
     private const val UA_ANDROID_VR =
-        "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        "com.google.android.apps.youtube.vr.oculus/1.65.2 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
     private const val UA_ANDROID_MUSIC =
-        "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; en_US; Pixel 8) gzip"
+        "com.google.android.apps.youtube.music/7.34.52 (Linux; U; Android 14; en_US; Pixel 8) gzip"
     private const val UA_ANDROID =
-        "com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US; Pixel 8) gzip"
+        "com.google.android.youtube/20.11.37 (Linux; U; Android 14; en_US; Pixel 8) gzip"
     private const val UA_TV =
         "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
 
-    private const val FALLBACK_WEB_REMIX_VERSION = "1.20250512.01.00"
+    private const val FALLBACK_WEB_REMIX_VERSION = "1.20260101.01.00"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
     @Volatile
@@ -66,9 +66,9 @@ object YtMusicClient {
 
     private val client: OkHttpClient by lazy {
         NetworkClient.videoOkHttpClient.newBuilder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -76,8 +76,8 @@ object YtMusicClient {
 
     private val probeClient: OkHttpClient by lazy {
         client.newBuilder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
             .build()
     }
 
@@ -89,27 +89,31 @@ object YtMusicClient {
         if (sessionInitialized) return
         synchronized(this) {
             if (sessionInitialized) return
-            runCatching {
-                val req = Request.Builder()
-                    .url("https://music.youtube.com/")
-                    .header("User-Agent", UA_DESKTOP)
-                    .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
-                    .build()
-                probeClient.newCall(req).execute().use { res ->
-                    if (res.isSuccessful) {
-                        val html = res.body?.string().orEmpty()
-                        Regex("\"INNERTUBE_CLIENT_VERSION\"\\s*:\\s*\"([\\d.]+)\"").find(html)
-                            ?.groupValues?.getOrNull(1)
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { sessionClientVersion = it }
-                        Regex("\"VISITOR_DATA\"\\s*:\\s*\"([^\"]+)\"").find(html)
-                            ?.groupValues?.getOrNull(1)
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { sessionVisitorData = it }
+            var attempt = 0
+            while (attempt < 2) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url("https://music.youtube.com/")
+                        .header("User-Agent", UA_DESKTOP)
+                        .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+                        .build()
+                    probeClient.newCall(req).execute().use { res ->
+                        if (res.isSuccessful) {
+                            val html = res.body?.string().orEmpty()
+                            Regex("\"INNERTUBE_CLIENT_VERSION\"\\s*:\\s*\"([\\d.]+)\"").find(html)
+                                ?.groupValues?.getOrNull(1)
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { sessionClientVersion = it }
+                            Regex("\"VISITOR_DATA\"\\s*:\\s*\"([^\"]+)\"").find(html)
+                                ?.groupValues?.getOrNull(1)
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { sessionVisitorData = it }
+                        }
                     }
+                }.onFailure {
+                    logWarn("ensureSession attempt ${attempt + 1} failed: ${it.message}")
                 }
-            }.onFailure {
-                logWarn("ensureSession failed: ${it.message}")
+                attempt++
             }
             sessionInitialized = true
         }
@@ -331,7 +335,6 @@ object YtMusicClient {
             collectSongs(json, results, mutableSetOf())
             if (results.isNotEmpty()) return@withContext results.take(limit)
         }
-        // Fallback: Piped search jika YouTube Music search gagal/diblokir
         val encoded = URLEncoder.encode(query, "UTF-8")
         for (instance in PIPED_INSTANCES) {
             val piped = getJson("$instance/search?q=$encoded&filter=music_songs") ?: continue
@@ -433,7 +436,7 @@ object YtMusicClient {
             val mime = normalizeMimeType(rawMime)
             if (!mime.startsWith("audio/")) continue
             val streamUrl = f.optString("url")
-            if (streamUrl.isBlank()) continue // Skip cipher/signatureCipher-only entries
+            if (streamUrl.isBlank()) continue
             val bitrate = f.optInt("bitrate", 0)
             val candidate = StreamResult(
                 url = streamUrl,
@@ -451,7 +454,6 @@ object YtMusicClient {
             }
         }
 
-        // Prioritize audio/mp4 (AAC, universally hardware-decoded on Android) ~128-192kbps, then highest remaining.
         fun List<Pair<Int, StreamResult>>.sortedForPlayback(): List<StreamResult> {
             return sortedByDescending { (br, _) ->
                 when {
@@ -465,7 +467,6 @@ object YtMusicClient {
         out.addAll(audioMp4.sortedForPlayback().take(2))
         out.addAll(audioOther.sortedForPlayback().take(2))
 
-        // HLS manifest (especially reliable on IOS client!)
         val hlsUrl = sd.optString("hlsManifestUrl")
         if (hlsUrl.isNotBlank()) {
             out.add(
@@ -481,7 +482,6 @@ object YtMusicClient {
             )
         }
 
-        // Last resort within this client: muxed progressive formats (audio+video MP4)
         val formats = sd.optJSONArray("formats") ?: JSONArray()
         for (i in 0 until formats.length()) {
             val f = formats.optJSONObject(i) ?: continue
@@ -599,38 +599,13 @@ object YtMusicClient {
 
             val clients = listOf(
                 ClientCfg(
-                    "ANDROID_VR",
-                    "${YT_API}player?prettyPrint=false",
-                    UA_ANDROID_VR,
-                    JSONObject()
-                        .put("context", JSONObject().put("client", JSONObject()
-                            .put("clientName", "ANDROID_VR")
-                            .put("clientVersion", "1.61.48")
-                            .put("deviceMake", "Oculus")
-                            .put("deviceModel", "Quest 3")
-                            .put("osName", "Android")
-                            .put("osVersion", "12L")
-                            .put("androidSdkVersion", 32)
-                            .put("hl", "en")
-                            .put("gl", "ID")))
-                        .put("videoId", videoId)
-                        .put("contentCheckOk", true)
-                        .put("racyCheckOk", true),
-                    mapOf(
-                        "X-Youtube-Client-Name" to "28",
-                        "X-Youtube-Client-Version" to "1.61.48",
-                        "X-Goog-Api-Format-Version" to "2"
-                    ) + visitorHeader,
-                    false
-                ),
-                ClientCfg(
                     "IOS",
                     "${YT_API}player?prettyPrint=false",
                     UA_IOS,
                     JSONObject()
                         .put("context", JSONObject().put("client", JSONObject()
                             .put("clientName", "IOS")
-                            .put("clientVersion", "20.10.4")
+                            .put("clientVersion", "20.11.3")
                             .put("deviceMake", "Apple")
                             .put("deviceModel", "iPhone16,2")
                             .put("osName", "iPhone")
@@ -643,7 +618,7 @@ object YtMusicClient {
                     mapOf(
                         "X-Ios-Bundle-Identifier" to "com.google.ios.youtube",
                         "X-Youtube-Client-Name" to "5",
-                        "X-Youtube-Client-Version" to "20.10.4"
+                        "X-Youtube-Client-Version" to "20.11.3"
                     ) + visitorHeader,
                     false
                 ),
@@ -654,7 +629,7 @@ object YtMusicClient {
                     JSONObject()
                         .put("context", JSONObject().put("client", JSONObject()
                             .put("clientName", "ANDROID_MUSIC")
-                            .put("clientVersion", "7.27.52")
+                            .put("clientVersion", "7.34.52")
                             .put("androidSdkVersion", 34)
                             .put("osName", "Android")
                             .put("osVersion", "14")
@@ -665,10 +640,35 @@ object YtMusicClient {
                         .put("racyCheckOk", true),
                     mapOf(
                         "X-Youtube-Client-Name" to "21",
-                        "X-Youtube-Client-Version" to "7.27.52",
+                        "X-Youtube-Client-Version" to "7.34.52",
                         "X-Goog-Api-Format-Version" to "2"
                     ) + visitorHeader,
                     true
+                ),
+                ClientCfg(
+                    "ANDROID_VR",
+                    "${YT_API}player?prettyPrint=false",
+                    UA_ANDROID_VR,
+                    JSONObject()
+                        .put("context", JSONObject().put("client", JSONObject()
+                            .put("clientName", "ANDROID_VR")
+                            .put("clientVersion", "1.65.2")
+                            .put("deviceMake", "Oculus")
+                            .put("deviceModel", "Quest 3")
+                            .put("osName", "Android")
+                            .put("osVersion", "12L")
+                            .put("androidSdkVersion", 32)
+                            .put("hl", "en")
+                            .put("gl", "ID")))
+                        .put("videoId", videoId)
+                        .put("contentCheckOk", true)
+                        .put("racyCheckOk", true),
+                    mapOf(
+                        "X-Youtube-Client-Name" to "28",
+                        "X-Youtube-Client-Version" to "1.65.2",
+                        "X-Goog-Api-Format-Version" to "2"
+                    ) + visitorHeader,
+                    false
                 ),
                 ClientCfg(
                     "ANDROID",
@@ -677,7 +677,7 @@ object YtMusicClient {
                     JSONObject()
                         .put("context", JSONObject().put("client", JSONObject()
                             .put("clientName", "ANDROID")
-                            .put("clientVersion", "20.10.38")
+                            .put("clientVersion", "20.11.37")
                             .put("androidSdkVersion", 34)
                             .put("osName", "Android")
                             .put("osVersion", "14")
@@ -688,7 +688,7 @@ object YtMusicClient {
                         .put("racyCheckOk", true),
                     mapOf(
                         "X-Youtube-Client-Name" to "3",
-                        "X-Youtube-Client-Version" to "20.10.38",
+                        "X-Youtube-Client-Version" to "20.11.37",
                         "X-Goog-Api-Format-Version" to "2"
                     ) + visitorHeader,
                     false
@@ -761,7 +761,6 @@ object YtMusicClient {
                     if (!seenUrls.add(cand.url)) continue
                     if (isStreamReachable(cand)) {
                         verified.add(cand)
-                        // Return quickly once we have at least 2 verified playable options (primary + backup)
                         if (verified.size >= 2) {
                             return@withContext verified to null
                         }
@@ -773,7 +772,6 @@ object YtMusicClient {
                 return@withContext verified to null
             }
 
-            // Secondary fallback: Piped public API (useful when YouTube flags client IP)
             val piped = resolveFromPiped(videoId)
             for (cand in piped) {
                 if (seenUrls.add(cand.url) && isStreamReachable(cand)) {
@@ -782,7 +780,6 @@ object YtMusicClient {
                 }
             }
 
-            // Tertiary fallback: Invidious public API
             val invidious = resolveFromInvidious(videoId)
             for (cand in invidious) {
                 if (seenUrls.add(cand.url) && isStreamReachable(cand)) {

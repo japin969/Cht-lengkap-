@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -51,11 +52,13 @@ fun MusicPlayerScreen(
     val position by viewModel.currentPosition.collectAsState()
     val duration by viewModel.duration.collectAsState()
     val isShuffle by viewModel.isShuffle.collectAsState()
-    val isRepeat by viewModel.isRepeat.collectAsState()
+    val repeatMode by viewModel.repeatMode.collectAsState()
     val lyrics by viewModel.lyrics.collectAsState()
     val isLyricsLoading by viewModel.isLyricsLoading.collectAsState()
+    val queue by viewModel.queue.collectAsState()
 
     var showLyrics by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
 
     val artScale by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.92f,
@@ -498,15 +501,41 @@ fun MusicPlayerScreen(
                     )
                 }
                 IconButton(onClick = { viewModel.onRepeatToggle() }) {
+                    val (icon, isActive) = when (repeatMode) {
+                        MusicViewModel.RepeatMode.OFF -> Icons.Rounded.Repeat to false
+                        MusicViewModel.RepeatMode.ALL -> Icons.Rounded.Repeat to true
+                        MusicViewModel.RepeatMode.ONE -> Icons.Rounded.RepeatOne to true
+                    }
                     Icon(
-                        imageVector = Icons.Rounded.Repeat,
-                        contentDescription = "Ulang",
-                        tint = if (isRepeat) AuralysAccent else AuralysTextSecondary,
+                        imageVector = icon,
+                        contentDescription = "Ulang: ${repeatMode.name}",
+                        tint = if (isActive) AuralysAccent else AuralysTextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                IconButton(onClick = { showQueue = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.QueueMusic,
+                        contentDescription = "Antrian",
+                        tint = AuralysTextSecondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
             }
         }
+    }
+    
+    // Queue Bottom Sheet
+    if (showQueue && queue.isNotEmpty()) {
+        QueueBottomSheet(
+            queue = queue,
+            currentSongId = currentSong.id,
+            onDismiss = { showQueue = false },
+            onSongClick = { song ->
+                viewModel.selectAndPlaySong(song)
+                showQueue = false
+            }
+        )
     }
 }
 
@@ -515,4 +544,130 @@ private fun formatTime(ms: Long): String {
     val min = totalSec / 60L
     val sec = totalSec % 60L
     return "%d:%02d".format(min, sec)
+}
+
+@Composable
+private fun QueueBottomSheet(
+    queue: List<Song>,
+    currentSongId: String,
+    onDismiss: () -> Unit,
+    onSongClick: (Song) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+            .clickable { onDismiss() }
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(AuralysBackground)
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .padding(bottom = 16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(48.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(AuralysOutline)
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 12.dp, bottom = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "ANTRIAN PUTAR (${queue.size})",
+                    fontFamily = SFProFontFamily,
+                    color = AuralysTextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(AuralysSurface)
+                        .border(0.75.dp, AuralysOutline, CircleShape)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Tutup",
+                        tint = AuralysTextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                androidx.compose.foundation.lazy.itemsIndexed(queue) { index, song ->
+                    val isCurrent = song.id == currentSongId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isCurrent) AuralysSurface else Color.Transparent)
+                            .clickable { onSongClick(song) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AsyncImage(
+                            model = song.coverUrl,
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AuralysSurface)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = song.title,
+                                fontFamily = SFProFontFamily,
+                                color = if (isCurrent) AuralysAccent else AuralysTextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = song.artist,
+                                fontFamily = SFProFontFamily,
+                                color = AuralysTextSecondary,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isCurrent) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = "Sedang diputar",
+                                tint = AuralysAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
