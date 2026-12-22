@@ -140,7 +140,7 @@ jobs:
             **/test-results/music_playback_logcat_*.txt
           retention-days: 30
 
-- name: Capture Logcat on Failure
+      - name: Capture Logcat on Failure
         if: failure()
         run: |
           timeout 30 adb logcat -d -s MusicPlayback:* MusicViewModel:* YtMusicClient:* > music_playback_failure_logcat.txt 2>&1 || true
