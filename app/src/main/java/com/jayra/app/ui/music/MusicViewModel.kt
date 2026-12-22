@@ -144,65 +144,69 @@ class MusicViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 val sessionToken = MusicPlaybackService.getSessionToken(getApplication())
-                mediaController = MediaController.Builder(getApplication(), sessionToken).build()
-                mediaControllerCallback = object : MediaController.Listener {
-                    override fun onPlaybackStateChanged(state: Int) {
-                        val stateName = when (state) {
-                            Player.STATE_IDLE -> "IDLE"
-                            Player.STATE_BUFFERING -> "BUFFERING"
-                            Player.STATE_READY -> "READY"
-                            Player.STATE_ENDED -> "ENDED"
-                            else -> "UNKNOWN($state)"
-                        }
-                        Log.d(PLAYBACK_TAG, "Controller onPlaybackStateChanged: $stateName")
-                        _isBuffering.value = state == Player.STATE_BUFFERING
-                        if (state == Player.STATE_READY) {
-                            _isBuffering.value = false
-                            _playbackError.value = null
-                            val d = mediaController?.playbackInfo?.duration ?: 0L
-                            if (d > 0L) {
-                                _duration.value = d
-                                JayraPlaybackBridge.durationMs = d
+                if (sessionToken != null) {
+                    mediaController = MediaController.Builder(getApplication(), sessionToken).build()
+                    mediaControllerCallback = object : MediaController.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            val stateName = when (playbackState) {
+                                Player.STATE_IDLE -> "IDLE"
+                                Player.STATE_BUFFERING -> "BUFFERING"
+                                Player.STATE_READY -> "READY"
+                                Player.STATE_ENDED -> "ENDED"
+                                else -> "UNKNOWN($playbackState)"
                             }
-                        } else if (state == Player.STATE_ENDED) {
-                            _isBuffering.value = false
-                            when (_repeatMode.value) {
-                                RepeatMode.ONE -> {
-                                    mediaController?.seekTo(0L)
-                                    mediaController?.play()
+                            Log.d(PLAYBACK_TAG, "Controller onPlaybackStateChanged: $stateName")
+                            _isBuffering.value = playbackState == Player.STATE_BUFFERING
+                            if (playbackState == Player.STATE_READY) {
+                                _isBuffering.value = false
+                                _playbackError.value = null
+                                val d = mediaController?.playbackInfo?.duration ?: 0L
+                                if (d > 0L) {
+                                    _duration.value = d
+                                    JayraPlaybackBridge.durationMs = d
                                 }
-                                RepeatMode.ALL, RepeatMode.OFF -> {
-                                    onNext()
+                            } else if (playbackState == Player.STATE_ENDED) {
+                                _isBuffering.value = false
+                                when (_repeatMode.value) {
+                                    RepeatMode.ONE -> {
+                                        mediaController?.seekTo(0L)
+                                        mediaController?.play()
+                                    }
+                                    RepeatMode.ALL, RepeatMode.OFF -> {
+                                        onNext()
+                                    }
                                 }
+                            } else if (playbackState == Player.STATE_IDLE) {
+                                _isBuffering.value = false
                             }
-                        } else if (state == Player.STATE_IDLE) {
-                            _isBuffering.value = false
+                        }
+
+                        override fun onIsPlayingChanged(playing: Boolean) {
+                            Log.d(PLAYBACK_TAG, "Controller onIsPlayingChanged: playing=$playing")
+                            _isPlaying.value = playing
+                            JayraPlaybackBridge.isPlaying = playing
+                            if (playing) {
+                                _isBuffering.value = false
+                                _playbackError.value = null
+                                startProgressTracking()
+                            } else {
+                                stopProgressTracking()
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            Log.e(PLAYBACK_TAG, "Controller onPlayerError: ${error.errorCodeName} - ${error.message}", error)
+                            handlePlayerError(error)
                         }
                     }
-
-                    override fun onIsPlayingChanged(playing: Boolean) {
-                        Log.d(PLAYBACK_TAG, "Controller onIsPlayingChanged: playing=$playing")
-                        _isPlaying.value = playing
-                        JayraPlaybackBridge.isPlaying = playing
-                        if (playing) {
-                            _isBuffering.value = false
-                            _playbackError.value = null
-                            startProgressTracking()
-                        } else {
-                            stopProgressTracking()
-                        }
-                    }
-
-                    override fun onPlayerError(error: PlaybackException) {
-                        Log.e(PLAYBACK_TAG, "Controller onPlayerError: ${error.errorCodeName} - ${error.message}", error)
-                        handlePlayerError(error)
-                    }
+                    mediaController?.addListener(mediaControllerCallback!!)
+                    controllerConnected = true
+                    Log.d(PLAYBACK_TAG, "MediaController connected")
+                } else {
+                    Log.w(PLAYBACK_TAG, "Session token not available yet, will retry")
                 }
-                mediaController?.addListener(mediaControllerCallback!!)
-                controllerConnected = true
-                Log.d(PLAYBACK_TAG, "MediaController connected")
             } catch (e: Exception) {
-                Log.w(PLAYBACK_TAG, "MediaController init failed: ${e.message}, using local ExoPlayer fallback")
+                Log.w(PLAYBACK_TAG, "MediaController init failed: ${e.message}")
                 controllerConnected = false
             }
         }
@@ -268,12 +272,12 @@ class MusicViewModel @JvmOverloads constructor(
             .build()
 
         if (controllerConnected && mediaController != null) {
-            mediaController?.setMediaItem(mediaItem)
+            mediaController?.setMediaItems(listOf(mediaItem))
             mediaController?.prepare()
             mediaController?.play()
             Log.d(PLAYBACK_TAG, "Service: playback started via MediaController sessionId=$playbackSessionId")
         } else {
-            Log.w(PLAYBACK_TAG, "MediaController not connected, local playback not implemented in this version")
+            Log.w(PLAYBACK_TAG, "MediaController not connected")
             _playbackError.value = "Koneksi ke pemutar media gagal. Coba lagi."
         }
     }
@@ -683,10 +687,5 @@ class MusicViewModel @JvmOverloads constructor(
         super.onCleared()
         Log.d(PLAYBACK_TAG, "onCleared sessionId=$playbackSessionId")
         releaseController()
-    }
-
-    companion object {
-        private const val TAG = "MusicViewModel"
-        const val PLAYBACK_TAG = "MusicPlayback"
     }
 }

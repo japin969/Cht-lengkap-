@@ -1,10 +1,11 @@
 package com.jayra.app.service
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Build
-import android.os.Bundle
 import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -19,19 +20,17 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionCommandGroup
-import androidx.media3.session.SessionResult
+import androidx.media.app.NotificationCompat
 import com.jayra.app.R
 import com.jayra.app.data.YtMusicClient
 import com.jayra.app.data.NetworkClient
 import com.jayra.app.ui.component.JayraPlaybackBridge
-import com.jayra.app.ui.music.MusicViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import java.util.concurrent.Executors
 
 @OptIn(UnstableApi::class)
 class MusicPlaybackService : MediaSessionService() {
@@ -196,7 +195,7 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     private fun playCandidate(result: YtMusicClient.StreamResult) {
-        Log.d(PLAYBACK_TAG, "Service playCandidate: client=${result.clientName} url=${result.url} sessionId=")
+        Log.d(PLAYBACK_TAG, "Service playCandidate: client=${result.clientName} url=${result.url}")
         exoPlayer?.let { player ->
             player.stop()
 
@@ -268,7 +267,7 @@ class MusicPlaybackService : MediaSessionService() {
         stopForeground(true)
     }
 
-    private fun createNotification(): android.app.Notification {
+    private fun createNotification(): Notification {
         val pendingIntent = PendingIntent.getActivity(
             this,
             0,
@@ -305,23 +304,23 @@ class MusicPlaybackService : MediaSessionService() {
             )
         )
 
-        return android.app.Notification.Builder(this, "media_playback")
+        return NotificationCompat.Builder(this, "media_playback")
             .setSmallIcon(R.drawable.ic_music)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
             .setLargeIcon(
-                android.graphics.BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
+                BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
             )
             .setContentIntent(pendingIntent)
             .addAction(android.R.drawable.ic_media_previous, "Previous", prevAction)
             .addAction(android.R.drawable.ic_media_pause, "Pause", playPauseAction)
             .addAction(android.R.drawable.ic_media_next, "Next", nextAction)
-            .setStyle(androidx.media.app.NotificationCompat.MediaStyle()
+            .setStyle(NotificationCompat.MediaStyle()
                 .setMediaSession(mediaSession!!.sessionToken)
                 .setShowActionsInCompactView(0, 1, 2))
-            .setPriority(android.app.Notification.PRIORITY_LOW)
-            .setCategory(android.app.Notification.CATEGORY_TRANSPORT)
-            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
+            .setPriority(Notification.PRIORITY_LOW)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .build()
     }
