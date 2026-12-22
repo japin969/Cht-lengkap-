@@ -97,12 +97,12 @@ tasks.withType<Test> {
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
-  // Exclude protolite-well-known-types globally - it duplicates protobuf-javalite
-  // classes (com.google.protobuf.DescriptorProtos etc.) with NewPipeExtractor's
-  // protobuf-javalite:4.35.0, which Rhino (JS engine) requires. Firebase is
-  // protobuf-compatible and uses protobuf-javalite as the single provider.
+  // Exclude protobuf-javalite globally: it duplicates DescriptorProtos with
+  // Firebase's protolite-well-known-types:18.0.1. Keep protolite as the single
+  // protobuf provider (Firestore needs com.google.rpc.Status / com.google.type.LatLng
+  // from protolite; NewPipeExtractor parses YouTube JSON, not protobuf at runtime).
   configurations.all {
-    exclude(group = "com.google.firebase", module = "protolite-well-known-types")
+    exclude(group = "com.google.protobuf", module = "protobuf-javalite")
   }
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

@@ -93,3 +93,23 @@
     @com.google.firebase.firestore.DocumentId <fields>;
     @com.google.firebase.firestore.IgnoreExtraProperties <methods>;
 }
+
+# 10. NewPipeExtractor / Rhino JS engine (org.mozilla.javascript) uses JDK
+# reflection (java.beans.Introspector/PropertyDescriptor/BeanInfo) and
+# javax.script.ScriptEngineFactory for its scripting layer. R8 strips these
+# by default in release, causing MissingClass errors at minify time.
+-keep class org.mozilla.javascript.** { *; }
+-dontwarn org.mozilla.javascript.**
+-keep class javax.script.** { *; }
+-keep class java.beans.** { *; }
+-keep class java.lang.reflect.** { *; }
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+
+# 11. Firebase Firestore protobuf well-known types (com.google.rpc.Status,
+# com.google.type.LatLng) are referenced reflectively by Firebase serialization
+# paths; keep them so R8 does not strip them from protolite-well-known-types.
+-keep class com.google.rpc.** { *; }
+-keep class com.google.type.** { *; }
+-dontwarn com.google.rpc.**
+-dontwarn com.google.type.
