@@ -9,11 +9,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import com.schabi.newpipe.extractor.NewPipe
+import com.schabi.newpipe.extractor.stream.StreamInfo
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 object YtMusicClient {
     private const val TAG = "YtMusicClient"
+    private const val PLAYBACK_TAG = "MusicPlayback"
     private const val MUSIC_API = "https://music.youtube.com/youtubei/v1/"
     private const val YT_API = "https://www.youtube.com/youtubei/v1/"
 
@@ -29,6 +32,8 @@ object YtMusicClient {
         "com.google.android.youtube/20.11.37 (Linux; U; Android 14; en_US; Pixel 8) gzip"
     private const val UA_TV =
         "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
+    private const val UA_VISIONOS =
+        "com.google.youtube.videocall/0.1.0 (Unknown; Unknown; Unknown)"
 
     private const val FALLBACK_WEB_REMIX_VERSION = "1.20260101.01.00"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
@@ -505,6 +510,57 @@ object YtMusicClient {
         return out to null
     }
 
+    /**
+     * Resolve stream candidates using NewPipeExtractor.
+     * NewPipeExtractor handles poToken/cipher/redirects automatically for YouTube
+     * audio-only streams and is the most stable path for YouTube Music.
+     * URLs returned by NewPipeExtractor are freshly generated and not cached,
+     * so they won't expire before playback.
+     */
+    private suspend fun resolveFromNewPipe(videoId: String): List<StreamResult> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<StreamResult>()
+        runCatching {
+            val extractor = if (videoId.startsWith("http")) videoId else "youtube:video:$videoId"
+            val streamInfo: StreamInfo = NewPipe.extract(extractor, StreamInfo::class.java)
+            val audioStreams = streamInfo.getAudioStreams().sortedByDescending { it.bitrate }
+            for (s in audioStreams) {
+                val url = s.streamUrl
+                if (url.isBlank()) continue
+                val mime = s.mimeType ?: "audio/mp4"
+                out.add(
+                    StreamResult(
+                        url = url,
+                        userAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36",
+                        needsMusicOrigin = false,
+                        headers = emptyMap(),
+                        mimeType = mime,
+                        isHls = false,
+                        clientName = "NEWPIKE"
+                    )
+                )
+            }
+            // HLS manifest
+            val hlsUrl = streamInfo.getHlsUrl()
+            if (hlsUrl.isNotBlank()) {
+                out.add(
+                    StreamResult(
+                        url = hlsUrl,
+                        userAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36",
+                        needsMusicOrigin = false,
+                        headers = emptyMap(),
+                        mimeType = "application/x-mpegURL",
+                        isHls = true,
+                        clientName = "NEWPIKE_HLS"
+                    )
+                )
+            }
+        }.onFailure {
+            Log.w(PLAYBACK_TAG, "NewPipeExtractor resolve failed for $videoId: ${it.message}")
+        }
+        Log.d(PLAYBACK_TAG, "NewPipeExtractor resolve for $videoId: ${out.size} candidates")
+        out
+    }
+
     private fun resolveFromPiped(videoId: String): List<StreamResult> {
         val out = mutableListOf<StreamResult>()
         for (instance in PIPED_INSTANCES) {
@@ -584,6 +640,28 @@ object YtMusicClient {
     suspend fun resolveStreamCandidates(videoId: String): Pair<List<StreamResult>, String?> =
         withContext(Dispatchers.IO) {
             ensureSession()
+            val verified = mutableListOf<StreamResult>()
+            val seenUrls = mutableSetOf<String>()
+            var lastReason: String? = null
+
+            // Priority 1: NewPipeExtractor (handles poToken/cipher/redirects automatically for YT Music)
+            val newPipeCands = resolveFromNewPipe(videoId)
+            Log.d(PLAYBACK_TAG, "NewPipeExtractor for $videoId: ${newPipeCands.size} raw candidates")
+            for (cand in newPipeCands) {
+                if (seenUrls.add(cand.url) && isStreamReachable(cand)) {
+                    verified.add(cand)
+                    if (verified.size >= 2) {
+                        Log.d(PLAYBACK_TAG, "NewPipeExtractor verified ${verified.size} for $videoId")
+                        return@withContext verified to null
+                    }
+                }
+            }
+            if (verified.isNotEmpty()) {
+                Log.d(PLAYBACK_TAG, "NewPipeExtractor path succeeded for $videoId: ${verified.size} verified candidates")
+                return@withContext verified to null
+            }
+            lastReason = "NewPipeExtractor failed"
+
             data class ClientCfg(
                 val name: String,
                 val url: String,
@@ -598,6 +676,29 @@ object YtMusicClient {
             } else emptyMap()
 
             val clients = listOf(
+                ClientCfg(
+                    "VISIONOS",
+                    "${YT_API}player?prettyPrint=false",
+                    UA_VISIONOS,
+                    JSONObject()
+                        .put("context", JSONObject().put("client", JSONObject()
+                            .put("clientName", "VISIONOS")
+                            .put("clientVersion", "0.1")
+                            .put("clientId", "101")
+                            .put("hl", "en")
+                            .put("gl", "ID")))
+                        .put("videoId", videoId)
+                        .put("contentCheckOk", true)
+                        .put("racyCheckOk", true),
+                    mapOf(
+                        "X-Youtube-Client-Name" to "55",
+                        "X-Youtube-Client-Version" to "0.1",
+                        "X-Youtube-Client-Id" to "101",
+                        "Origin" to "https://music.youtube.com",
+                        "Referer" to "https://music.youtube.com/"
+                    ) + visitorHeader,
+                    true
+                ),
                 ClientCfg(
                     "IOS",
                     "${YT_API}player?prettyPrint=false",
@@ -730,10 +831,6 @@ object YtMusicClient {
                     true
                 )
             )
-
-            val verified = mutableListOf<StreamResult>()
-            val seenUrls = mutableSetOf<String>()
-            var lastReason: String? = null
 
             for (cfg in clients) {
                 val (code, json) = postJsonWithCode(cfg.url, cfg.payload, cfg.ua, cfg.headers)

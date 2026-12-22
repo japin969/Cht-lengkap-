@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -179,7 +180,12 @@ class MusicViewModel @JvmOverloads constructor(
     private fun ensurePlayer(): ExoPlayer {
         exoPlayer?.let { return it }
 
+        // Ensure follow redirects is enabled so that 30x responses from YouTube
+        // are followed and the final stream URL is used.
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerHttpClient)
+            .setFollowRedirects(true)
+            .setConnectTimeout(15, TimeUnit.SECONDS)
+            .setReadTimeout(30, TimeUnit.SECONDS)
 
         val audioAttributes = AudioAttributes.Builder()
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -249,14 +255,47 @@ class MusicViewModel @JvmOverloads constructor(
                     }
                 })
                 exoPlayer = this
-                Log.d(PLAYBACK_TAG, "ExoPlayer created sessionId=$playbackSessionId")
+                Log.d(PLAYBACK_TAG, "ExoPlayer created sessionId=$playbackSessionId followRedirects=true")
             }
         return player
     }
 
     private fun handlePlayerError(error: PlaybackException) {
         Log.w(PLAYBACK_TAG, "handlePlayerError: ${error.errorCodeName} - ${error.message} candidates=${streamCandidates.size} currentIdx=$currentCandidateIndex sessionId=$playbackSessionId")
+
+        // Extract the HTTP status from the cause if available
+        val httpStatus = extractHttpStatus(error)
+        Log.w(PLAYBACK_TAG, "handlePlayerError: httpStatus=$httpStatus errorCodeName=${error.errorCodeName} sessionId=$playbackSessionId")
+
         _isPlaying.value = false
+
+        // 403 / IO_BAD_HTTP_STATUS: URL expired or poToken invalidated.
+        // Re-resolve the SAME track URL fresh and retry once.
+        if (httpStatus == 403 || error.errorCodeName == "IO_BAD_HTTP_STATUS" || error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
+            val current = _currentSong.value
+            if (current != null) {
+                Log.w(PLAYBACK_TAG, "handlePlayerError: 403 detected, re-resolving stream for ${current.id} sessionId=$playbackSessionId")
+                resolveJob?.cancel()
+                _isBuffering.value = true
+                resolveJob = viewModelScope.launch {
+                    val (candidates, reason) = YtMusicClient.resolveStreamCandidates(current.id)
+                    if (sessionId != playbackSessionId) return@launch
+                    if (candidates.isNotEmpty()) {
+                        Log.d(PLAYBACK_TAG, "handlePlayerError: re-resolve success ${candidates.size} candidates sessionId=$playbackSessionId")
+                        streamCandidates = candidates
+                        currentCandidateIndex = 0
+                        hasTriedSearchFallback = false
+                        playCandidate(candidates[0])
+                    } else {
+                        _isBuffering.value = false
+                        Log.e(PLAYBACK_TAG, "handlePlayerError: re-resolve failed sessionId=$playbackSessionId reason=$reason")
+                        handlePlayerError(error) // fall through to candidate/search fallback
+                    }
+                }
+                return
+            }
+        }
+
         val nextIndex = currentCandidateIndex + 1
         if (nextIndex < streamCandidates.size) {
             currentCandidateIndex = nextIndex
@@ -275,6 +314,26 @@ class MusicViewModel @JvmOverloads constructor(
 
         _isBuffering.value = false
         _playbackError.value = "Gagal memutar audio (${error.errorCodeName}). Ketuk coba lagi."
+    }
+
+    /**
+     * Extract the HTTP status code from a PlaybackException if it is embedded
+     * in the cause chain (e.g. HttpDataSource.HttpResponseException).
+     */
+    private fun extractHttpStatus(error: PlaybackException): Int? {
+        var cause: Throwable? = error
+        var depth = 0
+        while (cause != null && depth < 10) {
+            if (cause is androidx.media3.datasource.HttpDataSource.HttpResponseException) {
+                return cause.responseCode
+            }
+            cause = cause.cause
+            depth++
+        }
+        // Fallback: scan message for "HTTP <code>"
+        val msg = error.message ?: return null
+        val regex = Regex("HTTP\\s+(\\d{3})")
+        return regex.find(msg)?.groupValues?.get(1)?.toIntOrNull()
     }
 
     fun onSearchQueryChange(query: String) {

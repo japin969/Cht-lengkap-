@@ -47,6 +47,7 @@ firebaseCrashlytics = "3.0.7"
 credentials = "1.5.0"
 googleid = "1.1.1"
 timber = "5.0.1"
+newPipeExtractor = "0.26.3"
 
 
 [libraries]
@@ -112,6 +113,7 @@ androidx-credentials = { group = "androidx.credentials", name = "credentials", v
 androidx-credentials-play-services = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "timber" }
+newpipe-extractor = { group = "com.github.teamnewpipe", name = "NewPipeExtractor", version.ref = "newPipeExtractor" }
 
 
 [plugins]
