@@ -24,7 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -184,8 +183,6 @@ class MusicViewModel @JvmOverloads constructor(
         // OkHttpDataSource.Factory wraps our OkHttpClient which follows redirects
         // by default (OkHttpClient.Builder.followRedirects defaults to true).
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerHttpClient)
-            .setConnectTimeout(15, TimeUnit.SECONDS)
-            .setReadTimeout(30, TimeUnit.SECONDS)
 
         val audioAttributes = AudioAttributes.Builder()
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
