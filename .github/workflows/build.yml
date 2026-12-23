@@ -119,13 +119,26 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           emulator-boot-timeout: 600
           script: |
-            # android-emulator-runner already boots the emulator and waits for it.
             # Restart adb server so Gradle's device discovery sees the emulator.
             adb kill-server 2>/dev/null || true
             adb start-server 2>/dev/null || true
-            adb wait-for-device
-            adb shell input keyevent 82 2>/dev/null || true
-            adb shell wm dismiss-keyguard 2>/dev/null || true
+            # POSIX-safe wait: loop until the device is ONLINE (not offline) and booted.
+            n=0
+            while [ $n -lt 60 ]; do
+              state=$(adb devices | grep emulator-5554 | awk '{print $2}')
+              if [ "$state" = "device" ]; then
+                booted=$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+                if [ "$booted" = "1" ]; then
+                  echo "Device ready and booted."
+                  break
+                fi
+              else
+                echo "Device $state, re-connecting... ($n)"
+                adb reconnect offline 2>/dev/null || true
+              fi
+              n=$((n+1))
+              sleep 3
+            done
             adb devices
             ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.jayra.app.ui.music.MusicPlaybackTest --max-workers=1
 
