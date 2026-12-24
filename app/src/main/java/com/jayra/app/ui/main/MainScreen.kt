@@ -492,7 +492,7 @@ fun MainScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     coil.compose.AsyncImage(
-                                        model = song.thumbnailUrl,
+                                        model = song.coverUrl,
                                         contentDescription = song.title,
                                         modifier = Modifier
                                             .size(34.dp)
@@ -521,7 +521,9 @@ fun MainScreen(
                                         modifier = Modifier.size(32.dp)
                                     ) {
                                         Icon(
-                                            imageVector = if (miniPlaying) androidx.compose.material.icons.Icons.Rounded.Pause else androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                                            painter = androidx.compose.ui.res.painterResource(
+                                                if (miniPlaying) com.jayra.app.R.drawable.ic_ios_pause else com.jayra.app.R.drawable.ic_ios_play
+                                            ),
                                             contentDescription = "Play/Pause",
                                             tint = Color(0xFFD95D29),
                                             modifier = Modifier.size(20.dp)
@@ -1680,7 +1682,7 @@ fun LiquidNavBarRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Rounded.Search,
+                    painter = androidx.compose.ui.res.painterResource(com.jayra.app.R.drawable.ic_ios_search),
                     contentDescription = "Search",
                     tint = Color.White,
                     modifier = Modifier.size(22.dp)

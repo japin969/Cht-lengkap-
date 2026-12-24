@@ -687,6 +687,10 @@ class MusicViewModel @JvmOverloads constructor(
         return if (searchSongs.isNotEmpty()) searchSongs else _quickPicks.value
     }
 
+    fun togglePlayPause() {
+        if (_isPlaying.value) exoPlayer?.pause() else exoPlayer?.play()
+    }
+
     fun onNext() {
         val currentQueue = _queue.value
         if (currentQueue.isEmpty()) return

@@ -292,8 +292,8 @@ object YtMusicClient {
         val title = parseRunsText(renderer.optJSONObject("title")?.optJSONArray("runs"))
         if (title.isBlank()) return null
         val subtitle = parseRunsText(renderer.optJSONObject("subtitle")?.optJSONArray("runs"))
-        if (subtitle.equals("Episode", ignoreCase = true) || subtitle.contains("Podcast", ignoreCase = true)) return null
             .split("•").firstOrNull()?.trim().orEmpty()
+        if (subtitle.equals("Episode", ignoreCase = true) || subtitle.contains("Podcast", ignoreCase = true)) return null
         val thumb = bestThumb(renderer.optJSONObject("thumbnailRenderer"))
         return Song(
             id = videoId,
@@ -1026,7 +1026,7 @@ object YtMusicClient {
             val headers = mapOf(
                 "Origin" to "https://music.youtube.com",
                 "X-Youtube-Client-Name" to "67",
-                "X-Youtube-Client-Version" to CLIENT_VERSION
+                "X-Youtube-Client-Version" to "1.20241118.01.00"
             )
             val nextBody = JSONObject()
                 .put("context", webRemixContext())
