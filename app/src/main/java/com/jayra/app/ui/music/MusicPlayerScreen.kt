@@ -32,13 +32,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.jayra.app.data.Song
-import com.jayra.app.ui.theme.AuralysAccent
-import com.jayra.app.ui.theme.AuralysBackground
-import com.jayra.app.ui.theme.AuralysOutline
-import com.jayra.app.ui.theme.AuralysPill
-import com.jayra.app.ui.theme.AuralysSurface
-import com.jayra.app.ui.theme.AuralysTextPrimary
-import com.jayra.app.ui.theme.AuralysTextSecondary
+import com.jayra.app.ui.theme.JayraAccent
+import com.jayra.app.ui.theme.JayraBackground
+import com.jayra.app.ui.theme.JayraOutline
+import com.jayra.app.ui.theme.JayraPill
+import com.jayra.app.ui.theme.JayraSurface
+import com.jayra.app.ui.theme.JayraTextPrimary
+import com.jayra.app.ui.theme.JayraTextSecondary
 import com.jayra.app.ui.theme.SFProFontFamily
 
 @Composable
@@ -75,7 +75,7 @@ fun MusicPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AuralysBackground)
+            .background(JayraBackground)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -93,7 +93,7 @@ fun MusicPlayerScreen(
                     .width(42.dp)
                     .height(5.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(AuralysOutline)
+                    .background(JayraOutline)
                     .clickable { onDismiss() }
             )
 
@@ -109,15 +109,15 @@ fun MusicPlayerScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(AuralysSurface)
-                        .border(0.75.dp, AuralysOutline, CircleShape)
+                        .background(JayraSurface)
+                        .border(0.75.dp, JayraOutline, CircleShape)
                         .clickable { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Tutup",
-                        tint = AuralysTextPrimary,
+                        tint = JayraTextPrimary,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -125,7 +125,7 @@ fun MusicPlayerScreen(
                     Text(
                         text = "SEDANG DIPUTAR",
                         fontFamily = SFProFontFamily,
-                        color = AuralysAccent,
+                        color = JayraAccent,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp
@@ -133,7 +133,7 @@ fun MusicPlayerScreen(
                     Text(
                         text = currentSong.artist,
                         fontFamily = SFProFontFamily,
-                        color = AuralysTextSecondary,
+                        color = JayraTextSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -144,10 +144,10 @@ fun MusicPlayerScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(if (showLyrics) AuralysAccent else AuralysSurface)
+                        .background(if (showLyrics) JayraAccent else JayraSurface)
                         .border(
                             0.75.dp,
-                            if (showLyrics) AuralysAccent else AuralysOutline,
+                            if (showLyrics) JayraAccent else JayraOutline,
                             CircleShape
                         )
                         .clickable { showLyrics = !showLyrics },
@@ -156,7 +156,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.Lyrics,
                         contentDescription = "Lirik",
-                        tint = AuralysTextPrimary,
+                        tint = JayraTextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -186,14 +186,14 @@ fun MusicPlayerScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(24.dp))
-                            .background(AuralysSurface)
-                            .border(1.dp, AuralysOutline, RoundedCornerShape(24.dp))
+                            .background(JayraSurface)
+                            .border(1.dp, JayraOutline, RoundedCornerShape(24.dp))
                             .padding(horizontal = 20.dp)
                     ) {
                         when {
                             isLyricsLoading -> {
                                 CircularProgressIndicator(
-                                    color = AuralysAccent,
+                                    color = JayraAccent,
                                     strokeWidth = 2.5.dp,
                                     modifier = Modifier
                                         .size(30.dp)
@@ -204,7 +204,7 @@ fun MusicPlayerScreen(
                                 Text(
                                     text = "Lirik tidak tersedia untuk lagu ini",
                                     fontFamily = SFProFontFamily,
-                                    color = AuralysTextSecondary,
+                                    color = JayraTextSecondary,
                                     fontSize = 16.sp,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.align(Alignment.Center)
@@ -221,7 +221,7 @@ fun MusicPlayerScreen(
                                         Text(
                                             text = line.text,
                                             fontFamily = SFProFontFamily,
-                                            color = if (isActive) AuralysAccent else AuralysTextSecondary.copy(alpha = 0.6f),
+                                            color = if (isActive) JayraAccent else JayraTextSecondary.copy(alpha = 0.6f),
                                             fontSize = if (isActive) 24.sp else 19.sp,
                                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
                                             lineHeight = if (isActive) 32.sp else 26.sp,
@@ -245,8 +245,8 @@ fun MusicPlayerScreen(
                             .aspectRatio(1f)
                             .scale(artScale)
                             .clip(RoundedCornerShape(24.dp))
-                            .background(AuralysSurface)
-                            .border(1.dp, AuralysOutline, RoundedCornerShape(24.dp))
+                            .background(JayraSurface)
+                            .border(1.dp, JayraOutline, RoundedCornerShape(24.dp))
                     )
                 }
             }
@@ -257,8 +257,8 @@ fun MusicPlayerScreen(
                         .fillMaxWidth()
                         .padding(top = 14.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(AuralysSurface)
-                        .border(1.dp, AuralysAccent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .background(JayraSurface)
+                        .border(1.dp, JayraAccent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -266,7 +266,7 @@ fun MusicPlayerScreen(
                     Text(
                         text = playbackError ?: "",
                         fontFamily = SFProFontFamily,
-                        color = AuralysTextPrimary,
+                        color = JayraTextPrimary,
                         fontSize = 12.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -276,14 +276,14 @@ fun MusicPlayerScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(AuralysAccent)
+                            .background(JayraAccent)
                             .clickable { viewModel.retryPlayback() }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "Coba Lagi",
                             fontFamily = SFProFontFamily,
-                            color = AuralysTextPrimary,
+                            color = JayraTextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -302,7 +302,7 @@ fun MusicPlayerScreen(
                     Text(
                         text = currentSong.title,
                         fontFamily = SFProFontFamily,
-                        color = AuralysTextPrimary,
+                        color = JayraTextPrimary,
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.4).sp,
@@ -313,7 +313,7 @@ fun MusicPlayerScreen(
                     Text(
                         text = currentSong.artist,
                         fontFamily = SFProFontFamily,
-                        color = AuralysTextSecondary,
+                        color = JayraTextSecondary,
                         fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -323,15 +323,15 @@ fun MusicPlayerScreen(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(AuralysPill)
-                        .border(0.75.dp, AuralysOutline, CircleShape)
+                        .background(JayraPill)
+                        .border(0.75.dp, JayraOutline, CircleShape)
                         .clickable { showLyrics = !showLyrics },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreHoriz,
                         contentDescription = null,
-                        tint = AuralysTextPrimary,
+                        tint = JayraTextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -339,7 +339,7 @@ fun MusicPlayerScreen(
 
             Spacer(Modifier.height(22.dp))
 
-            // Auralys Progress Bar (#38383A track, #FA2D48 fill, White thumb)
+            // Jayra Progress Bar (#38383A track, #FA2D48 fill, White thumb)
             val progress = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
             BoxWithConstraints(
                 modifier = Modifier
@@ -368,14 +368,14 @@ fun MusicPlayerScreen(
                         .fillMaxWidth()
                         .height(5.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(AuralysOutline)
+                        .background(JayraOutline)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(3.dp))
-                            .background(AuralysAccent)
+                            .background(JayraAccent)
                     )
                 }
                 Box(
@@ -383,7 +383,7 @@ fun MusicPlayerScreen(
                         .offset(x = (maxWidth * progress) - 6.dp)
                         .size(12.dp)
                         .clip(CircleShape)
-                        .background(AuralysTextPrimary)
+                        .background(JayraTextPrimary)
                 )
             }
 
@@ -394,14 +394,14 @@ fun MusicPlayerScreen(
                 Text(
                     text = formatTime(position),
                     fontFamily = SFProFontFamily,
-                    color = AuralysTextSecondary,
+                    color = JayraTextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = if (duration > 0L) "-${formatTime((duration - position).coerceAtLeast(0L))}" else "--:--",
                     fontFamily = SFProFontFamily,
-                    color = AuralysTextSecondary,
+                    color = JayraTextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -409,7 +409,7 @@ fun MusicPlayerScreen(
 
             Spacer(Modifier.height(22.dp))
 
-            // Main Controls — Apple/Auralys Red Play/Pause circle
+            // Main Controls — Apple/Jayra Red Play/Pause circle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -422,7 +422,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Sebelumnya",
-                        tint = AuralysTextPrimary,
+                        tint = JayraTextPrimary,
                         modifier = Modifier.size(38.dp)
                     )
                 }
@@ -431,7 +431,7 @@ fun MusicPlayerScreen(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(AuralysAccent)
+                        .background(JayraAccent)
                         .clickable {
                             if (!playbackError.isNullOrBlank()) viewModel.retryPlayback()
                             else viewModel.onPlayPauseClick()
@@ -440,7 +440,7 @@ fun MusicPlayerScreen(
                 ) {
                     if (isBuffering) {
                         CircularProgressIndicator(
-                            color = AuralysTextPrimary,
+                            color = JayraTextPrimary,
                             strokeWidth = 3.dp,
                             modifier = Modifier.size(30.dp)
                         )
@@ -452,7 +452,7 @@ fun MusicPlayerScreen(
                                 else -> Icons.Rounded.PlayArrow
                             },
                             contentDescription = "Play/Pause",
-                            tint = AuralysTextPrimary,
+                            tint = JayraTextPrimary,
                             modifier = Modifier.size(40.dp)
                         )
                     }
@@ -465,7 +465,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Berikutnya",
-                        tint = AuralysTextPrimary,
+                        tint = JayraTextPrimary,
                         modifier = Modifier.size(38.dp)
                     )
                 }
@@ -479,8 +479,8 @@ fun MusicPlayerScreen(
                     .fillMaxWidth()
                     .padding(bottom = 18.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(AuralysSurface)
-                    .border(1.dp, AuralysOutline, RoundedCornerShape(22.dp))
+                    .background(JayraSurface)
+                    .border(1.dp, JayraOutline, RoundedCornerShape(22.dp))
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
@@ -489,7 +489,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.ChatBubbleOutline,
                         contentDescription = "Lirik",
-                        tint = if (showLyrics) AuralysAccent else AuralysTextSecondary,
+                        tint = if (showLyrics) JayraAccent else JayraTextSecondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -497,7 +497,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = "Acak",
-                        tint = if (isShuffle) AuralysAccent else AuralysTextSecondary,
+                        tint = if (isShuffle) JayraAccent else JayraTextSecondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -510,7 +510,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = icon,
                         contentDescription = "Ulang: ${repeatMode.name}",
-                        tint = if (isActive) AuralysAccent else AuralysTextSecondary,
+                        tint = if (isActive) JayraAccent else JayraTextSecondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -518,7 +518,7 @@ fun MusicPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.QueueMusic,
                         contentDescription = "Antrian",
-                        tint = AuralysTextSecondary,
+                        tint = JayraTextSecondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -566,7 +566,7 @@ private fun QueueBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(AuralysBackground)
+                .background(JayraBackground)
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .padding(bottom = 16.dp)
         ) {
@@ -575,7 +575,7 @@ private fun QueueBottomSheet(
                     .width(48.dp)
                     .height(5.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(AuralysOutline)
+                    .background(JayraOutline)
                     .align(Alignment.CenterHorizontally)
                     .padding(top = 12.dp, bottom = 8.dp)
             )
@@ -589,7 +589,7 @@ private fun QueueBottomSheet(
                 Text(
                     text = "ANTRIAN PUTAR (${queue.size})",
                     fontFamily = SFProFontFamily,
-                    color = AuralysTextPrimary,
+                    color = JayraTextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -597,15 +597,15 @@ private fun QueueBottomSheet(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(AuralysSurface)
-                        .border(0.75.dp, AuralysOutline, CircleShape)
+                        .background(JayraSurface)
+                        .border(0.75.dp, JayraOutline, CircleShape)
                         .clickable { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Tutup",
-                        tint = AuralysTextPrimary,
+                        tint = JayraTextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -623,7 +623,7 @@ private fun QueueBottomSheet(
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (isCurrent) AuralysSurface else Color.Transparent)
+                            .background(if (isCurrent) JayraSurface else Color.Transparent)
                             .clickable { onSongClick(song) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -635,14 +635,14 @@ private fun QueueBottomSheet(
                             modifier = Modifier
                                 .size(52.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(AuralysSurface)
+                                .background(JayraSurface)
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = song.title,
                                 fontFamily = SFProFontFamily,
-                                color = if (isCurrent) AuralysAccent else AuralysTextPrimary,
+                                color = if (isCurrent) JayraAccent else JayraTextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
@@ -652,7 +652,7 @@ private fun QueueBottomSheet(
                             Text(
                                 text = song.artist,
                                 fontFamily = SFProFontFamily,
-                                color = AuralysTextSecondary,
+                                color = JayraTextSecondary,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -662,7 +662,7 @@ private fun QueueBottomSheet(
                             Icon(
                                 imageVector = Icons.Rounded.GraphicEq,
                                 contentDescription = "Sedang diputar",
-                                tint = AuralysAccent,
+                                tint = JayraAccent,
                                 modifier = Modifier.size(22.dp)
                             )
                         }

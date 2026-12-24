@@ -24,12 +24,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jayra.app.ui.component.JayraPlaybackBridge
-import com.jayra.app.ui.theme.AuralysAccent
-import com.jayra.app.ui.theme.AuralysOutline
-import com.jayra.app.ui.theme.AuralysPill
-import com.jayra.app.ui.theme.AuralysSurface
-import com.jayra.app.ui.theme.AuralysTextPrimary
-import com.jayra.app.ui.theme.AuralysTextSecondary
+import com.jayra.app.ui.theme.JayraAccent
+import com.jayra.app.ui.theme.JayraOutline
+import com.jayra.app.ui.theme.JayraPill
+import com.jayra.app.ui.theme.JayraSurface
+import com.jayra.app.ui.theme.JayraTextPrimary
+import com.jayra.app.ui.theme.JayraTextSecondary
 import com.jayra.app.ui.theme.SFProFontFamily
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -111,20 +111,20 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
             Text(
                 text = dateStr,
                 fontFamily = SFProFontFamily,
-                color = AuralysTextPrimary.copy(alpha = 0.85f),
+                color = JayraTextPrimary.copy(alpha = 0.85f),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium
             )
             Text(
                 text = timeStr,
                 fontFamily = SFProFontFamily,
-                color = AuralysTextPrimary,
+                color = JayraTextPrimary,
                 fontSize = 72.sp,
                 fontWeight = FontWeight.Thin
             )
         }
 
-        // 3 Baris Synced Lyrics + Flat Dark Auralys Media Card (NO blur)
+        // 3 Baris Synced Lyrics + Flat Dark Jayra Media Card (NO blur)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -140,7 +140,7 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                     Text(
                         text = lyricPrev,
                         fontFamily = SFProFontFamily,
-                        color = AuralysTextSecondary.copy(alpha = 0.6f),
+                        color = JayraTextSecondary.copy(alpha = 0.6f),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -148,9 +148,9 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                     )
                 }
                 Text(
-                    text = lyricCurrent.ifBlank { title.ifBlank { "Putar lagu di Auralys Music" } },
+                    text = lyricCurrent.ifBlank { title.ifBlank { "Putar lagu di Jayra Music" } },
                     fontFamily = SFProFontFamily,
-                    color = AuralysTextPrimary,
+                    color = JayraTextPrimary,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
@@ -160,7 +160,7 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                     Text(
                         text = lyricNext,
                         fontFamily = SFProFontFamily,
-                        color = AuralysTextSecondary.copy(alpha = 0.6f),
+                        color = JayraTextSecondary.copy(alpha = 0.6f),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -174,8 +174,8 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(AuralysSurface.copy(alpha = 0.94f))
-                    .border(1.dp, AuralysOutline, RoundedCornerShape(24.dp))
+                    .background(JayraSurface.copy(alpha = 0.94f))
+                    .border(1.dp, JayraOutline, RoundedCornerShape(24.dp))
                     .padding(16.dp)
             ) {
                 Row(
@@ -186,17 +186,17 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(AuralysPill),
+                            .background(JayraPill),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "♪", color = AuralysAccent, fontSize = 22.sp)
+                        Text(text = "♪", color = JayraAccent, fontSize = 22.sp)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = title.ifBlank { "Auralys Music" },
+                            text = title.ifBlank { "Jayra Music" },
                             fontFamily = SFProFontFamily,
-                            color = AuralysTextPrimary,
+                            color = JayraTextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -205,7 +205,7 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                         Text(
                             text = artist.ifBlank { "YouTube Music" },
                             fontFamily = SFProFontFamily,
-                            color = AuralysTextSecondary,
+                            color = JayraTextSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -214,7 +214,7 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                     Text(
                         text = if (isPlaying) "ılıl" else "•••",
                         fontFamily = SFProFontFamily,
-                        color = AuralysAccent,
+                        color = JayraAccent,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -229,7 +229,7 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                 ) {
                     Text(
                         text = "⏮",
-                        color = AuralysTextPrimary,
+                        color = JayraTextPrimary,
                         fontSize = 22.sp,
                         modifier = Modifier
                             .clip(CircleShape)
@@ -240,20 +240,20 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(AuralysAccent)
+                            .background(JayraAccent)
                             .clickable { JayraPlaybackBridge.onTogglePlayPause?.invoke() },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (isPlaying) "❚❚" else "▶",
-                            color = AuralysTextPrimary,
+                            color = JayraTextPrimary,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
                         text = "⏭",
-                        color = AuralysTextPrimary,
+                        color = JayraTextPrimary,
                         fontSize = 22.sp,
                         modifier = Modifier
                             .clip(CircleShape)
@@ -267,7 +267,7 @@ private fun JayraLockScreenUi(onDismiss: () -> Unit) {
             Text(
                 text = "Ketuk untuk tutup",
                 fontFamily = SFProFontFamily,
-                color = AuralysTextSecondary,
+                color = JayraTextSecondary,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier

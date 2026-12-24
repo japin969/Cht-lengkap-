@@ -18,7 +18,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:scaleType="centerCrop"
-            android:src="@android:drawable/ic_media_play" />
+            android:src="@drawable/ic_ios_play" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -33,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Jayra Music"
+                android:text="Music"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -55,7 +55,7 @@
             android:layout_height="34dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="Prev"
-            android:src="@android:drawable/ic_media_previous"
+            android:src="@drawable/ic_ios_prev"
             android:tint="#FFFFFF" />
 
         <ImageButton
@@ -65,7 +65,7 @@
             android:layout_marginHorizontal="2dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="Play/Pause"
-            android:src="@android:drawable/ic_media_pause"
+            android:src="@drawable/ic_ios_pause"
             android:tint="#D95D29" />
 
         <ImageButton
@@ -74,7 +74,7 @@
             android:layout_height="34dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="Next"
-            android:src="@android:drawable/ic_media_next"
+            android:src="@drawable/ic_ios_next"
             android:tint="#FFFFFF" />
     </LinearLayout>
 

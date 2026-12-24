@@ -123,7 +123,7 @@ fun Modifier.iosSpringClickable(
             dampingRatio = 0.80f,
             stiffness = Spring.StiffnessMediumLow
         ),
-        label = "auralyse_spring_scale"
+        label = "jayrae_spring_scale"
     )
     this
         .graphicsLayer {
@@ -144,11 +144,11 @@ fun Modifier.iosSpringClickable(
 }
 
 @Composable
-fun AuralyseShimmerBox(
+fun JayraeShimmerBox(
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(16.dp)
 ) {
-    val transition = rememberInfiniteTransition(label = "auralyse_shimmer")
+    val transition = rememberInfiniteTransition(label = "jayrae_shimmer")
     val translateAnim by transition.animateFloat(
         initialValue = 0f,
         targetValue = 900f,

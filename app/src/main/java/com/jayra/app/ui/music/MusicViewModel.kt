@@ -1,27 +1,3 @@
-
-    private val _trendingCharts = kotlinx.coroutines.flow.MutableStateFlow<List<CatalogTrackMeta>>(emptyList())
-    val trendingCharts: kotlinx.coroutines.flow.StateFlow<List<CatalogTrackMeta>> = _trendingCharts
-
-    private val _topArtists = kotlinx.coroutines.flow.MutableStateFlow<List<CatalogArtistMeta>>(emptyList())
-    val topArtists: kotlinx.coroutines.flow.StateFlow<List<CatalogArtistMeta>> = _topArtists
-
-    fun loadCatalogHome() {
-        viewModelScope.launch {
-            runCatching { MetadataCatalogClient.fetchTrendingCharts(15) }
-                .onSuccess { if (it.isNotEmpty()) _trendingCharts.value = it }
-            runCatching { MetadataCatalogClient.fetchTopArtists(12) }
-                .onSuccess { if (it.isNotEmpty()) _topArtists.value = it }
-        }
-    }
-
-    fun playFromCatalog(title: String, artist: String) {
-        viewModelScope.launch {
-            val q = "$title $artist".trim()
-            val results = runCatching { YtMusicClient.search(q) }.getOrNull().orEmpty()
-            val best = results.firstOrNull() ?: return@launch
-            play(best)
-        }
-    }
 package com.jayra.app.ui.music
 
 import android.app.Application
@@ -71,6 +47,30 @@ sealed interface MusicUiState {
 class MusicViewModel @JvmOverloads constructor(
     application: Application,
 ) : AndroidViewModel(application) {
+    private val _trendingCharts = MutableStateFlow<List<CatalogTrackMeta>>(emptyList())
+    val trendingCharts: StateFlow<List<CatalogTrackMeta>> = _trendingCharts.asStateFlow()
+
+    private val _topArtists = MutableStateFlow<List<CatalogArtistMeta>>(emptyList())
+    val topArtists: StateFlow<List<CatalogArtistMeta>> = _topArtists.asStateFlow()
+
+    fun loadCatalogHome() {
+        viewModelScope.launch {
+            runCatching { MetadataCatalogClient.fetchTrendingCharts(15) }
+                .onSuccess { if (it.isNotEmpty()) _trendingCharts.value = it }
+            runCatching { MetadataCatalogClient.fetchTopArtists(12) }
+                .onSuccess { if (it.isNotEmpty()) _topArtists.value = it }
+        }
+    }
+
+    fun playFromCatalog(title: String, artist: String) {
+        viewModelScope.launch {
+            val q = "$title $artist".trim()
+            val results = runCatching { YtMusicClient.searchSongs(q) }.getOrNull().orEmpty()
+            val best = results.firstOrNull() ?: return@launch
+            playSong(best)
+        }
+    }
+
 
     companion object {
         private const val TAG = "MusicViewModel"

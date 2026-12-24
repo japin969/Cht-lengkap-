@@ -458,9 +458,9 @@ fun MainScreen(
                         .padding(top = 2.dp)
                 ) {
                     IosDynamicIslandPlayer(
-                        providerName = "Auralys Music",
+                        providerName = "Jayra Music",
                         episodeLabel = islandMusicSong?.title ?: "",
-                        accentColor = com.jayra.app.ui.theme.AuralysAccent,
+                        accentColor = com.jayra.app.ui.theme.JayraAccent,
                         hasPrev = true,
                         hasNext = true,
                         onPrev = { sharedMusicViewModel.onPrev() },
@@ -630,7 +630,7 @@ private fun JayraInAppPipOverlay(modifier: Modifier = Modifier) {
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color.Black)
-                .border(1.dp, com.jayra.app.ui.theme.AuralysOutline, RoundedCornerShape(20.dp))
+                .border(1.dp, com.jayra.app.ui.theme.JayraOutline, RoundedCornerShape(20.dp))
         ) {
             JayraCustomExoPlayer(
                 videoUrl = session.videoUrl,
@@ -669,10 +669,10 @@ fun JayraBottomNavigationBar(
     modifier: Modifier = Modifier
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val barBgColor = if (isDark) com.jayra.app.ui.theme.AuralysSurface else Color.White
-    val dividerColor = if (isDark) com.jayra.app.ui.theme.AuralysOutline else JayraSeparatorLight
-    val activeAccent = if (isDark) com.jayra.app.ui.theme.AuralysAccent else JayraBlue
-    val inactiveColor = if (isDark) com.jayra.app.ui.theme.AuralysTextSecondary else JayraSubtext
+    val barBgColor = if (isDark) com.jayra.app.ui.theme.JayraSurface else Color.White
+    val dividerColor = if (isDark) com.jayra.app.ui.theme.JayraOutline else JayraSeparatorLight
+    val activeAccent = if (isDark) com.jayra.app.ui.theme.JayraAccent else JayraBlue
+    val inactiveColor = if (isDark) com.jayra.app.ui.theme.JayraTextSecondary else JayraSubtext
 
     Surface(
         color = Color.Transparent,
@@ -702,7 +702,7 @@ fun JayraBottomNavigationBar(
                 )
                 val animatedIndicatorBg by animateColorAsState(
                     targetValue = if (isSelected) {
-                        if (isDark) com.jayra.app.ui.theme.AuralysPill else activeAccent.copy(alpha = 0.1f)
+                        if (isDark) com.jayra.app.ui.theme.JayraPill else activeAccent.copy(alpha = 0.1f)
                     } else {
                         Color.Transparent
                     },

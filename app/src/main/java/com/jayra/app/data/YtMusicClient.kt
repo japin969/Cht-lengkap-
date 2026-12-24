@@ -275,7 +275,7 @@ object YtMusicClient {
         return Song(
             id = videoId,
             title = title,
-            artist = artist.ifBlank { "Auralys Music" },
+            artist = artist.ifBlank { "Music" },
             duration = duration.ifBlank { "3:30" },
             coverUrl = thumb,
             audioUrl = "",
@@ -292,12 +292,13 @@ object YtMusicClient {
         val title = parseRunsText(renderer.optJSONObject("title")?.optJSONArray("runs"))
         if (title.isBlank()) return null
         val subtitle = parseRunsText(renderer.optJSONObject("subtitle")?.optJSONArray("runs"))
+        if (subtitle.equals("Episode", ignoreCase = true) || subtitle.contains("Podcast", ignoreCase = true)) return null
             .split("•").firstOrNull()?.trim().orEmpty()
         val thumb = bestThumb(renderer.optJSONObject("thumbnailRenderer"))
         return Song(
             id = videoId,
             title = title,
-            artist = subtitle.ifBlank { "Auralys Music" },
+            artist = subtitle.ifBlank { "Music" },
             duration = "3:30",
             coverUrl = thumb,
             audioUrl = "",

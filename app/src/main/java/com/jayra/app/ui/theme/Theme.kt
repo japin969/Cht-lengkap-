@@ -45,19 +45,19 @@ private val JayraShapes = Shapes(
 )
 
 private val JayraDarkColorScheme = darkColorScheme(
-    primary = AuralysAccent,
-    onPrimary = AuralysTextPrimary,
-    primaryContainer = AuralysSurface,
-    onPrimaryContainer = AuralysTextPrimary,
-    secondary = AuralysAccent,
-    onSecondary = AuralysTextPrimary,
-    background = AuralysBackground,
-    onBackground = AuralysTextPrimary,
-    surface = AuralysSurface,
-    onSurface = AuralysTextPrimary,
-    surfaceVariant = AuralysPill,
-    onSurfaceVariant = AuralysTextSecondary,
-    outline = AuralysOutline,
+    primary = JayraAccent,
+    onPrimary = JayraTextPrimary,
+    primaryContainer = JayraSurface,
+    onPrimaryContainer = JayraTextPrimary,
+    secondary = JayraAccent,
+    onSecondary = JayraTextPrimary,
+    background = JayraBackground,
+    onBackground = JayraTextPrimary,
+    surface = JayraSurface,
+    onSurface = JayraTextPrimary,
+    surfaceVariant = JayraPill,
+    onSurfaceVariant = JayraTextSecondary,
+    outline = JayraOutline,
     error = IOSRedDark
 )
 

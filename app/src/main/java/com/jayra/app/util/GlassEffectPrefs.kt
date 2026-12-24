@@ -8,7 +8,7 @@ import androidx.compose.runtime.mutableStateOf
  * Konfigurasi global surface UI untuk branch `feat/ios-ui-no-blur`.
  *
  * Seluruh efek blur / RenderEffect / glassmorphism berat dinonaktifkan agar
- * performa tetap ringan dan visual flat iOS / Auralys konsisten di semua device.
+ * performa tetap ringan dan visual flat iOS / Jayra konsisten di semua device.
  */
 object GlassEffectPrefs {
     private const val PREFS = "jayra_ui_prefs"
@@ -34,7 +34,7 @@ object GlassEffectPrefs {
             .apply()
     }
 
-    /** Real blur dinonaktifkan pada build iOS / Auralys no-blur. */
+    /** Real blur dinonaktifkan pada build iOS / Jayra no-blur. */
     fun supportsRealBlur(): Boolean = false
 
     fun resolveTier(): GlassTier = GlassTier.OFF

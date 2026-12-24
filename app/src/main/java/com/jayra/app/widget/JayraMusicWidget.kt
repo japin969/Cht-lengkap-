@@ -17,7 +17,7 @@ class JayraMusicWidget : AppWidgetProvider() {
     ) {
         for (appWidgetId in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.widget_jayra_music)
-            val title = JayraPlaybackBridge.currentTitle.ifBlank { "Auralys Music" }
+            val title = JayraPlaybackBridge.currentTitle.ifBlank { "Jayra Music" }
             val artist = JayraPlaybackBridge.currentArtist.ifBlank { "YouTube Music" }
             val isPlaying = JayraPlaybackBridge.isPlaying
             views.setTextViewText(R.id.widget_title, title)

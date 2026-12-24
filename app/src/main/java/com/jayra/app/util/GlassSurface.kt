@@ -9,10 +9,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.jayra.app.ui.theme.AuralysOutline
+import com.jayra.app.ui.theme.JayraOutline
 
 /**
- * JAYRA — Flat iOS / Auralys Surface (TANPA blur, TANPA RenderEffect, TANPA glassmorphism berat).
+ * JAYRA — Flat iOS / Jayra Surface (TANPA blur, TANPA RenderEffect, TANPA glassmorphism berat).
  *
  * Menggunakan fill solid / translucent flat dan outline tipis 1dp (#38383A / alpha)
  * untuk menjaga tampilan iOS bersih dan GPU cost minimal.
@@ -28,7 +28,7 @@ fun Modifier.glassSurface(
         .background(solidColor)
         .border(
             width = 0.75.dp,
-            color = AuralysOutline.copy(alpha = 0.75f),
+            color = JayraOutline.copy(alpha = 0.75f),
             shape = shape
         )
 }

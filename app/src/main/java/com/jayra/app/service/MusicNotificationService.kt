@@ -86,7 +86,7 @@ class MusicNotificationService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_UPDATE -> {
-                val title = intent.getStringExtra("title").orEmpty().ifBlank { "Jayra Music" }
+                val title = intent.getStringExtra("title").orEmpty().ifBlank { "Music" }
                 val artist = intent.getStringExtra("artist").orEmpty()
                 val isPlaying = intent.getBooleanExtra("isPlaying", false)
                 val lyric = intent.getStringExtra("lyric").orEmpty().trim()
@@ -117,7 +117,7 @@ class MusicNotificationService : Service() {
             setTextViewText(R.id.notif_artist, artist)
             setImageViewResource(
                 R.id.notif_play_pause,
-                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                if (isPlaying) R.drawable.ic_ios_pause else R.drawable.ic_ios_play
             )
             if (lyric.isNotBlank()) {
                 setViewVisibility(R.id.notif_lyric, View.VISIBLE)
@@ -131,7 +131,7 @@ class MusicNotificationService : Service() {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_ios_play)
             .setCustomContentView(views)
             .setCustomBigContentView(views)
             .setContentIntent(openIntent)
@@ -155,7 +155,7 @@ class MusicNotificationService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "Jayra Music Player",
+                "Music",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 setShowBadge(false)
