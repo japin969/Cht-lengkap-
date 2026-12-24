@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -58,13 +59,13 @@ class MusicViewModel @JvmOverloads constructor(
 
     fun loadCatalogHome() {
         viewModelScope.launch {
-            val appleDef = kotlinx.coroutines.async {
+            val appleDef = async {
                 runCatching { MetadataCatalogClient.fetchAppleChartsId(50) }.getOrDefault(emptyList())
             }
-            val deezerDef = kotlinx.coroutines.async {
+            val deezerDef = async {
                 runCatching { MetadataCatalogClient.fetchTrendingCharts(30) }.getOrDefault(emptyList())
             }
-            val artistsDef = kotlinx.coroutines.async {
+            val artistsDef = async {
                 runCatching { MetadataCatalogClient.fetchTopArtists(20) }.getOrDefault(emptyList())
             }
 
@@ -78,7 +79,7 @@ class MusicViewModel @JvmOverloads constructor(
                 "K-Pop & J-Pop" to "kpop jpop hits"
             )
             val sectionDefs = sectionQueries.map { (label, query) ->
-                label to kotlinx.coroutines.async {
+                label to async {
                     runCatching { MetadataCatalogClient.searchCatalogSection(query, 25) }
                         .getOrDefault(emptyList())
                 }
