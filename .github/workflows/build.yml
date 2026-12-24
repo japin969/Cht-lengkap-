@@ -43,6 +43,14 @@ jobs:
           head -c 50 app/google-services.json || true
           echo ""
 
+      - name: Cache Robolectric artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: robolectric-m2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-m2-${{ runner.os }}-
+
       - name: Run Unit Tests
         # Retry on transient dependency-download failures (e.g. Maven Central
         # HTTP 429 during configuration-cache serialization), which are not
