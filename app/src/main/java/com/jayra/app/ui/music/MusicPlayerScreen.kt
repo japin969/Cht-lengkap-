@@ -187,7 +187,7 @@ fun MusicPlayerScreen(
                             .fillMaxSize()
                             .clip(RoundedCornerShape(24.dp))
                             .background(JayraSurface)
-                            .border(1.dp, JayraOutline, RoundedCornerShape(24.dp))
+                            
                             .padding(horizontal = 20.dp)
                     ) {
                         when {
@@ -246,7 +246,7 @@ fun MusicPlayerScreen(
                             .scale(artScale)
                             .clip(RoundedCornerShape(24.dp))
                             .background(JayraSurface)
-                            .border(1.dp, JayraOutline, RoundedCornerShape(24.dp))
+                            
                     )
                 }
             }
@@ -480,7 +480,7 @@ fun MusicPlayerScreen(
                     .padding(bottom = 18.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(JayraSurface)
-                    .border(1.dp, JayraOutline, RoundedCornerShape(22.dp))
+                    
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically

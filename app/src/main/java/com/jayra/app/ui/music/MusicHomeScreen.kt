@@ -56,6 +56,7 @@ fun MusicHomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val currentSong by viewModel.currentSong.collectAsState()
+    var showSpotifyImport by remember { mutableStateOf(false) }
     val isPlaying by viewModel.isPlaying.collectAsState()
     val isBuffering by viewModel.isBuffering.collectAsState()
     val playbackError by viewModel.playbackError.collectAsState()
@@ -110,18 +111,18 @@ fun MusicHomeScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(JayraSurface)
-                            .border(1.dp, JayraOutline, CircleShape)
-                            .clickable { viewModel.onRetry() },
+                            .border(1.5.dp, JayraTextPrimary.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                            .clickable { showSpotifyImport = true },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Muat Ulang",
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Import Playlist Spotify",
                             tint = JayraTextPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -407,144 +408,6 @@ fun MusicHomeScreen(
                         }
                     }
 
-                    // Tangga Lagu / Trending (iOS Rounded Card Shelf)
-                    if (trendingCharts.isNotEmpty()) {
-                        item {
-                            JayraSectionHeader(title = "Tangga Lagu", action = "${trendingCharts.size} lagu")
-                        }
-                        item {
-                            androidx.compose.foundation.lazy.LazyRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 14.dp),
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(trendingCharts.size) { i ->
-                                    val track = trendingCharts[i]
-                                    Column(
-                                        modifier = Modifier
-                                            .width(136.dp)
-                                            .clickable {
-                                                viewModel.playFromCatalog(track.title, track.artist)
-                                            }
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(136.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(JayraSurface)
-                                                .border(0.75.dp, JayraOutline, RoundedCornerShape(14.dp))
-                                        ) {
-                                            AsyncImage(
-                                                model = track.coverUrl,
-                                                contentDescription = track.title,
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopStart)
-                                                    .padding(8.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(androidx.compose.ui.graphics.Color(0xCC0A0A0A))
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    text = "#${i + 1}",
-                                                    fontFamily = SFProFontFamily,
-                                                    color = JayraAccent,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = track.title,
-                                            fontFamily = SFProFontFamily,
-                                            color = JayraTextPrimary,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = track.artist,
-                                            fontFamily = SFProFontFamily,
-                                            color = JayraTextSecondary,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Multi-Section Catalog Shelves (Pop, Galau, Akustik, Dangdut, Global)
-                    catalogSections.forEach { (sectionTitle, tracks) ->
-                        if (tracks.isNotEmpty()) {
-                            item(key = "sec_hdr_$sectionTitle") {
-                                JayraSectionHeader(title = sectionTitle, action = "${tracks.size} lagu")
-                            }
-                            item(key = "sec_row_$sectionTitle") {
-                                androidx.compose.foundation.lazy.LazyRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 14.dp),
-                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    items(tracks.size) { i ->
-                                        val track = tracks[i]
-                                        Column(
-                                            modifier = Modifier
-                                                .width(136.dp)
-                                                .clickable {
-                                                    viewModel.playFromCatalog(track.title, track.artist)
-                                                }
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(136.dp)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(JayraSurface)
-                                                    .border(0.75.dp, JayraOutline, RoundedCornerShape(14.dp))
-                                            ) {
-                                                AsyncImage(
-                                                    model = track.coverUrl,
-                                                    contentDescription = track.title,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                                )
-                                            }
-                                            Spacer(Modifier.height(6.dp))
-                                            Text(
-                                                text = track.title,
-                                                fontFamily = SFProFontFamily,
-                                                color = JayraTextPrimary,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = track.artist,
-                                                fontFamily = SFProFontFamily,
-                                                color = JayraTextSecondary,
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     if (quickPicks.isNotEmpty()) {
                         item {
                             JayraSectionHeader(title = "Pilihan Teratas", action = "${quickPicks.size} lagu")
@@ -644,6 +507,155 @@ fun MusicHomeScreen(
                             }
                         }
                     }
+
+
+                    // Tangga Lagu / Trending (iOS Rounded Card Shelf)
+                    if (trendingCharts.isNotEmpty()) {
+                        item {
+                            JayraSectionHeader(title = "Tangga Lagu", action = "${trendingCharts.size} lagu")
+                        }
+                        item {
+                            androidx.compose.foundation.lazy.LazyRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 14.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(trendingCharts.size) { i ->
+                                    val track = trendingCharts[i]
+                                    Column(
+                                        modifier = Modifier
+                                            .width(136.dp)
+                                            .clickable {
+                                                viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, onOpenPlayer)
+                                            }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(136.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(JayraSurface)
+                                                .border(0.75.dp, JayraOutline, RoundedCornerShape(14.dp))
+                                        ) {
+                                            AsyncImage(
+                                                model = track.coverUrl,
+                                                contentDescription = track.title,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(8.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(androidx.compose.ui.graphics.Color(0xCC0A0A0A))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "#${i + 1}",
+                                                    fontFamily = SFProFontFamily,
+                                                    color = JayraAccent,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = track.title,
+                                            fontFamily = SFProFontFamily,
+                                            color = JayraTextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track.artist,
+                                            fontFamily = SFProFontFamily,
+                                            color = JayraTextSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Multi-Section Catalog Shelves (Pop, Galau, Akustik, Dangdut, Global)
+                    val quickPickKeys = quickPicks.map {
+                        com.jayra.app.data.MetadataCatalogClient.normalizeTrackKey(it.title, it.artist)
+                    }.toMutableSet()
+                    val seenCatalogKeys = quickPickKeys.toMutableSet()
+                    catalogSections.forEach { (sectionTitle, rawTracks) ->
+                        val tracks = rawTracks.filter {
+                            com.jayra.app.data.MetadataCatalogClient.isCleanTrack(it.title, it.artist) &&
+                            seenCatalogKeys.add(com.jayra.app.data.MetadataCatalogClient.normalizeTrackKey(it.title, it.artist))
+                        }
+                        if (tracks.isEmpty()) return@forEach
+                        if (tracks.isNotEmpty()) {
+                            item(key = "sec_hdr_$sectionTitle") {
+                                JayraSectionHeader(title = sectionTitle, action = "${tracks.size} lagu")
+                            }
+                            item(key = "sec_row_$sectionTitle") {
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 14.dp),
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(tracks.size) { i ->
+                                        val track = tracks[i]
+                                        Column(
+                                            modifier = Modifier
+                                                .width(136.dp)
+                                                .clickable {
+                                                    viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, onOpenPlayer)
+                                                }
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(136.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(JayraSurface)
+                                                    .border(0.75.dp, JayraOutline, RoundedCornerShape(14.dp))
+                                            ) {
+                                                AsyncImage(
+                                                    model = track.coverUrl,
+                                                    contentDescription = track.title,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                                )
+                                            }
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = track.title,
+                                                fontFamily = SFProFontFamily,
+                                                color = JayraTextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = track.artist,
+                                                fontFamily = SFProFontFamily,
+                                                color = JayraTextSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                 }
             }
         }
@@ -762,6 +774,14 @@ fun MusicHomeScreen(
                 }
             }
         }
+        }
+    if (showSpotifyImport) {
+        SpotifyImportDialog(
+            onDismiss = { showSpotifyImport = false },
+            onPlayTrack = { track ->
+                viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, onOpenPlayer)
+            }
+        )
     }
 }
 

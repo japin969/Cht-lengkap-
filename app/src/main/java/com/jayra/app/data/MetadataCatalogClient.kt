@@ -103,6 +103,7 @@ object MetadataCatalogClient {
         val dzJson = getJson("https://api.deezer.com/search?q=$q&limit=$limit")
         val dzData = dzJson?.optJSONArray("data")
         if (dzData != null && dzData.length() > 0) {
+            val seenKeys = HashSet<String>()
             return@withContext buildList {
                 for (i in 0 until dzData.length()) {
                     val item = dzData.optJSONObject(i) ?: continue
@@ -233,6 +234,31 @@ object MetadataCatalogClient {
                 )
             }
         }
+    }
+
+
+    private val junkKeywords = listOf(
+        "acapella", "a cappella", "instrumental", "sing-along", "sing along",
+        "karaoke", "cover", "tribute", "sped up", "slowed", "8d audio", "nightcore"
+    )
+
+    fun isCleanTrack(title: String, artist: String): Boolean {
+        val lowT = title.lowercase()
+        val lowA = artist.lowercase()
+        if (lowT.isBlank() || lowA.isBlank()) return false
+        if (junkKeywords.any { lowT.contains(it) }) return false
+        if (lowA.contains("music lab jpn") || lowA.contains("karaoke")) return false
+        return true
+    }
+
+    fun normalizeTrackKey(title: String, artist: String): String {
+        val cleanTitle = title.lowercase()
+            .replace(Regex("\\([^)]*\\)|\\[[^]]*\\]"), "")
+            .replace(Regex("[^a-z0-9]"), "")
+        val cleanArtist = artist.lowercase()
+            .replace(Regex("feat\\..*|ft\\..*"), "")
+            .replace(Regex("[^a-z0-9]"), "")
+        return "${cleanTitle}__${cleanArtist}"
     }
 
 }

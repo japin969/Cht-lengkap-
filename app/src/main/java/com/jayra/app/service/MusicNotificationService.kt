@@ -7,11 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
-import android.view.View
-import android.widget.RemoteViews
-import androidx.core.app.NotificationCompat
 import com.jayra.app.MainActivity
 import com.jayra.app.R
 
@@ -29,6 +29,7 @@ class MusicNotificationService : Service() {
         var onPlayPauseClick: (() -> Unit)? = null
         var onNextClick: (() -> Unit)? = null
         var onPrevClick: (() -> Unit)? = null
+        var onSeekTo: ((Long) -> Unit)? = null
 
         private var lastLyricLine: String = ""
 
@@ -37,7 +38,9 @@ class MusicNotificationService : Service() {
             title: String,
             artist: String,
             isPlaying: Boolean,
-            lyricLine: String = ""
+            lyricLine: String = "",
+            positionMs: Long = 0L,
+            durationMs: Long = 0L
         ) {
             val intent = Intent(context, MusicNotificationService::class.java).apply {
                 action = ACTION_UPDATE
@@ -45,6 +48,8 @@ class MusicNotificationService : Service() {
                 putExtra("artist", artist)
                 putExtra("isPlaying", isPlaying)
                 putExtra("lyric", lyricLine)
+                putExtra("positionMs", positionMs)
+                putExtra("durationMs", durationMs)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -59,11 +64,23 @@ class MusicNotificationService : Service() {
         }
     }
 
+    private var mediaSession: MediaSession? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        mediaSession = MediaSession(this, "JayraMusicSession").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() { onPlayPauseClick?.invoke() }
+                override fun onPause() { onPlayPauseClick?.invoke() }
+                override fun onSkipToNext() { onNextClick?.invoke() }
+                override fun onSkipToPrevious() { onPrevClick?.invoke() }
+                override fun onSeekTo(pos: Long) { onSeekTo?.invoke(pos) }
+            })
+            isActive = true
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -90,12 +107,20 @@ class MusicNotificationService : Service() {
                 val artist = intent.getStringExtra("artist").orEmpty()
                 val isPlaying = intent.getBooleanExtra("isPlaying", false)
                 val lyric = intent.getStringExtra("lyric").orEmpty().trim()
+                val positionMs = intent.getLongExtra("positionMs", 0L).coerceAtLeast(0L)
+                val durationMs = intent.getLongExtra("durationMs", 0L).coerceAtLeast(0L)
                 lastLyricLine = lyric
-                val notif = buildNotification(title, artist, isPlaying, lyric)
+                val notif = buildNotification(title, artist, isPlaying, lyric, positionMs, durationMs)
                 startForeground(NOTIF_ID, notif)
             }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        mediaSession?.release()
+        mediaSession = null
+        super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -104,11 +129,28 @@ class MusicNotificationService : Service() {
         stopSelf()
     }
 
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "Jayra Music",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                setShowBadge(false)
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(ch)
+        }
+    }
+
     private fun buildNotification(
         title: String,
         artist: String,
         isPlaying: Boolean,
-        lyric: String
+        lyric: String,
+        positionMs: Long,
+        durationMs: Long
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             this, 0,
@@ -118,34 +160,73 @@ class MusicNotificationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val views = RemoteViews(packageName, R.layout.notification_music_ios).apply {
-            setTextViewText(R.id.notif_title, title)
-            setTextViewText(R.id.notif_artist, artist)
-            setImageViewResource(
-                R.id.notif_play_pause,
-                if (isPlaying) R.drawable.ic_ios_pause else R.drawable.ic_ios_play
-            )
-            if (lyric.isNotBlank()) {
-                setViewVisibility(R.id.notif_lyric, View.VISIBLE)
-                setTextViewText(R.id.notif_lyric, lyric)
-            } else {
-                setViewVisibility(R.id.notif_lyric, View.GONE)
-            }
-            setOnClickPendingIntent(R.id.notif_play_pause, actionPendingIntent(ACTION_PLAY_PAUSE, 1))
-            setOnClickPendingIntent(R.id.notif_next, actionPendingIntent(ACTION_NEXT, 2))
-            setOnClickPendingIntent(R.id.notif_prev, actionPendingIntent(ACTION_PREV, 3))
+        val displaySubtitle = if (lyric.isNotBlank()) lyric else artist
+        val session = mediaSession
+        if (session != null) {
+            val metadata = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, if (lyric.isNotBlank()) lyric else "")
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+                .build()
+            session.setMetadata(metadata)
+
+            val actions = PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_PLAY or
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_SKIP_TO_NEXT or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                PlaybackState.ACTION_SEEK_TO
+            val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+            val playbackState = PlaybackState.Builder()
+                .setActions(actions)
+                .setState(state, positionMs, if (isPlaying) 1.0f else 0.0f)
+                .build()
+            session.setPlaybackState(playbackState)
         }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val prevAction = Notification.Action.Builder(
+            android.R.drawable.ic_media_previous,
+            "Prev",
+            actionPendingIntent(ACTION_PREV, 3)
+        ).build()
+        val playPauseAction = Notification.Action.Builder(
+            if (isPlaying) R.drawable.ic_ios_pause else R.drawable.ic_ios_play,
+            if (isPlaying) "Pause" else "Play",
+            actionPendingIntent(ACTION_PLAY_PAUSE, 1)
+        ).build()
+        val nextAction = Notification.Action.Builder(
+            android.R.drawable.ic_media_next,
+            "Next",
+            actionPendingIntent(ACTION_NEXT, 2)
+        ).build()
+
+        val mediaStyle = Notification.MediaStyle()
+            .setShowActionsInCompactView(0, 1, 2)
+        if (session != null) {
+            mediaStyle.setMediaSession(session.sessionToken)
+        }
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        return builder
             .setSmallIcon(R.drawable.ic_ios_play)
-            .setCustomContentView(views)
-            .setCustomBigContentView(views)
+            .setContentTitle(title)
+            .setContentText(displaySubtitle)
+            .setSubText(if (lyric.isNotBlank()) artist else null)
             .setContentIntent(openIntent)
             .setOngoing(isPlaying)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(prevAction)
+            .addAction(playPauseAction)
+            .addAction(nextAction)
+            .setStyle(mediaStyle)
             .build()
     }
 
@@ -155,20 +236,5 @@ class MusicNotificationService : Service() {
             this, code, i,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-    }
-
-    private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                CHANNEL_ID,
-                "Music",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-            }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
-        }
     }
 }

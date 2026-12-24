@@ -69,24 +69,30 @@ class MusicViewModel @JvmOverloads constructor(
                 runCatching { MetadataCatalogClient.fetchTopArtists(20) }.getOrDefault(emptyList())
             }
 
-            // 5 Section paralel ala Admusify (Deezer -> iTunes fallback)
             val sectionQueries = listOf(
                 "Pop Indonesia" to "pop indonesia hits",
                 "Lagu Galau" to "lagu galau indonesia",
+                "Indie Indonesia" to "indie indonesia terbaik",
                 "Akustik Santai" to "akustik indonesia santai",
-                "Dangdut Hits" to "dangdut koplo viral",
-                "Top Global" to "global top hits",
-                "K-Pop & J-Pop" to "kpop jpop hits"
+                "Dangdut & Jawa" to "dangdut koplo jawa viral",
+                "Top Global" to "global top hits 2026",
+                "K-Pop Hits" to "kpop hits",
+                "J-Pop & Anime" to "jpop anime opening hits",
+                "R&B & Soul" to "rnb soul hits",
+                "Hip-Hop & Rap" to "hip hop rap hits",
+                "Rock Alternatif" to "alternative rock hits",
+                "Lo-Fi & Chill" to "lofi chill beats"
             )
             val sectionDefs = sectionQueries.map { (label, query) ->
                 label to async {
-                    runCatching { MetadataCatalogClient.searchCatalogSection(query, 25) }
+                    runCatching { MetadataCatalogClient.searchCatalogSection(query, 35) }
                         .getOrDefault(emptyList())
                 }
             }
 
             val combined = (appleDef.await() + deezerDef.await())
-                .distinctBy { "${it.title.lowercase()}_${it.artist.lowercase()}" }
+                .filter { MetadataCatalogClient.isCleanTrack(it.title, it.artist) }
+                .distinctBy { MetadataCatalogClient.normalizeTrackKey(it.title, it.artist) }
             if (combined.isNotEmpty()) _trendingCharts.value = combined
 
             val artists = artistsDef.await()
@@ -101,17 +107,31 @@ class MusicViewModel @JvmOverloads constructor(
         }
     }
 
-    fun playFromCatalog(title: String, artist: String) {
+    fun playFromCatalog(
+        title: String,
+        artist: String,
+        coverUrl: String = "",
+        onReady: (() -> Unit)? = null
+    ) {
         viewModelScope.launch {
             _isBuffering.value = true
             _playbackError.value = null
-            val q1 = "$title $artist".trim()
+            // Instant UI feedback: buka layar player segera
+            onReady?.invoke()
+            val cleanTitle = title.replace(Regex("\\([^)]*\\)|\\[[^]]*\\]"), "").trim()
+            val q1 = "$cleanTitle $artist".trim()
             val results1 = runCatching { YtMusicClient.searchSongs(q1) }.getOrNull().orEmpty()
             val best = results1.firstOrNull()
-                ?: runCatching { YtMusicClient.searchSongs("$title audio".trim()) }.getOrNull().orEmpty().firstOrNull()
-                ?: runCatching { YtMusicClient.searchSongs(title.trim()) }.getOrNull().orEmpty().firstOrNull()
+                ?: runCatching { YtMusicClient.searchSongs("$title $artist".trim()) }.getOrNull().orEmpty().firstOrNull()
+                ?: runCatching { YtMusicClient.searchSongs("$cleanTitle audio".trim()) }.getOrNull().orEmpty().firstOrNull()
+                ?: runCatching { YtMusicClient.searchSongs(cleanTitle) }.getOrNull().orEmpty().firstOrNull()
             if (best != null) {
-                playSong(best)
+                val enriched = if (best.thumbnailUrl.isBlank() && coverUrl.isNotBlank()) {
+                    best.copy(thumbnailUrl = coverUrl)
+                } else {
+                    best
+                }
+                playSong(enriched)
             } else {
                 _isBuffering.value = false
                 _playbackError.value = "Lagu tidak ditemukan untuk diputar: $title"
