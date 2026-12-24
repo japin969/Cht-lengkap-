@@ -57,6 +57,7 @@ android {
   packaging {
     jniLibs {
       useLegacyPackaging = true
+      excludes += listOf("**/libsignal_jni_testing.so")
     }
     resources {
       excludes += setOf(
