@@ -156,4 +156,83 @@ object MetadataCatalogClient {
         val thumb = json.optString("thumbnail_url").trim()
         if (title.isBlank()) null else title to thumb
     }
+
+    // === Apple Music RSS v2 (Indonesia) ===
+    suspend fun fetchAppleChartsId(limit: Int = 50): List<CatalogTrackMeta> = withContext(Dispatchers.IO) {
+        val safeLimit = limit.coerceIn(1, 100)
+        val url = "https://rss.applemarketingtools.com/api/v2/id/music/most-played/$safeLimit/songs.json"
+        val json = getJson(url) ?: return@withContext emptyList()
+        val feed = json.optJSONObject("feed") ?: return@withContext emptyList()
+        val results = feed.optJSONArray("results") ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until results.length()) {
+                val item = results.optJSONObject(i) ?: continue
+                val rawArt = item.optString("artworkUrl100")
+                val hdArt = rawArt.replace("100x100bb", "600x600bb")
+                add(
+                    CatalogTrackMeta(
+                        id = "am_${item.optString("id")}",
+                        title = item.optString("name"),
+                        artist = item.optString("artistName"),
+                        album = "",
+                        coverUrl = hdArt,
+                        durationSec = 0,
+                        source = "apple_rss_id"
+                    )
+                )
+            }
+        }
+    }
+
+    // === Multi-source Section Search (Deezer -> iTunes fallback) ===
+    suspend fun searchCatalogSection(query: String, limit: Int = 25): List<CatalogTrackMeta> = withContext(Dispatchers.IO) {
+        val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        // 1. Deezer
+        val dzJson = getJson("https://api.deezer.com/search?q=$enc&limit=$limit")
+        val dzData = dzJson?.optJSONArray("data")
+        if (dzData != null && dzData.length() > 0) {
+            return@withContext buildList {
+                for (i in 0 until dzData.length()) {
+                    val item = dzData.optJSONObject(i) ?: continue
+                    val artistObj = item.optJSONObject("artist")
+                    val albumObj = item.optJSONObject("album")
+                    val cover = albumObj?.optString("cover_xl")?.takeIf { it.isNotBlank() }
+                        ?: albumObj?.optString("cover_big")?.takeIf { it.isNotBlank() }
+                        ?: albumObj?.optString("cover_medium").orEmpty()
+                    add(
+                        CatalogTrackMeta(
+                            id = "dz_${item.optLong("id")}",
+                            title = item.optString("title"),
+                            artist = artistObj?.optString("name").orEmpty(),
+                            album = albumObj?.optString("title").orEmpty(),
+                            coverUrl = cover,
+                            durationSec = item.optInt("duration"),
+                            source = "deezer"
+                        )
+                    )
+                }
+            }
+        }
+        // 2. iTunes fallback
+        val itJson = getJson("https://itunes.apple.com/search?term=$enc&country=id&media=music&entity=song&limit=$limit")
+        val itData = itJson?.optJSONArray("results") ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until itData.length()) {
+                val item = itData.optJSONObject(i) ?: continue
+                val art = item.optString("artworkUrl100").replace("100x100bb", "600x600bb")
+                add(
+                    CatalogTrackMeta(
+                        id = "it_${item.optLong("trackId")}",
+                        title = item.optString("trackName"),
+                        artist = item.optString("artistName"),
+                        album = item.optString("collectionName"),
+                        coverUrl = art,
+                        durationSec = item.optInt("trackTimeMillis") / 1000,
+                        source = "itunes"
+                    )
+                )
+            }
+        }
+    }
+
 }

@@ -70,15 +70,15 @@ class MusicNotificationService : Service() {
         when (intent?.action) {
             ACTION_PLAY_PAUSE -> {
                 onPlayPauseClick?.invoke()
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_NEXT -> {
                 onNextClick?.invoke()
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_PREV -> {
                 onPrevClick?.invoke()
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_STOP -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -95,7 +95,13 @@ class MusicNotificationService : Service() {
                 startForeground(NOTIF_ID, notif)
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun buildNotification(

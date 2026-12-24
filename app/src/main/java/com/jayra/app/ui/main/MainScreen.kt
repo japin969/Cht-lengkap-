@@ -442,6 +442,7 @@ fun MainScreen(
             navController = navController,
             currentUser = currentUser,
             sharedMusicViewModel = sharedMusicViewModel,
+            isNavFolded = isNavFolded,
             modifier = if (showBottomBar) {
                 Modifier
                     .fillMaxSize()
@@ -533,7 +534,10 @@ fun MainScreen(
                             }
                         } else null,
                         onSearchClick = if (currentRoute == "music_home") {
-                            { sharedMusicViewModel.onSearchQueryChange("") }
+                            {
+                                isNavFolded = false
+                                sharedMusicViewModel.onSearchQueryChange("")
+                            }
                         } else null,
                         selectedIndex = when (currentRoute) {
                             "chat_list" -> 0
@@ -797,6 +801,7 @@ private fun MainNavigationGraph(
     navController: NavHostController,
     currentUser: com.google.firebase.auth.FirebaseUser?,
     sharedMusicViewModel: MusicViewModel,
+    isNavFolded: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     fun navigateToInfo(targetId: String) {
@@ -988,6 +993,7 @@ private fun MainNavigationGraph(
         composable(MainViewModel.ROUTE_MUSIC_HOME) {
             MusicHomeScreen(
                 viewModel = sharedMusicViewModel,
+                isNavFolded = isNavFolded,
                 onOpenPlayer = {
                     navController.navigate("music_player")
                 }

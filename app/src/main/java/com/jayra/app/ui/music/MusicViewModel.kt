@@ -53,21 +53,68 @@ class MusicViewModel @JvmOverloads constructor(
     private val _topArtists = MutableStateFlow<List<CatalogArtistMeta>>(emptyList())
     val topArtists: StateFlow<List<CatalogArtistMeta>> = _topArtists.asStateFlow()
 
+    private val _catalogSections = MutableStateFlow<Map<String, List<com.jayra.app.data.CatalogTrackMeta>>>(emptyMap())
+    val catalogSections: StateFlow<Map<String, List<com.jayra.app.data.CatalogTrackMeta>>> = _catalogSections.asStateFlow()
+
     fun loadCatalogHome() {
         viewModelScope.launch {
-            runCatching { MetadataCatalogClient.fetchTrendingCharts(15) }
-                .onSuccess { if (it.isNotEmpty()) _trendingCharts.value = it }
-            runCatching { MetadataCatalogClient.fetchTopArtists(12) }
-                .onSuccess { if (it.isNotEmpty()) _topArtists.value = it }
+            val appleDef = kotlinx.coroutines.async {
+                runCatching { MetadataCatalogClient.fetchAppleChartsId(50) }.getOrDefault(emptyList())
+            }
+            val deezerDef = kotlinx.coroutines.async {
+                runCatching { MetadataCatalogClient.fetchTrendingCharts(30) }.getOrDefault(emptyList())
+            }
+            val artistsDef = kotlinx.coroutines.async {
+                runCatching { MetadataCatalogClient.fetchTopArtists(20) }.getOrDefault(emptyList())
+            }
+
+            // 5 Section paralel ala Admusify (Deezer -> iTunes fallback)
+            val sectionQueries = listOf(
+                "Pop Indonesia" to "pop indonesia hits",
+                "Lagu Galau" to "lagu galau indonesia",
+                "Akustik Santai" to "akustik indonesia santai",
+                "Dangdut Hits" to "dangdut koplo viral",
+                "Top Global" to "global top hits",
+                "K-Pop & J-Pop" to "kpop jpop hits"
+            )
+            val sectionDefs = sectionQueries.map { (label, query) ->
+                label to kotlinx.coroutines.async {
+                    runCatching { MetadataCatalogClient.searchCatalogSection(query, 25) }
+                        .getOrDefault(emptyList())
+                }
+            }
+
+            val combined = (appleDef.await() + deezerDef.await())
+                .distinctBy { "${it.title.lowercase()}_${it.artist.lowercase()}" }
+            if (combined.isNotEmpty()) _trendingCharts.value = combined
+
+            val artists = artistsDef.await()
+            if (artists.isNotEmpty()) _topArtists.value = artists
+
+            val loadedSections = linkedMapOf<String, List<com.jayra.app.data.CatalogTrackMeta>>()
+            for ((label, def) in sectionDefs) {
+                val list = def.await()
+                if (list.isNotEmpty()) loadedSections[label] = list
+            }
+            if (loadedSections.isNotEmpty()) _catalogSections.value = loadedSections
         }
     }
 
     fun playFromCatalog(title: String, artist: String) {
         viewModelScope.launch {
-            val q = "$title $artist".trim()
-            val results = runCatching { YtMusicClient.searchSongs(q) }.getOrNull().orEmpty()
-            val best = results.firstOrNull() ?: return@launch
-            playSong(best)
+            _isBuffering.value = true
+            _playbackError.value = null
+            val q1 = "$title $artist".trim()
+            val results1 = runCatching { YtMusicClient.searchSongs(q1) }.getOrNull().orEmpty()
+            val best = results1.firstOrNull()
+                ?: runCatching { YtMusicClient.searchSongs("$title audio".trim()) }.getOrNull().orEmpty().firstOrNull()
+                ?: runCatching { YtMusicClient.searchSongs(title.trim()) }.getOrNull().orEmpty().firstOrNull()
+            if (best != null) {
+                playSong(best)
+            } else {
+                _isBuffering.value = false
+                _playbackError.value = "Lagu tidak ditemukan untuk diputar: $title"
+            }
         }
     }
 
@@ -778,7 +825,7 @@ class MusicViewModel @JvmOverloads constructor(
                     _duration.value = d
                     JayraPlaybackBridge.durationMs = d
                 }
-                delay(500L)
+                delay(200L)
             }
         }
     }
