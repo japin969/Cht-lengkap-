@@ -96,6 +96,11 @@
             android:theme="@android:style/Theme.Wallpaper.NoTitleBar.Fullscreen" />
 
 
+            <service
+            android:name=".service.MusicNotificationService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 
 </manifest>

@@ -1,3 +1,27 @@
+
+    private val _trendingCharts = kotlinx.coroutines.flow.MutableStateFlow<List<CatalogTrackMeta>>(emptyList())
+    val trendingCharts: kotlinx.coroutines.flow.StateFlow<List<CatalogTrackMeta>> = _trendingCharts
+
+    private val _topArtists = kotlinx.coroutines.flow.MutableStateFlow<List<CatalogArtistMeta>>(emptyList())
+    val topArtists: kotlinx.coroutines.flow.StateFlow<List<CatalogArtistMeta>> = _topArtists
+
+    fun loadCatalogHome() {
+        viewModelScope.launch {
+            runCatching { MetadataCatalogClient.fetchTrendingCharts(15) }
+                .onSuccess { if (it.isNotEmpty()) _trendingCharts.value = it }
+            runCatching { MetadataCatalogClient.fetchTopArtists(12) }
+                .onSuccess { if (it.isNotEmpty()) _topArtists.value = it }
+        }
+    }
+
+    fun playFromCatalog(title: String, artist: String) {
+        viewModelScope.launch {
+            val q = "$title $artist".trim()
+            val results = runCatching { YtMusicClient.search(q) }.getOrNull().orEmpty()
+            val best = results.firstOrNull() ?: return@launch
+            play(best)
+        }
+    }
 package com.jayra.app.ui.music
 
 import android.app.Application
@@ -18,6 +42,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.jayra.app.data.NetworkClient
 import com.jayra.app.data.Song
+import com.jayra.app.data.CatalogArtistMeta
+import com.jayra.app.data.CatalogTrackMeta
+import com.jayra.app.data.MetadataCatalogClient
 import com.jayra.app.data.YtMusicClient
 import com.jayra.app.ui.component.JayraPlaybackBridge
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +170,11 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     init {
+        com.jayra.app.service.MusicNotificationService.onPlayPauseClick = {
+            if (_isPlaying.value) exoPlayer?.pause() else exoPlayer?.play()
+        }
+        com.jayra.app.service.MusicNotificationService.onNextClick = { onNext() }
+        com.jayra.app.service.MusicNotificationService.onPrevClick = { onPrev() }
         loadHistory()
         loadQuickPicks()
         JayraPlaybackBridge.onTogglePlayPause = { onPlayPauseClick() }
@@ -200,6 +232,16 @@ class MusicViewModel @JvmOverloads constructor(
                     override fun onIsPlayingChanged(playing: Boolean) {
                         Log.d(PLAYBACK_TAG, "onIsPlayingChanged: playing=$playing sessionId=$playbackSessionId")
                         _isPlaying.value = playing
+                        _currentSong.value?.let { current ->
+                            runCatching {
+                                com.jayra.app.service.MusicNotificationService.updateNotification(
+                                    context = getApplication(),
+                                    title = current.title,
+                                    artist = current.artist,
+                                    isPlaying = playing
+                                )
+                            }
+                        }
                         JayraPlaybackBridge.isPlaying = playing
                         if (playing) {
                             _isBuffering.value = false
@@ -423,6 +465,14 @@ class MusicViewModel @JvmOverloads constructor(
 
     fun selectAndPlaySong(song: Song) {
         _currentSong.value = song
+        runCatching {
+            com.jayra.app.service.MusicNotificationService.updateNotification(
+                context = getApplication(),
+                title = song.title,
+                artist = song.artist,
+                isPlaying = true
+            )
+        }
         JayraPlaybackBridge.currentTitle = song.title
         JayraPlaybackBridge.currentArtist = song.artist
         JayraPlaybackBridge.lyricPrev = ""
@@ -500,7 +550,7 @@ class MusicViewModel @JvmOverloads constructor(
         if (song.source == "youtube" && song.id.isNotBlank()) {
             _isLyricsLoading.value = true
             lyricsJob = viewModelScope.launch {
-                val fetched = runCatching { YtMusicClient.fetchLyrics(song.id) }.getOrNull()
+                val fetched = runCatching { YtMusicClient.fetchLyrics(song.id, song.title, song.artist) }.getOrNull()
                 if (sessionId == playbackSessionId) {
                     _lyrics.value = fetched
                     _isLyricsLoading.value = false

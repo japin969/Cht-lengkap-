@@ -942,62 +942,154 @@ object YtMusicClient {
         results.take(25)
     }
 
-    suspend fun fetchLyrics(videoId: String): LyricsResult? = withContext(Dispatchers.IO) {
-        if (videoId.isBlank()) return@withContext null
-        ensureSession()
-        val headers = musicHeaders()
-        val nextBody = JSONObject()
-            .put("context", webRemixContext())
-            .put("videoId", videoId)
-            .put("isAudioOnly", true)
-        val nextJson = postJson("${MUSIC_API}next?prettyPrint=false", nextBody, UA_DESKTOP, headers)
-            ?: return@withContext null
-        val tabs = nextJson.optJSONObject("contents")
-            ?.optJSONObject("singleColumnMusicWatchNextResultsRenderer")
-            ?.optJSONObject("tabbedRenderer")
-            ?.optJSONObject("watchNextTabbedResultsRenderer")
-            ?.optJSONArray("tabs") ?: return@withContext null
-        val lyricsBrowseId = tabs.optJSONObject(1)
-            ?.optJSONObject("tabRenderer")
-            ?.optJSONObject("endpoint")
-            ?.optJSONObject("browseEndpoint")
-            ?.optString("browseId").orEmpty()
-        if (lyricsBrowseId.isBlank()) return@withContext null
+    private fun cleanQueryPart(raw: String): String = raw
+        .replace(Regex("\\s*\\([^)]*(live|feat|ft\\.|official|video|audio|lyric|remix|ver\\.|version|remaster|acoustic|session)[^)]*\\)", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s*\\[[^]]*\\]"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 
-        val lyrBody = JSONObject()
-            .put("context", webRemixContext())
-            .put("browseId", lyricsBrowseId)
-        val lyrJson = postJson("${MUSIC_API}browse?prettyPrint=false", lyrBody, UA_DESKTOP, headers)
-            ?: return@withContext null
-        val sec = lyrJson.optJSONObject("contents")
-            ?.optJSONObject("sectionListRenderer")
-            ?.optJSONArray("contents")
-            ?.optJSONObject(0) ?: return@withContext null
-
-        val timed = sec.optJSONObject("musicTimedLyricsRenderer")
-        if (timed != null) {
-            val arr = timed.optJSONArray("timedLyricsData") ?: JSONArray()
-            val lines = mutableListOf<LyricLine>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val text = obj.optString("lyricLine").trim()
-                val cue = obj.optJSONObject("cueRange")
-                val startMs = cue?.optString("startTimeMilliseconds")?.toLongOrNull() ?: 0L
-                val endMs = cue?.optString("endTimeMilliseconds")?.toLongOrNull() ?: 0L
-                if (text.isNotBlank()) lines.add(LyricLine(text, startMs, endMs))
+    private fun parseLrcLines(lrc: String): List<LyricLine> {
+        val out = mutableListOf<LyricLine>()
+        val re = Regex("^\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?\\]\\s*(.*)$")
+        for (raw in lrc.lines()) {
+            val m = re.matchEntire(raw.trim()) ?: continue
+            val min = m.groupValues[1].toLongOrNull() ?: 0L
+            val sec = m.groupValues[2].toLongOrNull() ?: 0L
+            val fracRaw = m.groupValues[3]
+            val ms = when (fracRaw.length) {
+                3 -> fracRaw.toLongOrNull() ?: 0L
+                2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+                else -> 0L
             }
-            if (lines.isNotEmpty()) {
-                return@withContext LyricsResult(true, lines, lines.joinToString("\n") { it.text })
+            val text = m.groupValues[4].trim()
+            if (text.isNotBlank()) out.add(LyricLine(text, (min * 60_000L) + (sec * 1_000L) + ms, 0L))
+        }
+        return out
+    }
+
+    private fun fetchLrcLibLyrics(title: String, artist: String): LyricsResult? {
+        val cleanTitle = cleanQueryPart(title).ifBlank { title.trim() }
+        val cleanArtist = cleanQueryPart(artist).ifBlank { artist.trim() }
+        if (cleanTitle.isBlank()) return null
+
+        val qTitle = java.net.URLEncoder.encode(cleanTitle, "UTF-8")
+        val qArtist = java.net.URLEncoder.encode(cleanArtist, "UTF-8")
+        val urls = listOf(
+            "https://lrclib.net/api/get?track_name=$qTitle&artist_name=$qArtist",
+            "https://lrclib.net/api/search?track_name=$qTitle&artist_name=$qArtist",
+            "https://lrclib.net/api/search?q=$qTitle"
+        )
+
+        for (u in urls) {
+            val obj: JSONObject = runCatching {
+                val req = Request.Builder()
+                    .url(u)
+                    .get()
+                    .header("User-Agent", "JayraMusic/1.0 (Android)")
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    val body = res.body?.string().orEmpty()
+                    if (body.isBlank()) return@use null
+                    val trimmed = body.trim()
+                    if (trimmed.startsWith("[")) {
+                        val arr = JSONArray(trimmed)
+                        if (arr.length() == 0) null else arr.optJSONObject(0)
+                    } else {
+                        JSONObject(trimmed)
+                    }
+                }
+            }.getOrNull() ?: continue
+
+            val synced = obj.optString("syncedLyrics").trim()
+            if (synced.isNotBlank() && synced != "null") {
+                val lines = parseLrcLines(synced)
+                if (lines.isNotEmpty()) {
+                    return LyricsResult(true, lines, lines.joinToString("\n") { it.text })
+                }
+            }
+            val plain = obj.optString("plainLyrics").trim()
+            if (plain.isNotBlank() && plain != "null") {
+                val lines = plain.lines().map { it.trim() }.filter { it.isNotBlank() }.map { LyricLine(it, 0L, 0L) }
+                if (lines.isNotEmpty()) {
+                    return LyricsResult(false, lines, plain)
+                }
             }
         }
+        return null
+    }
 
-        val desc = sec.optJSONObject("musicDescriptionShelfRenderer")
-        if (desc != null) {
-            val text = parseRunsText(desc.optJSONObject("description")?.optJSONArray("runs"))
-            if (text.isNotBlank()) {
-                val lines = text.lines().filter { it.isNotBlank() }.map { LyricLine(it, 0L, 0L) }
-                return@withContext LyricsResult(false, lines, text)
+    suspend fun fetchLyrics(videoId: String, title: String = "", artist: String = ""): LyricsResult? = withContext(Dispatchers.IO) {
+        if (videoId.isNotBlank()) {
+            val headers = mapOf(
+                "Origin" to "https://music.youtube.com",
+                "X-Youtube-Client-Name" to "67",
+                "X-Youtube-Client-Version" to CLIENT_VERSION
+            )
+            val nextBody = JSONObject()
+                .put("context", webRemixContext())
+                .put("videoId", videoId)
+                .put("isAudioOnly", true)
+            val nextJson = postJson("${MUSIC_API}next?prettyPrint=false", nextBody, UA_DESKTOP, headers)
+            val tabs = nextJson?.optJSONObject("contents")
+                ?.optJSONObject("singleColumnMusicWatchNextResultsRenderer")
+                ?.optJSONObject("tabbedRenderer")
+                ?.optJSONObject("watchNextTabbedResultsRenderer")
+                ?.optJSONArray("tabs")
+
+            if (tabs != null) {
+                var lyricsBrowseId = ""
+                for (i in 0 until tabs.length()) {
+                    val tr = tabs.optJSONObject(i)?.optJSONObject("tabRenderer") ?: continue
+                    val tabTitle = tr.optString("title").lowercase()
+                    val bId = tr.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")?.optString("browseId").orEmpty()
+                    if (bId.isNotBlank() && (tabTitle.contains("lyric") || tabTitle.contains("lirik") || i == 1)) {
+                        lyricsBrowseId = bId
+                        if (tabTitle.contains("lyric") || tabTitle.contains("lirik")) break
+                    }
+                }
+                if (lyricsBrowseId.isNotBlank()) {
+                    val lyrBody = JSONObject()
+                        .put("context", webRemixContext())
+                        .put("browseId", lyricsBrowseId)
+                    val lyrJson = postJson("${MUSIC_API}browse?prettyPrint=false", lyrBody, UA_DESKTOP, headers)
+                    val sec = lyrJson?.optJSONObject("contents")
+                        ?.optJSONObject("sectionListRenderer")
+                        ?.optJSONArray("contents")
+                        ?.optJSONObject(0)
+
+                    val timed = sec?.optJSONObject("musicTimedLyricsRenderer")
+                    if (timed != null) {
+                        val arr = timed.optJSONArray("timedLyricsData") ?: JSONArray()
+                        val lines = mutableListOf<LyricLine>()
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val text = obj.optString("lyricLine").trim()
+                            val cue = obj.optJSONObject("cueRange")
+                            val startMs = cue?.optString("startTimeMilliseconds")?.toLongOrNull() ?: 0L
+                            val endMs = cue?.optString("endTimeMilliseconds")?.toLongOrNull() ?: 0L
+                            if (text.isNotBlank()) lines.add(LyricLine(text, startMs, endMs))
+                        }
+                        if (lines.isNotEmpty()) {
+                            return@withContext LyricsResult(true, lines, lines.joinToString("\n") { it.text })
+                        }
+                    }
+
+                    val desc = sec?.optJSONObject("musicDescriptionShelfRenderer")
+                    if (desc != null) {
+                        val text = parseRunsText(desc.optJSONObject("description")?.optJSONArray("runs"))
+                        if (text.isNotBlank()) {
+                            val lines = text.lines().filter { it.isNotBlank() }.map { LyricLine(it, 0L, 0L) }
+                            return@withContext LyricsResult(false, lines, text)
+                        }
+                    }
+                }
             }
+        }
+        // Fallback: LRCLIB (synced / plain)
+        if (title.isNotBlank()) {
+            return@withContext fetchLrcLibLyrics(title, artist)
         }
         null
     }

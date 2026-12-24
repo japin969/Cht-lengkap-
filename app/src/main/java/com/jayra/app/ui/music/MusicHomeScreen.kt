@@ -47,6 +47,10 @@ fun MusicHomeScreen(
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+        val trendingCharts by viewModel.trendingCharts.collectAsState()
+    val topArtists by viewModel.topArtists.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.loadCatalogHome() }
+
     val uiState by viewModel.uiState.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val currentSong by viewModel.currentSong.collectAsState()

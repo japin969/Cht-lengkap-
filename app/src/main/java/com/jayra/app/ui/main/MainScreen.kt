@@ -470,10 +470,69 @@ fun MainScreen(
             }
             if (showBottomBar) {
                 Box(Modifier.align(Alignment.BottomCenter)) {
+                    val miniSong by sharedMusicViewModel.currentSong.collectAsState()
+                    val miniPlaying by sharedMusicViewModel.isPlaying.collectAsState()
                     LiquidNavBarRow(
                         isFolded = isNavFolded,
                         scrollBounce = navScrollBounce.value,
                         onExpandRequested = { isNavFolded = false },
+                        miniPlayerContent = if (miniSong != null && currentRoute == "music_home") {
+                            {
+                                val song = miniSong!!
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .clip(RoundedCornerShape(26.dp))
+                                        .background(Color(0xFF1C1C1E))
+                                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(26.dp))
+                                        .clickable { navController.navigate("music_player") }
+                                        .padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    coil.compose.AsyncImage(
+                                        model = song.thumbnailUrl,
+                                        contentDescription = song.title,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = song.title,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = song.artist,
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    androidx.compose.material3.IconButton(
+                                        onClick = { sharedMusicViewModel.togglePlayPause() },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (miniPlaying) androidx.compose.material.icons.Icons.Rounded.Pause else androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play/Pause",
+                                            tint = Color(0xFFD95D29),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else null,
+                        onSearchClick = if (currentRoute == "music_home") {
+                            { sharedMusicViewModel.onSearchQueryChange("") }
+                        } else null,
                         selectedIndex = when (currentRoute) {
                             "chat_list" -> 0
                             "calls" -> 1
@@ -1579,7 +1638,9 @@ fun LiquidNavBarRow(
     onSelect: (Int) -> Unit,
     isFolded: Boolean = false,
     scrollBounce: Float = 0f,
-    onExpandRequested: () -> Unit = {}
+    onExpandRequested: () -> Unit = {},
+    miniPlayerContent: (@Composable () -> Unit)? = null,
+    onSearchClick: (() -> Unit)? = null
 ) {
     Row(
         Modifier
@@ -1593,15 +1654,38 @@ fun LiquidNavBarRow(
                 translationY = scrollBounce * 8.dp.toPx()
             },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.End
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
     ) {
+        if (isFolded && miniPlayerContent != null) {
+            Box(modifier = Modifier.weight(1f)) {
+                miniPlayerContent()
+            }
+        }
         com.jayra.app.ui.component.LiquidNavBar(
-            modifier = Modifier.weight(1f),
+            modifier = if (isFolded && miniPlayerContent != null) Modifier else Modifier.weight(1f),
             selectedIndex = selectedIndex,
             onSelect = onSelect,
             isFolded = isFolded,
             scrollStretch = scrollBounce,
             onExpandRequested = onExpandRequested
         )
+        if (isFolded && onSearchClick != null) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1C1C1E))
+                    .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                    .clickable(onClick = onSearchClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
     }
 }
