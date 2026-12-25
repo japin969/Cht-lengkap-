@@ -34,13 +34,17 @@ object ImportedPlaylistStore {
         put("artist", t.artist)
         put("duration", t.duration)
         put("coverUrl", t.coverUrl)
+        put("album", t.album)
+        put("spotifyUrl", t.spotifyUrl)
     }
 
     private fun jsonToTrack(o: JSONObject): SpotifyTrackItem = SpotifyTrackItem(
         title = o.optString("title"),
         artist = o.optString("artist"),
         duration = o.optString("duration"),
-        coverUrl = o.optString("coverUrl")
+        coverUrl = o.optString("coverUrl"),
+        album = o.optString("album"),
+        spotifyUrl = o.optString("spotifyUrl")
     )
 
     private fun playlistToJson(p: SavedImportedPlaylist): JSONObject = JSONObject().apply {
@@ -124,7 +128,9 @@ object ImportedPlaylistStore {
                             "title" to it.title,
                             "artist" to it.artist,
                             "duration" to it.duration,
-                            "coverUrl" to it.coverUrl
+                            "coverUrl" to it.coverUrl,
+                            "album" to it.album,
+                            "spotifyUrl" to it.spotifyUrl
                         )
                     }
                 )
@@ -173,14 +179,16 @@ object ImportedPlaylistStore {
                     .await()
                 snap.documents.mapNotNull { doc ->
                     val title = doc.getString("title") ?: return@mapNotNull null
-                    @Suppress("UNCHECKED_CAST")
-                    val rawTracks = doc.get("tracks") as? List> ?: emptyList()
-                    val tracks = rawTracks.map { m ->
+                    val rawTracks = (doc.get("tracks") as? List<*>).orEmpty()
+                    val tracks = rawTracks.mapNotNull { entry ->
+                        val m = entry as? Map<*, *> ?: return@mapNotNull null
                         SpotifyTrackItem(
                             title = (m["title"] as? String).orEmpty(),
                             artist = (m["artist"] as? String).orEmpty(),
                             duration = (m["duration"] as? String).orEmpty(),
-                            coverUrl = (m["coverUrl"] as? String).orEmpty()
+                            coverUrl = (m["coverUrl"] as? String).orEmpty(),
+                            album = (m["album"] as? String).orEmpty(),
+                            spotifyUrl = (m["spotifyUrl"] as? String).orEmpty()
                         )
                     }
                     SavedImportedPlaylist(
