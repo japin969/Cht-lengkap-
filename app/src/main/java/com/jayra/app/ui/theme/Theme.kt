@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -134,7 +136,7 @@ private fun animateJayraColorScheme(targetScheme: ColorScheme): ColorScheme {
 
 val LocalJayraDarkTheme = compositionLocalOf { true }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun JayraTheme(
     darkTheme: Boolean = true,
@@ -171,6 +173,7 @@ fun JayraTheme(
             CompositionLocalProvider(
                 LocalTextStyle provides TextStyle(fontFamily = SFProFontFamily),
                 LocalOverscrollConfiguration provides null,
+                LocalRippleConfiguration provides null,
                 LocalJayraDarkTheme provides darkTheme
             ) {
                 content()

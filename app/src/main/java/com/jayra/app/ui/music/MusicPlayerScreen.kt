@@ -173,8 +173,16 @@ fun MusicPlayerScreen(
             ) {
                 if (showLyrics) {
                     val lines = lyrics?.lines.orEmpty()
-                    val activeIndex = remember(position, lines) {
-                        lines.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
+                    val isSynced = remember(lines) { lines.any { it.startMs > 0L } }
+                    val activeIndex = remember(position, duration, lines, isSynced) {
+                        when {
+                            lines.isEmpty() -> -1
+                            isSynced -> lines.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
+                            duration > 0L -> ((position.toFloat() / duration.toFloat()) * (lines.size - 1))
+                                .toInt()
+                                .coerceIn(0, lines.size - 1)
+                            else -> 0
+                        }
                     }
                     val listState = rememberLazyListState()
                     LaunchedEffect(activeIndex, lines.size, showLyrics) {

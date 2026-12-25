@@ -14,6 +14,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.jayra.app.data.NetworkClient
@@ -116,7 +117,16 @@ class MusicViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             _isBuffering.value = true
             _playbackError.value = null
-            // Instant UI feedback: buka layar player segera
+            // Optimistic mini-player: langsung tampilkan lagu sambil resolve stream
+            _currentSong.value = Song(
+                id = "pending_${title.hashCode()}",
+                title = title,
+                artist = artist,
+                coverUrl = coverUrl,
+                duration = "",
+                source = "catalog"
+            )
+            // Instant UI feedback: buka layar player segera bila diminta
             onReady?.invoke()
             val cleanTitle = title.replace(Regex("\\([^)]*\\)|\\[[^]]*\\]"), "").trim()
             val q1 = "$cleanTitle $artist".trim()
@@ -289,7 +299,17 @@ class MusicViewModel @JvmOverloads constructor(
             .setUsage(C.USAGE_MEDIA)
             .build()
 
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                30_000,   // minBufferMs: tahan sinyal hilang ~30 detik
+                120_000,  // maxBufferMs: preload hingga 2 menit ke RAM
+                2_000,    // bufferForPlaybackMs: mulai cepat
+                5_000     // bufferForPlaybackAfterRebufferMs: pulih stabil
+            )
+            .build()
+
         val player = ExoPlayer.Builder(getApplication())
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpDataSourceFactory))
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -306,7 +326,10 @@ class MusicViewModel @JvmOverloads constructor(
                                     context = getApplication(),
                                     title = current.title,
                                     artist = current.artist,
-                                    isPlaying = playing
+                                    isPlaying = playing,
+                                    positionMs = currentPosition.coerceAtLeast(0L),
+                                    durationMs = duration.coerceAtLeast(0L),
+                                    coverUrl = current.coverUrl
                                 )
                             }
                         }
@@ -503,12 +526,14 @@ class MusicViewModel @JvmOverloads constructor(
         val seenKeys = mutableSetOf<String>()
         try {
             val ytList = withContext(Dispatchers.IO) {
-                runCatching { YtMusicClient.searchSongs(query, 20) }
+                runCatching { YtMusicClient.searchSongs(query, 50) }
                     .onFailure { Log.w(TAG, "searchSongs failed: ${it.message}") }
                     .getOrDefault(emptyList())
             }
             for (song in ytList) {
-                val key = "${song.title.lowercase()}::${song.artist.lowercase()}"
+                val normTitle = song.title.replace(Regex("\\([^)]*\\)|\\[[^]]*\\]"), "").lowercase().replace(Regex("[^a-z0-9]"), "")
+                val normArtist = song.artist.lowercase().replace(Regex("[^a-z0-9]"), "")
+                val key = "$normTitle::$normArtist"
                 if (seenKeys.add(key)) {
                     results.add(song)
                 }
@@ -533,6 +558,9 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     fun selectAndPlaySong(song: Song) {
+        if (_searchQuery.value.trim().length >= 2) {
+            addHistory(_searchQuery.value.trim())
+        }
         _currentSong.value = song
         runCatching {
             com.jayra.app.service.MusicNotificationService.updateNotification(

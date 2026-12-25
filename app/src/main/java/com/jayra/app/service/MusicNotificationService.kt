@@ -7,6 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import java.net.URL
+import kotlin.concurrent.thread
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -32,6 +37,8 @@ class MusicNotificationService : Service() {
         var onSeekTo: ((Long) -> Unit)? = null
 
         private var lastLyricLine: String = ""
+        private var cachedCoverUrl: String = ""
+        private var cachedArtwork: Bitmap? = null
 
         fun updateNotification(
             context: Context,
@@ -40,7 +47,8 @@ class MusicNotificationService : Service() {
             isPlaying: Boolean,
             lyricLine: String = "",
             positionMs: Long = 0L,
-            durationMs: Long = 0L
+            durationMs: Long = 0L,
+            coverUrl: String = ""
         ) {
             val intent = Intent(context, MusicNotificationService::class.java).apply {
                 action = ACTION_UPDATE
@@ -50,6 +58,7 @@ class MusicNotificationService : Service() {
                 putExtra("lyric", lyricLine)
                 putExtra("positionMs", positionMs)
                 putExtra("durationMs", durationMs)
+                putExtra("coverUrl", coverUrl)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -109,9 +118,24 @@ class MusicNotificationService : Service() {
                 val lyric = intent.getStringExtra("lyric").orEmpty().trim()
                 val positionMs = intent.getLongExtra("positionMs", 0L).coerceAtLeast(0L)
                 val durationMs = intent.getLongExtra("durationMs", 0L).coerceAtLeast(0L)
+                val coverUrl = intent.getStringExtra("coverUrl").orEmpty()
                 lastLyricLine = lyric
                 val notif = buildNotification(title, artist, isPlaying, lyric, positionMs, durationMs)
                 startForeground(NOTIF_ID, notif)
+                if (coverUrl.isNotBlank() && coverUrl != cachedCoverUrl) {
+                    cachedCoverUrl = coverUrl
+                    thread(isDaemon = true) {
+                        runCatching {
+                            val bmp = URL(coverUrl).openStream().use { BitmapFactory.decodeStream(it) }
+                            if (bmp != null) {
+                                cachedArtwork = bmp
+                                val updated = buildNotification(title, artist, isPlaying, lyric, positionMs, durationMs)
+                                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                                nm.notify(NOTIF_ID, updated)
+                            }
+                        }
+                    }
+                }
             }
         }
         return START_NOT_STICKY
@@ -168,6 +192,7 @@ class MusicNotificationService : Service() {
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, if (lyric.isNotBlank()) lyric else "")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+                .apply { cachedArtwork?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }
                 .build()
             session.setMetadata(metadata)
 
@@ -227,6 +252,18 @@ class MusicNotificationService : Service() {
             .addAction(playPauseAction)
             .addAction(nextAction)
             .setStyle(mediaStyle)
+            .apply {
+                cachedArtwork?.let { setLargeIcon(it) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setColorized(true)
+                    setColor(Color.parseColor("#1C1C1E"))
+                }
+                if (durationMs > 0L) {
+                    val maxSec = (durationMs / 1000L).toInt().coerceAtLeast(1)
+                    val curSec = (positionMs / 1000L).toInt().coerceIn(0, maxSec)
+                    setProgress(maxSec, curSec, false)
+                }
+            }
             .build()
     }
 

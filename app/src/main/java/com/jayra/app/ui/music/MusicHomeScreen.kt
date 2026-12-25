@@ -592,11 +592,14 @@ fun MusicHomeScreen(
                     val seenCatalogKeys = quickPickKeys.toMutableSet()
                     val seenCoverUrls = quickPicks.map { it.coverUrl.trim().substringBefore("?") }.filter { it.isNotBlank() }.toMutableSet()
                     catalogSections.forEach { (sectionTitle, rawTracks) ->
+                        val seenArtistsInSection = mutableSetOf<String>()
                         val tracks = rawTracks.filter {
                             val coverKey = it.coverUrl.trim().substringBefore("?")
+                            val artistKey = it.artist.lowercase().replace(Regex("[^a-z0-9]"), "")
                             com.jayra.app.data.MetadataCatalogClient.isCleanTrack(it.title, it.artist) &&
                             seenCatalogKeys.add(com.jayra.app.data.MetadataCatalogClient.normalizeTrackKey(it.title, it.artist)) &&
-                            (coverKey.isBlank() || seenCoverUrls.add(coverKey))
+                            (coverKey.isBlank() || seenCoverUrls.add(coverKey)) &&
+                            (artistKey.isBlank() || seenArtistsInSection.add(artistKey))
                         }
                         if (tracks.isEmpty()) return@forEach
                         if (tracks.isNotEmpty()) {

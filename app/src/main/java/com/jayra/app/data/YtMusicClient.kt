@@ -463,8 +463,8 @@ object YtMusicClient {
         fun List<Pair<Int, StreamResult>>.sortedForPlayback(): List<StreamResult> {
             return sortedByDescending { (br, _) ->
                 when {
+                    br > 200_000 -> 1_500_000 + br
                     br in 96_000..200_000 -> 1_000_000 + br
-                    br > 200_000 -> 500_000 + br
                     else -> br
                 }
             }.map { it.second }
