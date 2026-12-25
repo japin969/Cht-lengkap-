@@ -240,7 +240,7 @@ class MusicNotificationService : Service() {
         }
 
         return builder
-            .setSmallIcon(R.drawable.ic_ios_play)
+            .setSmallIcon(R.drawable.ic_music)
             .setContentTitle(title)
             .setContentText(displaySubtitle)
             .setSubText(if (lyric.isNotBlank()) artist else null)

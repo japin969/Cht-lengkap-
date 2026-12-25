@@ -647,7 +647,16 @@ class MusicViewModel @JvmOverloads constructor(
         if (song.title.isNotBlank()) {
             _isLyricsLoading.value = true
             lyricsJob = viewModelScope.launch {
-                val fetched = runCatching { YtMusicClient.fetchLyrics(song.id, song.title, song.artist) }.getOrNull()
+                val durSec = (parseDurationMs(song.duration) / 1000L).toInt().coerceAtLeast(0)
+                val lrcRes = runCatching { com.jayra.app.data.LrclibClient.fetchLyrics(song.title, song.artist, durSec) }.getOrNull()
+                val fetched = if (lrcRes != null && lrcRes.lines.isNotEmpty()) {
+                    YtMusicClient.LyricsResult(
+                        synced = lrcRes.synced,
+                        lines = lrcRes.lines.map { YtMusicClient.LyricLine(startMs = it.startMs, text = it.text) }
+                    )
+                } else {
+                    runCatching { YtMusicClient.fetchLyrics(song.id, song.title, song.artist) }.getOrNull()
+                }
                 if (sessionId == playbackSessionId) {
                     _lyrics.value = fetched
                     _isLyricsLoading.value = false
@@ -875,7 +884,7 @@ class MusicViewModel @JvmOverloads constructor(
                     _duration.value = d
                     JayraPlaybackBridge.durationMs = d
                 }
-                delay(200L)
+                delay(150L)
             }
         }
     }

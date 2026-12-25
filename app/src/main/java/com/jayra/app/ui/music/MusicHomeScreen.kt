@@ -101,7 +101,7 @@ fun MusicHomeScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Dengarkan",
+                            text = greetingWithName(),
                             fontFamily = SFProFontFamily,
                             color = JayraTextPrimary,
                             fontSize = 32.sp,
@@ -958,4 +958,19 @@ private fun JayraSongRow(
             )
         }
     }
+}
+
+private fun greetingWithName(): String {
+    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    val greeting = when (hour) {
+        in 4..10 -> "Selamat pagi"
+        in 11..14 -> "Selamat siang"
+        in 15..17 -> "Selamat sore"
+        else -> "Selamat malam"
+    }
+    val rawName = runCatching {
+        com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.displayName
+    }.getOrNull()?.trim().orEmpty()
+    val firstName = rawName.substringBefore(" ").ifBlank { "" }
+    return if (firstName.isNotEmpty()) "$greeting, $firstName" else greeting
 }

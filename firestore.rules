@@ -221,6 +221,11 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(contactId) && request.auth.uid == userId;
       }
+
+      // 1e. Imported Playlists (/users/{userId}/imported_playlists/{playlistId}) - Strictly Owner Only
+      match /imported_playlists/{playlistId} {
+        allow read, write: if isSignedIn() && isValidId(userId) && isValidId(playlistId) && request.auth.uid == userId;
+      }
     }
 
     // 2. Chats Collection (/chats/{chatId})
@@ -284,7 +289,7 @@ service cloud.firestore {
                             'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
                             'hasTopics', 'isChannel', 'isArchived', 'archived', 'participants'
                           ]))
-                       ); (fix(chat,e2ee): sync room & list, WA status ticks, zero-overwrite vault, quota-safe delta sync)
+                       );
 
       allow delete: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().participants;
 
