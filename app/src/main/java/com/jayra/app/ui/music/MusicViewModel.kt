@@ -126,8 +126,8 @@ class MusicViewModel @JvmOverloads constructor(
                 ?: runCatching { YtMusicClient.searchSongs("$cleanTitle audio".trim()) }.getOrNull().orEmpty().firstOrNull()
                 ?: runCatching { YtMusicClient.searchSongs(cleanTitle) }.getOrNull().orEmpty().firstOrNull()
             if (best != null) {
-                val enriched = if (best.thumbnailUrl.isBlank() && coverUrl.isNotBlank()) {
-                    best.copy(thumbnailUrl = coverUrl)
+                val enriched = if (best.coverUrl.isBlank() && coverUrl.isNotBlank()) {
+                    best.copy(coverUrl = coverUrl)
                 } else {
                     best
                 }
