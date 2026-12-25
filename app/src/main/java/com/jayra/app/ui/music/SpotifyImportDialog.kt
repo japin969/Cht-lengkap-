@@ -1,5 +1,14 @@
 package com.jayra.app.ui.music
 
+import com.jayra.app.ui.theme.JayraAccent
+import com.jayra.app.ui.theme.JayraBackground
+import com.jayra.app.ui.theme.JayraOutline
+import com.jayra.app.ui.theme.JayraPill
+import com.jayra.app.ui.theme.JayraSurface
+import com.jayra.app.ui.theme.JayraTextPrimary
+import com.jayra.app.ui.theme.JayraTextSecondary
+import com.jayra.app.ui.theme.SFProFontFamily
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -61,7 +70,7 @@ fun SpotifyImportDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Import Playlist Spotify",
+                        text = "Library",
                         fontFamily = SFProFontFamily,
                         color = JayraTextPrimary,
                         fontSize = 22.sp,
