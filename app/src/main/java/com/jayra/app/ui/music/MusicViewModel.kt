@@ -447,6 +447,8 @@ class MusicViewModel @JvmOverloads constructor(
     }
 
     fun searchNow(query: String = _searchQuery.value) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) addHistory(trimmed)
         viewModelScope.launch {
             executeSearch(query)
         }
@@ -514,7 +516,6 @@ class MusicViewModel @JvmOverloads constructor(
 
             if (results.isNotEmpty()) {
                 _uiState.value = MusicUiState.Success(results)
-                addHistory(query)
             } else {
                 _uiState.value = MusicUiState.Error("Lagu \"$query\" tidak ditemukan atau server sibuk")
             }
@@ -615,7 +616,7 @@ class MusicViewModel @JvmOverloads constructor(
         JayraPlaybackBridge.durationMs = _duration.value
 
         _lyrics.value = null
-        if (song.source == "youtube" && song.id.isNotBlank()) {
+        if (song.title.isNotBlank()) {
             _isLyricsLoading.value = true
             lyricsJob = viewModelScope.launch {
                 val fetched = runCatching { YtMusicClient.fetchLyrics(song.id, song.title, song.artist) }.getOrNull()

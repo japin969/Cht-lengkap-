@@ -90,10 +90,10 @@ fun MusicPlayerScreen(
             // Top Drag Handle
             Box(
                 modifier = Modifier
-                    .width(42.dp)
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(JayraOutline)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.25f))
                     .clickable { onDismiss() }
             )
 
@@ -110,7 +110,7 @@ fun MusicPlayerScreen(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(JayraSurface)
-                        .border(0.75.dp, JayraOutline, CircleShape)
+                        .border(0.5.dp, Color.White.copy(alpha = 0.10f), CircleShape)
                         .clickable { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -146,8 +146,8 @@ fun MusicPlayerScreen(
                         .clip(CircleShape)
                         .background(if (showLyrics) JayraAccent else JayraSurface)
                         .border(
-                            0.75.dp,
-                            if (showLyrics) JayraAccent else JayraOutline,
+                            0.5.dp,
+                            if (showLyrics) JayraAccent else Color.White.copy(alpha = 0.10f),
                             CircleShape
                         )
                         .clickable { showLyrics = !showLyrics },
@@ -177,8 +177,8 @@ fun MusicPlayerScreen(
                         lines.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
                     }
                     val listState = rememberLazyListState()
-                    LaunchedEffect(activeIndex) {
-                        if (lines.isNotEmpty()) {
+                    LaunchedEffect(activeIndex, lines.size, showLyrics) {
+                        if (showLyrics && lines.isNotEmpty() && activeIndex >= 0) {
                             listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
                         }
                     }
@@ -324,7 +324,7 @@ fun MusicPlayerScreen(
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(JayraPill)
-                        .border(0.75.dp, JayraOutline, CircleShape)
+                        .border(0.5.dp, Color.White.copy(alpha = 0.10f), CircleShape)
                         .clickable { showLyrics = !showLyrics },
                     contentAlignment = Alignment.Center
                 ) {
@@ -598,7 +598,7 @@ private fun QueueBottomSheet(
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(JayraSurface)
-                        .border(0.75.dp, JayraOutline, CircleShape)
+                        .border(0.5.dp, Color.White.copy(alpha = 0.10f), CircleShape)
                         .clickable { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) {

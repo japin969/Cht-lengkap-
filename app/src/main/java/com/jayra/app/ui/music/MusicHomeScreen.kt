@@ -143,17 +143,17 @@ fun MusicHomeScreen(
                         val selected = searchQuery.equals(label, ignoreCase = true)
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (selected) JayraAccent else JayraSurface)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) JayraAccent else JayraPill)
                                 .border(
-                                    0.75.dp,
-                                    if (selected) JayraAccent else JayraOutline,
-                                    RoundedCornerShape(18.dp)
+                                    0.5.dp,
+                                    if (selected) JayraAccent else Color.White.copy(alpha = 0.08f),
+                                    RoundedCornerShape(50)
                                 )
                                 .clickable {
                                     viewModel.onSearchQueryChange(if (selected) "" else label)
                                 }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                                .padding(horizontal = 15.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -179,11 +179,11 @@ fun MusicHomeScreen(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(JayraPill)
-                            .border(0.75.dp, JayraOutline, RoundedCornerShape(24.dp))
-                            .padding(horizontal = 16.dp),
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(JayraSurface)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -236,8 +236,8 @@ fun MusicHomeScreen(
                     Spacer(Modifier.width(10.dp))
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(JayraAccent)
                             .clickable {
                                 viewModel.searchNow()
@@ -319,7 +319,7 @@ fun MusicHomeScreen(
                             isPlaying = isPlaying && currentSong?.id == song.id,
                             onClick = {
                                 viewModel.onSongClick(song)
-                                onOpenPlayer()
+                                if (currentSong == null) onOpenPlayer()
                             }
                         )
                     }
@@ -423,7 +423,7 @@ fun MusicHomeScreen(
                                         isCurrent = currentSong?.id == song.id,
                                         onClick = {
                                             viewModel.onSongClick(song)
-                                            onOpenPlayer()
+                                            if (currentSong == null) onOpenPlayer()
                                         }
                                     )
                                 }
@@ -440,7 +440,7 @@ fun MusicHomeScreen(
                                 isPlaying = isPlaying && currentSong?.id == song.id,
                                 onClick = {
                                     viewModel.onSongClick(song)
-                                    onOpenPlayer()
+                                    if (currentSong == null) onOpenPlayer()
                                 }
                             )
                         }
@@ -528,7 +528,7 @@ fun MusicHomeScreen(
                                         modifier = Modifier
                                             .width(136.dp)
                                             .clickable {
-                                                viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, onOpenPlayer)
+                                                viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, if (currentSong == null) onOpenPlayer else null)
                                             }
                                     ) {
                                         Box(
@@ -590,10 +590,13 @@ fun MusicHomeScreen(
                         com.jayra.app.data.MetadataCatalogClient.normalizeTrackKey(it.title, it.artist)
                     }.toMutableSet()
                     val seenCatalogKeys = quickPickKeys.toMutableSet()
+                    val seenCoverUrls = quickPicks.map { it.coverUrl.trim().substringBefore("?") }.filter { it.isNotBlank() }.toMutableSet()
                     catalogSections.forEach { (sectionTitle, rawTracks) ->
                         val tracks = rawTracks.filter {
+                            val coverKey = it.coverUrl.trim().substringBefore("?")
                             com.jayra.app.data.MetadataCatalogClient.isCleanTrack(it.title, it.artist) &&
-                            seenCatalogKeys.add(com.jayra.app.data.MetadataCatalogClient.normalizeTrackKey(it.title, it.artist))
+                            seenCatalogKeys.add(com.jayra.app.data.MetadataCatalogClient.normalizeTrackKey(it.title, it.artist)) &&
+                            (coverKey.isBlank() || seenCoverUrls.add(coverKey))
                         }
                         if (tracks.isEmpty()) return@forEach
                         if (tracks.isNotEmpty()) {
@@ -614,7 +617,7 @@ fun MusicHomeScreen(
                                             modifier = Modifier
                                                 .width(136.dp)
                                                 .clickable {
-                                                    viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, onOpenPlayer)
+                                                    viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, if (currentSong == null) onOpenPlayer else null)
                                                 }
                                         ) {
                                             Box(
@@ -668,9 +671,9 @@ fun MusicHomeScreen(
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 14.dp, vertical = 88.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(JayraSurface.copy(alpha = 0.96f))
-                    .border(1.dp, JayraOutline, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF1A1A1D))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
                     .clickable { onOpenPlayer() }
             ) {
                 Row(
@@ -779,7 +782,7 @@ fun MusicHomeScreen(
         SpotifyImportDialog(
             onDismiss = { showSpotifyImport = false },
             onPlayTrack = { track ->
-                viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, onOpenPlayer)
+                viewModel.playFromCatalog(track.title, track.artist, track.coverUrl, if (currentSong == null) onOpenPlayer else null)
             }
         )
     }

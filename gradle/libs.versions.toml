@@ -1,4 +1,5 @@
 [versions]
+cupertino = "0.1.0-alpha04"
 agp = "9.5.0"
 coreKtx = "1.18.0"
 junit = "4.13.2"
@@ -51,6 +52,9 @@ newPipeExtractor = "v0.26.3"
 
 
 [libraries]
+cupertino = { module = "io.github.alexzhirkevich:cupertino", version.ref = "cupertino" }
+cupertino-adaptive = { module = "io.github.alexzhirkevich:cupertino-adaptive", version.ref = "cupertino" }
+cupertino-icons-extended = { module = "io.github.alexzhirkevich:cupertino-icons-extended", version.ref = "cupertino" }
 libsignal-android = { group = "org.signal", name = "libsignal-android", version.ref = "libsignalAndroid" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version = "1.8.1" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

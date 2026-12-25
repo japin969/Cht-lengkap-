@@ -22,6 +22,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import io.github.alexzhirkevich.cupertino.theme.CupertinoTheme
+import io.github.alexzhirkevich.cupertino.theme.darkColorScheme as cupertinoDarkColorScheme
+import io.github.alexzhirkevich.cupertino.theme.lightColorScheme as cupertinoLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -146,17 +149,32 @@ fun JayraTheme(
     }
     val animatedColorScheme = animateJayraColorScheme(targetScheme)
 
-    MaterialTheme(
-        colorScheme = animatedColorScheme,
-        typography = Typography,
-        shapes = JayraShapes
-    ) {
-        CompositionLocalProvider(
-            LocalTextStyle provides TextStyle(fontFamily = SFProFontFamily),
-            LocalOverscrollConfiguration provides null,
-            LocalJayraDarkTheme provides darkTheme
+    val cupertinoScheme = if (darkTheme) {
+        cupertinoDarkColorScheme(
+            accent = animatedColorScheme.primary,
+            systemBackground = JayraBackground,
+            secondarySystemBackground = JayraSurface,
+            tertiarySystemBackground = JayraPill
+        )
+    } else {
+        cupertinoLightColorScheme(
+            accent = animatedColorScheme.primary
+        )
+    }
+
+    CupertinoTheme(colorScheme = cupertinoScheme) {
+        MaterialTheme(
+            colorScheme = animatedColorScheme,
+            typography = Typography,
+            shapes = JayraShapes
         ) {
-            content()
+            CompositionLocalProvider(
+                LocalTextStyle provides TextStyle(fontFamily = SFProFontFamily),
+                LocalOverscrollConfiguration provides null,
+                LocalJayraDarkTheme provides darkTheme
+            ) {
+                content()
+            }
         }
     }
 }
