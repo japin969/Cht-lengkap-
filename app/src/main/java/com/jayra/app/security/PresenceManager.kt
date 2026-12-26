@@ -30,8 +30,8 @@ import java.util.Locale
  */
 object PresenceManager {
     private const val TAG = "Presence"
-    internal const val HEARTBEAT_INTERVAL_MS = 30_000L
-    internal const val ONLINE_WINDOW_MS = 90_000L
+    internal const val HEARTBEAT_INTERVAL_MS = 20_000L
+    internal const val ONLINE_WINDOW_MS = 50_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

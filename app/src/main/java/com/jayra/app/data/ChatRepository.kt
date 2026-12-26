@@ -2047,19 +2047,33 @@ class ChatRepository(
             awaitClose { }
             return@callbackFlow
         }
+        var lastPresence: String? = null
+        var lastSeenMs: Long? = null
+        fun emitNow() {
+            trySend(
+                com.jayra.app.security.PresenceManager.resolvePresenceLabel(
+                    lastPresence, lastSeenMs, System.currentTimeMillis()
+                )
+            )
+        }
         val registration = db.collection("users").document(targetUid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
-                val presence = snapshot.getString("presence")
-                val lastSeenMs = snapshot.getTimestamp("lastSeen")?.toDate()?.time
+                lastPresence = snapshot.getString("presence")
+                lastSeenMs = snapshot.getTimestamp("lastSeen")?.toDate()?.time
                     ?: snapshot.getLong("lastSeen")
-                trySend(
-                    com.jayra.app.security.PresenceManager.resolvePresenceLabel(
-                        presence, lastSeenMs, System.currentTimeMillis()
-                    )
-                )
+                emitNow()
             }
-        awaitClose { registration.remove() }
+        val tickerJob = launch(Dispatchers.Default) {
+            while (true) {
+                kotlinx.coroutines.delay(15_000L)
+                if (lastSeenMs != null) emitNow()
+            }
+        }
+        awaitClose {
+            tickerJob.cancel()
+            registration.remove()
+        }
     }
 
     fun observeTyping(chatId: String): Flow<List<String>> = flowOf(emptyList())
