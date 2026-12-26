@@ -650,9 +650,18 @@ class MusicViewModel @JvmOverloads constructor(
                 val durSec = (parseDurationMs(song.duration) / 1000L).toInt().coerceAtLeast(0)
                 val lrcRes = runCatching { com.jayra.app.data.LrclibClient.fetchLyrics(song.title, song.artist, durSec) }.getOrNull()
                 val fetched = if (lrcRes != null && lrcRes.lines.isNotEmpty()) {
+                    val mappedLines = lrcRes.lines.mapIndexed { idx, line ->
+                        val nextStart = lrcRes.lines.getOrNull(idx + 1)?.startMs ?: (line.startMs + 4000L)
+                        YtMusicClient.LyricLine(
+                            text = line.text,
+                            startMs = line.startMs,
+                            endMs = if (lrcRes.synced && nextStart > line.startMs) nextStart else line.startMs
+                        )
+                    }
                     YtMusicClient.LyricsResult(
                         synced = lrcRes.synced,
-                        lines = lrcRes.lines.map { YtMusicClient.LyricLine(startMs = it.startMs, text = it.text) }
+                        lines = mappedLines,
+                        plainText = lrcRes.lines.joinToString("\n") { it.text }
                     )
                 } else {
                     runCatching { YtMusicClient.fetchLyrics(song.id, song.title, song.artist) }.getOrNull()

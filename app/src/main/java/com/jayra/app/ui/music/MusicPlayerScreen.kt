@@ -246,11 +246,11 @@ fun MusicPlayerScreen(
                 } else {
                     val hdCoverUrl = remember(currentSong.coverUrl) {
                         currentSong.coverUrl
-                            .replace(Regex("\{w\}x\{h\}bb\.\{f\}", RegexOption.IGNORE_CASE), "1200x1200bb.jpg")
-                            .replace(Regex("/\d+x\d+bb", RegexOption.IGNORE_CASE), "/1200x1200bb")
-                            .replace(Regex("/\d+x\d+w", RegexOption.IGNORE_CASE), "/1200x1200w")
-                            .replace(Regex("/\d+x\d+bf", RegexOption.IGNORE_CASE), "/1200x1200bf")
-                            .replace(Regex("=w\d+-h\d+"), "=w1200-h1200")
+                            .replace(Regex("""\{w\}x\{h\}bb\.\{f\}""", RegexOption.IGNORE_CASE), "1200x1200bb.jpg")
+                            .replace(Regex("""/\d+x\d+bb""", RegexOption.IGNORE_CASE), "/1200x1200bb")
+                            .replace(Regex("""/\d+x\d+w""", RegexOption.IGNORE_CASE), "/1200x1200w")
+                            .replace(Regex("""/\d+x\d+bf""", RegexOption.IGNORE_CASE), "/1200x1200bf")
+                            .replace(Regex("""=w\d+-h\d+"""), "=w1200-h1200")
                     }
                     AsyncImage(
                         model = hdCoverUrl,
