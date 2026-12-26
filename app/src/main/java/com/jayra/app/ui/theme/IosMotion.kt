@@ -1,30 +1,37 @@
 package com.jayra.app.ui.theme
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
  * Standar fisika animasi spring ala iOS (UIKit / SwiftUI).
+ * Semua menggunakan GPU / spring ringan agar 60-120fps di semua HP.
  */
 object IosSpring {
     val Snappy = spring<Float>(
@@ -38,6 +45,14 @@ object IosSpring {
     val Bouncy = spring<Float>(
         dampingRatio = 0.62f,
         stiffness = Spring.StiffnessLow
+    )
+    val Page = spring<Float>(
+        dampingRatio = 0.88f,
+        stiffness = 380f
+    )
+    val Sheet = spring<Float>(
+        dampingRatio = 0.80f,
+        stiffness = 340f
     )
 }
 
@@ -79,6 +94,31 @@ fun Modifier.iosBounceClickable(
                 onClick()
             }
         )
+}
+
+/**
+ * Efek shimmer loading gelap bergaya iOS / Apple Music.
+ */
+fun Modifier.iosShimmer(
+    baseColor: Color = Color(0xFF1C1C1E),
+    highlightColor: Color = Color(0xFF2C2C2E)
+): Modifier = composed {
+    val transition = rememberInfiniteTransition(label = "ios_shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1000f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ios_shimmer_x"
+    )
+    val brush = Brush.linearGradient(
+        colors = listOf(baseColor, highlightColor, baseColor),
+        start = Offset(translateAnim - 300f, 0f),
+        end = Offset(translateAnim, 200f)
+    )
+    this.background(brush)
 }
 
 /**

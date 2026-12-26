@@ -128,7 +128,7 @@ class MusicNotificationService : Service() {
                         runCatching {
                             val bmp = URL(coverUrl).openStream().use { BitmapFactory.decodeStream(it) }
                             if (bmp != null) {
-                                cachedArtwork = bmp
+                                cachedArtwork = roundArtwork(bmp)
                                 val updated = buildNotification(title, artist, isPlaying, lyric, positionMs, durationMs)
                                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                                 nm.notify(NOTIF_ID, updated)
@@ -273,5 +273,20 @@ class MusicNotificationService : Service() {
             this, code, i,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    private fun roundArtwork(src: Bitmap): Bitmap {
+        val size = minOf(src.width, src.height).coerceAtLeast(1)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val rect = android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat())
+        val radius = size * 0.16f
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+        val left = (src.width - size) / 2
+        val top = (src.height - size) / 2
+        canvas.drawBitmap(src, android.graphics.Rect(left, top, left + size, top + size), rect, paint)
+        return out
     }
 }

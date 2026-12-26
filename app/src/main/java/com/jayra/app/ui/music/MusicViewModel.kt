@@ -881,6 +881,7 @@ class MusicViewModel @JvmOverloads constructor(
     private fun startProgressTracking() {
         progressUpdateJob?.cancel()
         progressUpdateJob = viewModelScope.launch {
+            var lastNotifAt = 0L
             while (isActive) {
                 val player = exoPlayer ?: break
                 if (!player.isPlaying) break
@@ -892,6 +893,23 @@ class MusicViewModel @JvmOverloads constructor(
                 if (d > 0L) {
                     _duration.value = d
                     JayraPlaybackBridge.durationMs = d
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastNotifAt >= 1000L) {
+                    lastNotifAt = now
+                    _currentSong.value?.let { current ->
+                        runCatching {
+                            com.jayra.app.service.MusicNotificationService.updateNotification(
+                                context = getApplication(),
+                                title = current.title,
+                                artist = current.artist,
+                                isPlaying = true,
+                                positionMs = p,
+                                durationMs = d.coerceAtLeast(0L),
+                                coverUrl = current.coverUrl
+                            )
+                        }
+                    }
                 }
                 delay(150L)
             }

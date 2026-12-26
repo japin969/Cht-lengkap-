@@ -832,19 +832,27 @@ private fun MainNavigationGraph(
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                fadeIn(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing))
+                fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                    androidx.compose.animation.scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 400f)
+                    )
             } else {
                 slideInHorizontally(
                     animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
                     initialOffsetX = { fullWidth -> fullWidth }
-                ) + fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing))
+                ) + fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
             }
         },
         exitTransition = {
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                ExitTransition.None
+                fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
+                    androidx.compose.animation.scaleOut(
+                        targetScale = 0.97f,
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                    )
             } else {
                 slideOutHorizontally(
                     animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
@@ -856,7 +864,11 @@ private fun MainNavigationGraph(
             if (initialState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES &&
                 targetState.destination.route in MainViewModel.BOTTOM_BAR_ROUTES
             ) {
-                fadeIn(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing))
+                fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                    androidx.compose.animation.scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 400f)
+                    )
             } else {
                 slideInHorizontally(
                     animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),

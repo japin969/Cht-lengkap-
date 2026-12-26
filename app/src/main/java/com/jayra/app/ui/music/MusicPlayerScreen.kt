@@ -177,7 +177,7 @@ fun MusicPlayerScreen(
                     val activeIndex = remember(position, duration, lines, isSynced) {
                         when {
                             lines.isEmpty() -> -1
-                            isSynced -> lines.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
+                            isSynced -> lines.indexOfLast { it.startMs <= position }
                             duration > 0L -> ((position.toFloat() / duration.toFloat()) * (lines.size - 1))
                                 .toInt()
                                 .coerceIn(0, lines.size - 1)
@@ -257,8 +257,8 @@ fun MusicPlayerScreen(
                         contentDescription = currentSong.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .padding(vertical = 8.dp)
-                            .fillMaxWidth()
+                            .padding(vertical = 12.dp)
+                            .fillMaxHeight(0.88f)
                             .aspectRatio(1f)
                             .scale(artScale)
                             .clip(RoundedCornerShape(24.dp))

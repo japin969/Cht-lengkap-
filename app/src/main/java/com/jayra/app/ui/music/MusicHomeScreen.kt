@@ -90,7 +90,11 @@ fun MusicHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
+                    ) {
                         Text(
                             text = "JAYRA MUSIC",
                             fontFamily = SFProFontFamily,
@@ -104,9 +108,11 @@ fun MusicHomeScreen(
                             text = greetingWithName(),
                             fontFamily = SFProFontFamily,
                             color = JayraTextPrimary,
-                            fontSize = 32.sp,
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.6).sp
+                            letterSpacing = (-0.5).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Box(
