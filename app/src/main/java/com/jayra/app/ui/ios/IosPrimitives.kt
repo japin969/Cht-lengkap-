@@ -1,0 +1,1512 @@
+package com.jayra.app.ui.ios
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.jayra.app.ui.theme.IOSBlue
+import com.jayra.app.ui.theme.IOSBlueDark
+import com.jayra.app.ui.theme.IOSGray
+import com.jayra.app.ui.theme.IOSGray2
+import com.jayra.app.ui.theme.IOSGray2Dark
+import com.jayra.app.ui.theme.IOSGray5
+import com.jayra.app.ui.theme.IOSGray5Dark
+import com.jayra.app.ui.theme.IOSGray6
+import com.jayra.app.ui.theme.IOSGray6Dark
+import com.jayra.app.ui.theme.IOSGrayDark
+import com.jayra.app.ui.theme.IOSGreen
+import com.jayra.app.ui.theme.IOSGreenDark
+import com.jayra.app.ui.theme.IOSIndigo
+import com.jayra.app.ui.theme.IOSLabel
+import com.jayra.app.ui.theme.IOSLabelDark
+import com.jayra.app.ui.theme.IOSOrange
+import com.jayra.app.ui.theme.IOSRed
+import com.jayra.app.ui.theme.IOSRedDark
+import com.jayra.app.ui.theme.IOSSecondaryLabel
+import com.jayra.app.ui.theme.IOSSecondaryLabelDark
+import com.jayra.app.ui.theme.IOSSecondarySystemBackgroundDark
+import com.jayra.app.ui.theme.IOSSeparatorDark
+import com.jayra.app.ui.theme.IOSSeparatorOpaque
+import com.jayra.app.ui.theme.IOSSystemBackground
+import com.jayra.app.ui.theme.IOSSystemBackgroundDark
+import com.jayra.app.ui.theme.IOSTeal
+import com.jayra.app.ui.theme.LocalJayraDarkTheme
+import com.jayra.app.ui.theme.SFProFontFamily
+import com.jayra.app.ui.theme.iosBounceClickable
+import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
+import io.github.alexzhirkevich.cupertino.icons.outlined.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sign
+import kotlin.math.sin
+
+object IosColors {
+    val isDark: Boolean
+        @Composable @ReadOnlyComposable
+        get() = LocalJayraDarkTheme.current
+
+    val blue: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSBlueDark else IOSBlue
+
+    val indigo: Color = IOSIndigo
+
+    val green: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSGreenDark else IOSGreen
+
+    val red: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSRedDark else IOSRed
+
+    val orange: Color = IOSOrange
+
+    val gray: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSGrayDark else IOSGray
+
+    val background: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSSystemBackgroundDark else IOSSystemBackground
+
+    val surface: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSSecondarySystemBackgroundDark else Color.White
+
+    val elevatedSurface: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) Color(0xFF252527) else Color(0xFFFFFFFF)
+
+    val fieldFill: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) Color(0xFF1C1C1E) else Color(0x1F767680)
+
+    val chipInactive: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) Color(0xFF1C1C1E) else Color(0x14767680)
+
+    val label: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSLabelDark else IOSLabel
+
+    val secondaryLabel: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSSecondaryLabelDark else IOSSecondaryLabel
+
+    val tertiaryLabel: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) Color(0x5CEBEBF5) else Color(0x4C3C3C43)
+
+    val iconMuted: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSGray2Dark else IOSGray2
+
+    val separator: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSSeparatorDark.copy(alpha = 0.65f) else IOSSeparatorOpaque.copy(alpha = 0.78f)
+
+    val hairlineBorder: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+
+    val pressHighlight: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+
+    val selectedRowBg: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSBlueDark.copy(alpha = 0.14f) else IOSBlue.copy(alpha = 0.08f)
+
+    val shimmerBase: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSGray6Dark else IOSGray5
+
+    val shimmerHighlight: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) IOSGray5Dark else IOSGray6
+
+    val pillBg: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+
+    val archiveTint: Color
+        @Composable @ReadOnlyComposable
+        get() = if (isDark) Color(0xFF3A3A3C) else Color(0xFF8E8E93)
+}
+
+@Composable
+fun IosText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = IosColors.label,
+    fontSize: TextUnit = 15.sp,
+    fontWeight: FontWeight = FontWeight.Normal,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    textAlign: TextAlign = TextAlign.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+    tabular: Boolean = false
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        maxLines = maxLines,
+        overflow = overflow,
+        style = TextStyle(
+            fontFamily = SFProFontFamily,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            color = color,
+            letterSpacing = letterSpacing,
+            lineHeight = lineHeight,
+            textAlign = textAlign,
+            fontFeatureSettings = if (tabular) "tnum" else null
+        )
+    )
+}
+
+@Composable
+fun IosIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = IosColors.label
+) {
+    Image(
+        imageVector = imageVector,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        contentScale = ContentScale.Fit,
+        colorFilter = if (tint == Color.Unspecified) null else ColorFilter.tint(tint)
+    )
+}
+
+@Composable
+fun IosDivider(
+    modifier: Modifier = Modifier,
+    startIndent: Dp = 0.dp,
+    endIndent: Dp = 0.dp,
+    color: Color = IosColors.separator
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = startIndent, end = endIndent)
+            .height(0.5.dp)
+            .background(color)
+    )
+}
+
+/**
+ * Elastic iOS UIScrollView-style rubber-band overscroll.
+ * Runs translation strictly in graphicsLayer (zero recomposition per frame).
+ */
+fun Modifier.iosRubberBandOverscroll(
+    maxOverscrollDp: Dp = 110.dp,
+    resistance: Float = 0.44f,
+    enableTop: Boolean = true,
+    enableBottom: Boolean = true,
+    onPullProgress: ((Float) -> Unit)? = null
+): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val maxPx = with(density) { maxOverscrollDp.toPx() }
+    val translation = remember { Animatable(0f) }
+    var rawPull by remember { mutableStateOf(0f) }
+    var snapJob by remember { mutableStateOf<Job?>(null) }
+
+    fun rubber(raw: Float): Float {
+        val a = abs(raw)
+        val damped = maxPx * (1f - 1f / (1f + (a * resistance) / maxPx))
+        return sign(raw) * damped
+    }
+
+    fun settleToZero() {
+        rawPull = 0f
+        snapJob?.cancel()
+        snapJob = scope.launch {
+            translation.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f)
+            )
+            onPullProgress?.invoke(0f)
+        }
+    }
+
+    val connection = remember(maxPx, resistance, enableTop, enableBottom) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || rawPull == 0f || available.y == 0f) {
+                    return Offset.Zero
+                }
+                val opposing = sign(available.y) != sign(rawPull)
+                if (!opposing) return Offset.Zero
+                val nextRaw = if (sign(rawPull + available.y) != sign(rawPull)) 0f else rawPull + available.y
+                val consumedY = nextRaw - rawPull
+                rawPull = nextRaw
+                val mapped = rubber(rawPull)
+                snapJob?.cancel()
+                snapJob = scope.launch {
+                    translation.snapTo(mapped)
+                    onPullProgress?.invoke((mapped / maxPx).coerceIn(-1f, 1f))
+                }
+                return Offset(0f, consumedY)
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                if (available.y > 0f && !enableTop) return Offset.Zero
+                if (available.y < 0f && !enableBottom) return Offset.Zero
+                rawPull += available.y
+                val mapped = rubber(rawPull)
+                snapJob?.cancel()
+                snapJob = scope.launch {
+                    translation.snapTo(mapped)
+                    onPullProgress?.invoke((mapped / maxPx).coerceIn(-1f, 1f))
+                }
+                return Offset(0f, available.y)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (rawPull != 0f) {
+                    settleToZero()
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                val vy = available.y
+                if (abs(vy) > 450f && ((vy > 0f && enableTop) || (vy < 0f && enableBottom))) {
+                    val kick = (vy * 0.018f).coerceIn(-maxPx * 0.38f, maxPx * 0.38f)
+                    snapJob?.cancel()
+                    snapJob = scope.launch {
+                        translation.animateTo(
+                            targetValue = kick,
+                            animationSpec = tween(durationMillis = 85)
+                        )
+                        translation.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 320f)
+                        )
+                        onPullProgress?.invoke(0f)
+                    }
+                } else if (translation.value != 0f) {
+                    settleToZero()
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    this
+        .nestedScroll(connection)
+        .graphicsLayer { translationY = translation.value }
+}
+
+private val avatarPalette = listOf(
+    IOSBlue,
+    IOSIndigo,
+    Color(0xFFAF52DE),
+    Color(0xFFFF2D55),
+    IOSOrange,
+    IOSGreen,
+    IOSTeal
+)
+
+@Composable
+fun IosMonogramAvatar(
+    name: String,
+    size: Dp = 56.dp,
+    fontSize: TextUnit = 20.sp,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = remember(name) {
+        avatarPalette[abs(name.hashCode()) % avatarPalette.size]
+    }
+    val initials = remember(name) {
+        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        when {
+            parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
+            parts.size == 1 -> parts[0].take(1).uppercase()
+            else -> "?"
+        }
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        IosText(
+            text = initials,
+            color = Color.White,
+            fontSize = fontSize,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+data class IosBannerData(
+    val id: Long = System.nanoTime(),
+    val message: String,
+    val actionLabel: String? = null,
+    val isSuccess: Boolean = false,
+    val isError: Boolean = false,
+    val durationMillis: Long = 3400L,
+    val onAction: (() -> Unit)? = null
+)
+
+@Composable
+fun IosToastBanner(
+    data: IosBannerData?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cached = remember { mutableStateOf<IosBannerData?>(null) }
+    if (data != null) cached.value = data
+
+    LaunchedEffect(data?.id) {
+        if (data != null) {
+            delay(data.durationMillis)
+            onDismiss()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = data != null,
+        modifier = modifier,
+        enter = slideInVertically(
+            initialOffsetY = { it / 2 },
+            animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
+        ) + fadeIn(tween(180)),
+        exit = slideOutVertically(
+            targetOffsetY = { it / 2 },
+            animationSpec = tween(160)
+        ) + fadeOut(tween(140))
+    ) {
+        val item = cached.value ?: return@AnimatedVisibility
+        val bg = Color(0xFF232325)
+        val border = Color.White.copy(alpha = 0.14f)
+        val accent = when {
+            item.isError -> IOSRedDark
+            item.isSuccess -> IOSGreenDark
+            else -> IOSBlueDark
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(bg)
+                .border(0.5.dp, border, RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (item.isSuccess || item.isError) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosIcon(
+                        imageVector = if (item.isError) IosSymbols.ExclamationCircle else IosSymbols.Checkmark,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+            }
+            IosText(
+                text = item.message,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (!item.actionLabel.isNullOrBlank() && item.onAction != null) {
+                Spacer(Modifier.width(12.dp))
+                IosText(
+                    text = item.actionLabel,
+                    color = IOSBlueDark,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .iosBounceClickable(scaleDown = 0.94f) {
+                            onDismiss()
+                            item.onAction.invoke()
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+data class IosMenuItem(
+    val label: String,
+    val icon: ImageVector? = null,
+    val isDestructive: Boolean = false,
+    val onClick: () -> Unit
+)
+
+@Composable
+fun IosPullDownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    items: List<IosMenuItem>,
+    offsetY: Dp = 40.dp,
+    menuWidth: Dp = 232.dp,
+    alignment: Alignment = Alignment.TopEnd
+) {
+    val transitionState = remember { MutableTransitionState(false) }
+    LaunchedEffect(expanded) {
+        transitionState.targetState = expanded
+    }
+    if (!expanded && !transitionState.currentState && !transitionState.targetState) return
+
+    val density = LocalDensity.current
+    val offsetYPx = with(density) { offsetY.roundToPx() }
+    val menuBg = IosColors.elevatedSurface
+    val menuBorder = IosColors.hairlineBorder
+    val dividerColor = if (IosColors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val origin = if (alignment == Alignment.TopStart || alignment == Alignment.BottomStart) {
+        TransformOrigin(0f, 0f)
+    } else {
+        TransformOrigin(1f, 0f)
+    }
+
+    Popup(
+        alignment = alignment,
+        offset = IntOffset(0, offsetYPx),
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true)
+    ) {
+        AnimatedVisibility(
+            visibleState = transitionState,
+            enter = fadeIn(tween(130)) + scaleIn(
+                initialScale = 0.86f,
+                transformOrigin = origin,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f)
+            ),
+            exit = fadeOut(tween(110)) + scaleOut(
+                targetScale = 0.90f,
+                transformOrigin = origin,
+                animationSpec = tween(110)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(menuWidth)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(menuBg)
+                    .border(0.5.dp, menuBorder, RoundedCornerShape(14.dp))
+            ) {
+                items.forEachIndexed { index, item ->
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val rowHighlight by animateColorAsState(
+                        targetValue = if (pressed) IosColors.pressHighlight else Color.Transparent,
+                        animationSpec = tween(90),
+                        label = "menu_press"
+                    )
+                    val contentColor = if (item.isDestructive) IosColors.red else IosColors.label
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .background(rowHighlight)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null
+                            ) {
+                                onDismissRequest()
+                                item.onClick()
+                            }
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IosText(
+                            text = item.label,
+                            color = contentColor,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (item.icon != null) {
+                            Spacer(Modifier.width(12.dp))
+                            IosIcon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (index < items.lastIndex) {
+                        val thicker = !item.isDestructive && items[index + 1].isDestructive
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(if (thicker) 7.dp else 0.5.dp)
+                                .background(if (thicker) dividerColor.copy(alpha = 0.65f) else dividerColor)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+data class IosActionSheetItemData(
+    val label: String,
+    val icon: ImageVector? = null,
+    val iconTint: Color? = null,
+    val isDestructive: Boolean = false,
+    val onClick: () -> Unit
+)
+
+@Composable
+fun IosActionSheet(
+    visible: Boolean,
+    title: String? = null,
+    subtitle: String? = null,
+    items: List<IosActionSheetItemData>,
+    cancelLabel: String = "Batal",
+    onDismiss: () -> Unit
+) {
+    val transitionState = remember { MutableTransitionState(false) }
+    LaunchedEffect(visible) {
+        transitionState.targetState = visible
+    }
+    if (!visible && !transitionState.currentState && !transitionState.targetState) return
+
+    val cachedTitle = remember { mutableStateOf(title) }
+    val cachedSubtitle = remember { mutableStateOf(subtitle) }
+    val cachedItems = remember { mutableStateOf(items) }
+    if (visible) {
+        cachedTitle.value = title
+        cachedSubtitle.value = subtitle
+        cachedItems.value = items
+    }
+
+    val cardBg = if (IosColors.isDark) Color(0xFF232325) else Color(0xFFF9F9FB)
+    val cancelBg = if (IosColors.isDark) Color(0xFF2C2C2E) else Color(0xFFFFFFFF)
+    val dividerColor = if (IosColors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(150))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss
+                        )
+                )
+            }
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 390f)
+                ) + fadeIn(tween(140)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = tween(170)
+                ) + fadeOut(tween(150))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cardBg)
+                            .border(0.5.dp, IosColors.hairlineBorder, RoundedCornerShape(14.dp))
+                    ) {
+                        val headerTitle = cachedTitle.value
+                        val headerSub = cachedSubtitle.value
+                        if (!headerTitle.isNullOrBlank()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                IosText(
+                                    text = headerTitle,
+                                    color = IosColors.secondaryLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!headerSub.isNullOrBlank()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    IosText(
+                                        text = headerSub,
+                                        color = IosColors.tertiaryLabel,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            IosDivider(color = dividerColor)
+                        }
+                        val sheetItems = cachedItems.value
+                        sheetItems.forEachIndexed { index, item ->
+                            val interaction = remember { MutableInteractionSource() }
+                            val pressed by interaction.collectIsPressedAsState()
+                            val rowHighlight by animateColorAsState(
+                                targetValue = if (pressed) IosColors.pressHighlight else Color.Transparent,
+                                animationSpec = tween(90),
+                                label = "sheet_press"
+                            )
+                            val textColor = if (item.isDestructive) IosColors.red else IosColors.label
+                            val tint = item.iconTint ?: if (item.isDestructive) IosColors.red else IosColors.blue
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .background(rowHighlight)
+                                    .clickable(
+                                        interactionSource = interaction,
+                                        indication = null
+                                    ) {
+                                        onDismiss()
+                                        item.onClick()
+                                    }
+                                    .padding(horizontal = 20.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (item.icon != null) {
+                                    IosIcon(
+                                        imageVector = item.icon,
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(14.dp))
+                                }
+                                IosText(
+                                    text = item.label,
+                                    color = textColor,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (index < sheetItems.lastIndex) {
+                                IosDivider(
+                                    startIndent = if (item.icon != null) 54.dp else 0.dp,
+                                    color = dividerColor
+                                )
+                            }
+                        }
+                    }
+
+                    val cancelInteraction = remember { MutableInteractionSource() }
+                    val cancelPressed by cancelInteraction.collectIsPressedAsState()
+                    val cancelHighlight by animateColorAsState(
+                        targetValue = if (cancelPressed) IosColors.pressHighlight else Color.Transparent,
+                        animationSpec = tween(90),
+                        label = "sheet_cancel_press"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cancelBg)
+                            .background(cancelHighlight)
+                            .border(0.5.dp, IosColors.hairlineBorder, RoundedCornerShape(14.dp))
+                            .clickable(
+                                interactionSource = cancelInteraction,
+                                indication = null,
+                                onClick = onDismiss
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IosText(
+                            text = cancelLabel,
+                            color = IosColors.blue,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun IosAlertDialog(
+    visible: Boolean,
+    title: String,
+    message: String? = null,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    dismissLabel: String = "Batal",
+    onDismiss: () -> Unit,
+    isConfirmDestructive: Boolean = false,
+    isDismissDestructive: Boolean = false,
+    confirmEnabled: Boolean = true,
+    dismissEnabled: Boolean = true,
+    dismissable: Boolean = true,
+    maxWidth: Dp = 280.dp,
+    content: (@Composable ColumnScope.() -> Unit)? = null
+) {
+    val transitionState = remember { MutableTransitionState(false) }
+    LaunchedEffect(visible) {
+        transitionState.targetState = visible
+    }
+    if (!visible && !transitionState.currentState && !transitionState.targetState) return
+
+    val cardBg = if (IosColors.isDark) Color(0xFF232325) else Color(0xFFF8F8FA)
+    val dividerColor = if (IosColors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
+
+    Dialog(
+        onDismissRequest = { if (dismissable) onDismiss() },
+        properties = DialogProperties(
+            dismissOnBackPress = dismissable,
+            dismissOnClickOutside = dismissable,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(130))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { if (dismissable) onDismiss() }
+                        )
+                )
+            }
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = fadeIn(tween(130)) + scaleIn(
+                    initialScale = 1.10f,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f)
+                ),
+                exit = fadeOut(tween(110)) + scaleOut(
+                    targetScale = 0.96f,
+                    animationSpec = tween(110)
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 266.dp, max = maxWidth)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cardBg)
+                        .border(0.5.dp, IosColors.hairlineBorder, RoundedCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        IosText(
+                            text = title,
+                            color = IosColors.label,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 22.sp
+                        )
+                        if (!message.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            IosText(
+                                text = message,
+                                color = IosColors.secondaryLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 18.sp
+                            )
+                        }
+                        if (content != null) {
+                            Spacer(Modifier.height(12.dp))
+                            content()
+                        }
+                    }
+                    IosDivider(color = dividerColor)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val dismissInteraction = remember { MutableInteractionSource() }
+                        val dismissPressed by dismissInteraction.collectIsPressedAsState()
+                        val dismissBg by animateColorAsState(
+                            targetValue = if (dismissPressed) IosColors.pressHighlight else Color.Transparent,
+                            animationSpec = tween(80),
+                            label = "alert_dismiss_bg"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(dismissBg)
+                                .alpha(if (dismissEnabled) 1f else 0.4f)
+                                .clickable(
+                                    enabled = dismissEnabled,
+                                    interactionSource = dismissInteraction,
+                                    indication = null,
+                                    onClick = onDismiss
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            IosText(
+                                text = dismissLabel,
+                                color = if (isDismissDestructive) IosColors.red else IosColors.blue,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(0.5.dp)
+                                .fillMaxHeight()
+                                .background(dividerColor)
+                        )
+                        val confirmInteraction = remember { MutableInteractionSource() }
+                        val confirmPressed by confirmInteraction.collectIsPressedAsState()
+                        val confirmBg by animateColorAsState(
+                            targetValue = if (confirmPressed) IosColors.pressHighlight else Color.Transparent,
+                            animationSpec = tween(80),
+                            label = "alert_confirm_bg"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(confirmBg)
+                                .alpha(if (confirmEnabled) 1f else 0.4f)
+                                .clickable(
+                                    enabled = confirmEnabled,
+                                    interactionSource = confirmInteraction,
+                                    indication = null,
+                                    onClick = onConfirm
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            IosText(
+                                text = confirmLabel,
+                                color = if (isConfirmDestructive) IosColors.red else IosColors.blue,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun IosDialogTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    enabled: Boolean = true,
+    imeAction: ImeAction = ImeAction.Done,
+    onDone: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val bg = if (IosColors.isDark) Color(0xFF141416) else Color(0xFFFFFFFF)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(0.5.dp, IosColors.hairlineBorder, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            singleLine = true,
+            cursorBrush = SolidColor(IosColors.blue),
+            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            keyboardActions = KeyboardActions(onDone = { onDone() }, onSearch = { onDone() }),
+            textStyle = TextStyle(
+                fontFamily = SFProFontFamily,
+                fontSize = 15.sp,
+                color = IosColors.label
+            ),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        IosText(
+                            text = placeholder,
+                            color = IosColors.tertiaryLabel,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+        if (value.isNotEmpty() && enabled) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(IosColors.iconMuted)
+                    .iosBounceClickable(scaleDown = 0.88f, haptic = false) { onValueChange("") },
+                contentAlignment = Alignment.Center
+            ) {
+                IosIcon(
+                    imageVector = CupertinoIcons.Default.Xmark,
+                    contentDescription = "Hapus",
+                    tint = if (IosColors.isDark) Color(0xFF1C1C1E) else Color.White,
+                    modifier = Modifier.size(9.dp)
+                )
+            }
+        }
+    }
+}
+
+object IosSymbols {
+    private fun strokeVec(
+        name: String,
+        strokeWidth: Float = 1.75f,
+        block: PathBuilder.() -> Unit
+    ): ImageVector = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = strokeWidth,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            block()
+        }
+    }.build()
+
+    private fun fillVec(
+        name: String,
+        block: PathBuilder.() -> Unit
+    ): ImageVector = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            fill = SolidColor(Color.Black),
+            pathFillType = PathFillType.NonZero
+        ) {
+            block()
+        }
+    }.build()
+
+    private fun PathBuilder.circlePath(cx: Float, cy: Float, r: Float) {
+        val k = r * 0.5522848f
+        moveTo(cx, cy - r)
+        curveTo(cx + k, cy - r, cx + r, cy - k, cx + r, cy)
+        curveTo(cx + r, cy + k, cx + k, cy + r, cx, cy + r)
+        curveTo(cx - k, cy + r, cx - r, cy + k, cx - r, cy)
+        curveTo(cx - r, cy - k, cx - k, cy - r, cx, cy - r)
+        close()
+    }
+
+    private fun rotPt(x: Float, y: Float, deg: Double): Pair<Float, Float> {
+        val rad = deg * PI / 180.0
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+        val dx = x - 12f
+        val dy = y - 12f
+        return (12f + dx * c - dy * s) to (12f + dx * s + dy * c)
+    }
+
+    private fun PathBuilder.rotMove(x: Float, y: Float, deg: Double = 42.0) {
+        val (rx, ry) = rotPt(x, y, deg)
+        moveTo(rx, ry)
+    }
+
+    private fun PathBuilder.rotLine(x: Float, y: Float, deg: Double = 42.0) {
+        val (rx, ry) = rotPt(x, y, deg)
+        lineTo(rx, ry)
+    }
+
+    val Archive: ImageVector by lazy {
+        strokeVec("IosArchive", 1.7f) {
+            moveTo(3.5f, 4.5f)
+            lineTo(20.5f, 4.5f)
+            lineTo(20.5f, 8.5f)
+            lineTo(3.5f, 8.5f)
+            close()
+            moveTo(5.0f, 8.5f)
+            lineTo(5.0f, 18.0f)
+            quadTo(5.0f, 19.5f, 6.5f, 19.5f)
+            lineTo(17.5f, 19.5f)
+            quadTo(19.0f, 19.5f, 19.0f, 18.0f)
+            lineTo(19.0f, 8.5f)
+            moveTo(9.5f, 12.5f)
+            lineTo(14.5f, 12.5f)
+        }
+    }
+
+    val Unarchive: ImageVector by lazy {
+        strokeVec("IosUnarchive", 1.7f) {
+            moveTo(3.5f, 4.5f)
+            lineTo(20.5f, 4.5f)
+            lineTo(20.5f, 8.5f)
+            lineTo(3.5f, 8.5f)
+            close()
+            moveTo(5.0f, 8.5f)
+            lineTo(5.0f, 18.0f)
+            quadTo(5.0f, 19.5f, 6.5f, 19.5f)
+            lineTo(17.5f, 19.5f)
+            quadTo(19.0f, 19.5f, 19.0f, 18.0f)
+            lineTo(19.0f, 8.5f)
+            moveTo(12.0f, 16.5f)
+            lineTo(12.0f, 11.2f)
+            moveTo(9.4f, 13.6f)
+            lineTo(12.0f, 11.0f)
+            lineTo(14.6f, 13.6f)
+        }
+    }
+
+    val Trash: ImageVector by lazy {
+        strokeVec("IosTrash", 1.7f) {
+            moveTo(4.0f, 6.5f)
+            lineTo(20.0f, 6.5f)
+            moveTo(9.0f, 6.5f)
+            lineTo(9.0f, 4.5f)
+            quadTo(9.0f, 3.5f, 10.0f, 3.5f)
+            lineTo(14.0f, 3.5f)
+            quadTo(15.0f, 3.5f, 15.0f, 4.5f)
+            lineTo(15.0f, 6.5f)
+            moveTo(6.0f, 6.5f)
+            lineTo(7.1f, 19.2f)
+            quadTo(7.25f, 20.5f, 8.6f, 20.5f)
+            lineTo(15.4f, 20.5f)
+            quadTo(16.75f, 20.5f, 16.9f, 19.2f)
+            lineTo(18.0f, 6.5f)
+            moveTo(10.0f, 10.5f)
+            lineTo(10.3f, 16.5f)
+            moveTo(14.0f, 10.5f)
+            lineTo(13.7f, 16.5f)
+        }
+    }
+
+    // Tilted 42 deg like SF Symbols pin / pin.fill
+    val Pin: ImageVector by lazy {
+        strokeVec("IosPin", 1.7f) {
+            rotMove(8.5f, 3.8f)
+            rotLine(15.5f, 3.8f)
+            rotMove(9.5f, 3.8f)
+            rotLine(9.0f, 10.3f)
+            rotLine(6.2f, 13.0f)
+            rotLine(6.2f, 14.5f)
+            rotLine(17.8f, 14.5f)
+            rotLine(17.8f, 13.0f)
+            rotLine(15.0f, 10.3f)
+            rotLine(14.5f, 3.8f)
+            rotMove(12.0f, 14.5f)
+            rotLine(12.0f, 20.8f)
+        }
+    }
+
+    val PinFill: ImageVector by lazy {
+        fillVec("IosPinFill") {
+            rotMove(8.5f, 3.6f)
+            rotLine(15.5f, 3.6f)
+            rotLine(15.0f, 10.1f)
+            rotLine(18.0f, 12.9f)
+            rotLine(18.0f, 14.6f)
+            rotLine(13.0f, 14.6f)
+            rotLine(12.0f, 21.0f)
+            rotLine(11.0f, 14.6f)
+            rotLine(6.0f, 14.6f)
+            rotLine(6.0f, 12.9f)
+            rotLine(9.0f, 10.1f)
+            close()
+        }
+    }
+
+    val BellSlash: ImageVector by lazy {
+        strokeVec("IosBellSlash", 1.7f) {
+            moveTo(6.5f, 15.0f)
+            lineTo(6.5f, 10.5f)
+            curveTo(6.5f, 6.5f, 8.9f, 4.0f, 12.0f, 4.0f)
+            curveTo(15.1f, 4.0f, 17.5f, 6.5f, 17.5f, 10.5f)
+            lineTo(17.5f, 15.0f)
+            lineTo(19.5f, 17.0f)
+            lineTo(4.5f, 17.0f)
+            close()
+            moveTo(10.0f, 19.5f)
+            quadTo(12.0f, 21.0f, 14.0f, 19.5f)
+            moveTo(4.0f, 4.0f)
+            lineTo(20.0f, 20.0f)
+        }
+    }
+
+    val Bell: ImageVector by lazy {
+        strokeVec("IosBell", 1.7f) {
+            moveTo(6.5f, 15.0f)
+            lineTo(6.5f, 10.5f)
+            curveTo(6.5f, 6.5f, 8.9f, 4.0f, 12.0f, 4.0f)
+            curveTo(15.1f, 4.0f, 17.5f, 6.5f, 17.5f, 10.5f)
+            lineTo(17.5f, 15.0f)
+            lineTo(19.5f, 17.0f)
+            lineTo(4.5f, 17.0f)
+            close()
+            moveTo(10.0f, 19.5f)
+            quadTo(12.0f, 21.0f, 14.0f, 19.5f)
+        }
+    }
+
+    // SF Symbols square.and.pencil (authentic iOS new chat button)
+    val ComposeSquare: ImageVector by lazy {
+        strokeVec("IosComposeSquare", 1.7f) {
+            moveTo(11.0f, 5.2f)
+            lineTo(6.2f, 5.2f)
+            quadTo(4.5f, 5.2f, 4.5f, 6.9f)
+            lineTo(4.5f, 17.8f)
+            quadTo(4.5f, 19.5f, 6.2f, 19.5f)
+            lineTo(17.1f, 19.5f)
+            quadTo(18.8f, 19.5f, 18.8f, 17.8f)
+            lineTo(18.8f, 13.0f)
+            moveTo(10.5f, 13.5f)
+            lineTo(11.3f, 10.3f)
+            lineTo(18.4f, 3.2f)
+            lineTo(20.8f, 5.6f)
+            lineTo(13.7f, 12.7f)
+            close()
+        }
+    }
+
+    val Checkmark: ImageVector by lazy {
+        strokeVec("IosCheckmark", 2.2f) {
+            moveTo(5.0f, 12.5f)
+            lineTo(9.8f, 17.5f)
+            lineTo(19.0f, 6.5f)
+        }
+    }
+
+    val ChevronRight: ImageVector by lazy {
+        strokeVec("IosChevronRight", 2.0f) {
+            moveTo(9.0f, 5.5f)
+            lineTo(15.5f, 12.0f)
+            lineTo(9.0f, 18.5f)
+        }
+    }
+
+    val Star: ImageVector by lazy {
+        strokeVec("IosStar", 1.7f) {
+            val cx = 12f
+            val cy = 12.2f
+            val outer = 8.8f
+            val inner = 3.9f
+            for (i in 0 until 10) {
+                val angle = (-90.0 + i * 36.0) * PI / 180.0
+                val r = if (i % 2 == 0) outer else inner
+                val x = cx + (cos(angle) * r).toFloat()
+                val y = cy + (sin(angle) * r).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+    }
+
+    val StarFill: ImageVector by lazy {
+        fillVec("IosStarFill") {
+            val cx = 12f
+            val cy = 12.2f
+            val outer = 9.0f
+            val inner = 4.0f
+            for (i in 0 until 10) {
+                val angle = (-90.0 + i * 36.0) * PI / 180.0
+                val r = if (i % 2 == 0) outer else inner
+                val x = cx + (cos(angle) * r).toFloat()
+                val y = cy + (sin(angle) * r).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+    }
+
+    val Sparkles: ImageVector by lazy {
+        fillVec("IosSparkles") {
+            moveTo(10.8f, 4.2f)
+            quadTo(10.8f, 12.0f, 18.6f, 12.0f)
+            quadTo(10.8f, 12.0f, 10.8f, 19.8f)
+            quadTo(10.8f, 12.0f, 3.0f, 12.0f)
+            quadTo(10.8f, 12.0f, 10.8f, 4.2f)
+            close()
+            moveTo(18.5f, 2.8f)
+            quadTo(18.5f, 5.8f, 21.5f, 5.8f)
+            quadTo(18.5f, 5.8f, 18.5f, 8.8f)
+            quadTo(18.5f, 5.8f, 15.5f, 5.8f)
+            quadTo(18.5f, 5.8f, 18.5f, 2.8f)
+            close()
+        }
+    }
+
+    val PersonGroup: ImageVector by lazy {
+        strokeVec("IosPersonGroup", 1.65f) {
+            circlePath(9.3f, 8.2f, 3.1f)
+            moveTo(3.5f, 18.8f)
+            curveTo(3.8f, 15.3f, 6.2f, 13.3f, 9.3f, 13.3f)
+            curveTo(12.4f, 13.3f, 14.8f, 15.3f, 15.1f, 18.8f)
+            circlePath(16.6f, 9.0f, 2.3f)
+            moveTo(15.6f, 13.9f)
+            curveTo(18.0f, 13.9f, 19.9f, 15.6f, 20.4f, 18.4f)
+        }
+    }
+
+    val Megaphone: ImageVector by lazy {
+        strokeVec("IosMegaphone", 1.65f) {
+            moveTo(4.0f, 10.2f)
+            lineTo(9.0f, 10.2f)
+            lineTo(17.5f, 5.5f)
+            lineTo(17.5f, 17.5f)
+            lineTo(9.0f, 13.2f)
+            lineTo(4.0f, 13.2f)
+            close()
+            moveTo(7.2f, 13.2f)
+            lineTo(8.5f, 18.5f)
+            lineTo(11.0f, 18.0f)
+            lineTo(9.8f, 13.5f)
+            moveTo(19.8f, 9.8f)
+            quadTo(21.2f, 11.5f, 19.8f, 13.2f)
+        }
+    }
+
+    val Bubble: ImageVector by lazy {
+        strokeVec("IosBubble", 1.5f) {
+            moveTo(12.0f, 4.0f)
+            curveTo(17.2f, 4.0f, 20.5f, 7.2f, 20.5f, 11.4f)
+            curveTo(20.5f, 15.6f, 17.2f, 18.8f, 12.0f, 18.8f)
+            curveTo(10.6f, 18.8f, 9.2f, 18.55f, 8.0f, 18.1f)
+            lineTo(4.0f, 19.7f)
+            lineTo(5.3f, 16.3f)
+            curveTo(4.15f, 15.0f, 3.5f, 13.3f, 3.5f, 11.4f)
+            curveTo(3.5f, 7.2f, 6.8f, 4.0f, 12.0f, 4.0f)
+            close()
+        }
+    }
+
+    val Gear: ImageVector by lazy {
+        strokeVec("IosGear", 1.75f) {
+            circlePath(12f, 12f, 6.2f)
+            circlePath(12f, 12f, 2.5f)
+            for (i in 0 until 8) {
+                val angle = (i * 45.0) * PI / 180.0
+                val x1 = 12f + (cos(angle) * 6.4f).toFloat()
+                val y1 = 12f + (sin(angle) * 6.4f).toFloat()
+                val x2 = 12f + (cos(angle) * 9.0f).toFloat()
+                val y2 = 12f + (sin(angle) * 9.0f).toFloat()
+                moveTo(x1, y1)
+                lineTo(x2, y2)
+            }
+        }
+    }
+
+    val ExclamationCircle: ImageVector by lazy {
+        strokeVec("IosExclamationCircle", 1.75f) {
+            circlePath(12f, 12f, 8.8f)
+            moveTo(12f, 7.6f)
+            lineTo(12f, 13.0f)
+            moveTo(12f, 16.2f)
+            lineTo(12f, 16.4f)
+        }
+    }
+
+    val InfoCircle: ImageVector by lazy {
+        strokeVec("IosInfoCircle", 1.75f) {
+            circlePath(12f, 12f, 8.8f)
+            moveTo(12f, 7.8f)
+            lineTo(12f, 8.0f)
+            moveTo(12f, 11.2f)
+            lineTo(12f, 16.4f)
+        }
+    }
+
+    val EnvelopeOpen: ImageVector by lazy {
+        strokeVec("IosEnvelopeOpen", 1.65f) {
+            moveTo(3.5f, 9.2f)
+            lineTo(12.0f, 4.0f)
+            lineTo(20.5f, 9.2f)
+            lineTo(20.5f, 18.0f)
+            quadTo(20.5f, 19.5f, 19.0f, 19.5f)
+            lineTo(5.0f, 19.5f)
+            quadTo(3.5f, 19.5f, 3.5f, 18.0f)
+            close()
+            moveTo(3.5f, 9.5f)
+            lineTo(12.0f, 14.2f)
+            lineTo(20.5f, 9.5f)
+        }
+    }
+}
