@@ -1357,7 +1357,7 @@ fun ChatRowContent(
                         )
                     }
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = chat.isOnline,
                     modifier = Modifier.align(Alignment.BottomEnd).offset(x = 1.dp, y = 1.dp),
                     enter = fadeIn(tween(180)),

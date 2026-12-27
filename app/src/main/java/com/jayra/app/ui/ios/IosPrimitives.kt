@@ -1,4 +1,9 @@
 package com.jayra.app.ui.ios
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.activity.compose.BackHandler
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -1507,6 +1512,308 @@ object IosSymbols {
             moveTo(3.5f, 9.5f)
             lineTo(12.0f, 14.2f)
             lineTo(20.5f, 9.5f)
+        }
+    }
+
+    val PlayFill: ImageVector by lazy {
+        fillVec("IosPlayFill") {
+            moveTo(8.0f, 5.2f)
+            lineTo(19.2f, 12.0f)
+            lineTo(8.0f, 18.8f)
+            close()
+        }
+    }
+
+    val PauseFill: ImageVector by lazy {
+        fillVec("IosPauseFill") {
+            moveTo(6.6f, 5.2f)
+            lineTo(10.4f, 5.2f)
+            lineTo(10.4f, 18.8f)
+            lineTo(6.6f, 18.8f)
+            close()
+            moveTo(13.6f, 5.2f)
+            lineTo(17.4f, 5.2f)
+            lineTo(17.4f, 18.8f)
+            lineTo(13.6f, 18.8f)
+            close()
+        }
+    }
+
+    val ArrowUp: ImageVector by lazy {
+        strokeVec("IosArrowUp", 2.3f) {
+            moveTo(12.0f, 19.0f)
+            lineTo(12.0f, 5.4f)
+            moveTo(6.4f, 11.0f)
+            lineTo(12.0f, 5.2f)
+            lineTo(17.6f, 11.0f)
+        }
+    }
+
+    val ShieldCheck: ImageVector by lazy {
+        strokeVec("IosShieldCheck", 1.75f) {
+            moveTo(12.0f, 3.2f)
+            lineTo(19.2f, 6.2f)
+            lineTo(19.2f, 11.4f)
+            curveTo(19.2f, 16.0f, 16.1f, 19.2f, 12.0f, 20.8f)
+            curveTo(7.9f, 19.2f, 4.8f, 16.0f, 4.8f, 11.4f)
+            lineTo(4.8f, 6.2f)
+            close()
+            moveTo(8.7f, 12.1f)
+            lineTo(11.1f, 14.5f)
+            lineTo(15.6f, 9.6f)
+        }
+    }
+
+    val Checklist: ImageVector by lazy {
+        strokeVec("IosChecklist", 1.85f) {
+            moveTo(4.2f, 7.2f)
+            lineTo(6.0f, 9.0f)
+            lineTo(8.8f, 5.8f)
+            moveTo(11.5f, 7.5f)
+            lineTo(19.8f, 7.5f)
+            moveTo(4.2f, 13.0f)
+            lineTo(6.0f, 14.8f)
+            lineTo(8.8f, 11.6f)
+            moveTo(11.5f, 13.3f)
+            lineTo(19.8f, 13.3f)
+            moveTo(11.5f, 18.8f)
+            lineTo(19.8f, 18.8f)
+            circlePath(6.2f, 18.8f, 1.3f)
+        }
+    }
+
+    val ChartBar: ImageVector by lazy {
+        strokeVec("IosChartBar", 1.9f) {
+            moveTo(5.0f, 19.5f)
+            lineTo(19.0f, 19.5f)
+            moveTo(7.5f, 19.5f)
+            lineTo(7.5f, 12.2f)
+            moveTo(12.0f, 19.5f)
+            lineTo(12.0f, 5.6f)
+            moveTo(16.5f, 19.5f)
+            lineTo(16.5f, 9.5f)
+        }
+    }
+
+    val Copy: ImageVector by lazy {
+        strokeVec("IosCopy", 1.7f) {
+            moveTo(9.0f, 8.2f)
+            lineTo(18.0f, 8.2f)
+            quadTo(19.5f, 8.2f, 19.5f, 9.7f)
+            lineTo(19.5f, 18.5f)
+            quadTo(19.5f, 20.0f, 18.0f, 20.0f)
+            lineTo(9.0f, 20.0f)
+            quadTo(7.5f, 20.0f, 7.5f, 18.5f)
+            lineTo(7.5f, 9.7f)
+            quadTo(7.5f, 8.2f, 9.0f, 8.2f)
+            close()
+            moveTo(15.5f, 8.2f)
+            lineTo(15.5f, 5.6f)
+            quadTo(15.5f, 4.2f, 14.0f, 4.2f)
+            lineTo(6.0f, 4.2f)
+            quadTo(4.5f, 4.2f, 4.5f, 5.7f)
+            lineTo(4.5f, 14.2f)
+            quadTo(4.5f, 15.7f, 6.0f, 15.7f)
+            lineTo(7.5f, 15.7f)
+        }
+    }
+
+    val FormatBold: ImageVector by lazy {
+        strokeVec("IosFormatBold", 2.2f) {
+            moveTo(7.2f, 5.0f)
+            lineTo(7.2f, 19.0f)
+            moveTo(7.2f, 5.0f)
+            lineTo(13.2f, 5.0f)
+            curveTo(16.2f, 5.0f, 16.5f, 11.4f, 13.0f, 11.6f)
+            lineTo(7.2f, 11.6f)
+            moveTo(13.0f, 11.6f)
+            curveTo(17.2f, 11.6f, 17.6f, 19.0f, 13.4f, 19.0f)
+            lineTo(7.2f, 19.0f)
+        }
+    }
+
+    val FormatItalic: ImageVector by lazy {
+        strokeVec("IosFormatItalic", 1.9f) {
+            moveTo(10.0f, 5.2f)
+            lineTo(16.8f, 5.2f)
+            moveTo(7.2f, 18.8f)
+            lineTo(14.0f, 18.8f)
+            moveTo(13.6f, 5.2f)
+            lineTo(10.4f, 18.8f)
+        }
+    }
+
+    val FormatStrike: ImageVector by lazy {
+        strokeVec("IosFormatStrike", 1.85f) {
+            moveTo(4.5f, 12.0f)
+            lineTo(19.5f, 12.0f)
+            moveTo(16.0f, 7.6f)
+            curveTo(15.2f, 5.5f, 13.4f, 4.8f, 11.6f, 4.8f)
+            curveTo(9.0f, 4.8f, 7.8f, 6.2f, 7.8f, 7.8f)
+            curveTo(7.8f, 9.0f, 8.6f, 9.9f, 10.2f, 10.5f)
+            moveTo(8.0f, 16.6f)
+            curveTo(8.8f, 18.5f, 10.6f, 19.2f, 12.4f, 19.2f)
+            curveTo(15.1f, 19.2f, 16.4f, 17.8f, 16.4f, 16.0f)
+            curveTo(16.4f, 15.0f, 15.9f, 14.3f, 15.0f, 13.7f)
+        }
+    }
+
+    val Code: ImageVector by lazy {
+        strokeVec("IosCode", 1.85f) {
+            moveTo(8.5f, 7.5f)
+            lineTo(4.0f, 12.0f)
+            lineTo(8.5f, 16.5f)
+            moveTo(15.5f, 7.5f)
+            lineTo(20.0f, 12.0f)
+            lineTo(15.5f, 16.5f)
+            moveTo(13.2f, 5.5f)
+            lineTo(10.8f, 18.5f)
+        }
+    }
+
+    val Link: ImageVector by lazy {
+        strokeVec("IosLink", 1.8f) {
+            moveTo(10.2f, 13.8f)
+            lineTo(13.8f, 10.2f)
+            moveTo(9.2f, 16.8f)
+            lineTo(7.4f, 18.6f)
+            curveTo(5.6f, 20.4f, 2.8f, 17.6f, 4.6f, 15.8f)
+            lineTo(7.6f, 12.8f)
+            curveTo(9.2f, 11.2f, 11.4f, 11.8f, 12.0f, 12.4f)
+            moveTo(14.8f, 7.2f)
+            lineTo(16.6f, 5.4f)
+            curveTo(18.4f, 3.6f, 21.2f, 6.4f, 19.4f, 8.2f)
+            lineTo(16.4f, 11.2f)
+            curveTo(14.8f, 12.8f, 12.6f, 12.2f, 12.0f, 11.6f)
+        }
+    }
+}
+
+@Composable
+fun IosBottomSheet(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    cornerRadius: Dp = 26.dp,
+    dismissable: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val transitionState = remember { MutableTransitionState(false) }
+    LaunchedEffect(visible) {
+        transitionState.targetState = visible
+    }
+    if (!visible && !transitionState.currentState && !transitionState.targetState) return
+
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val dragOffsetY = remember { Animatable(0f) }
+    val dismissPx = with(density) { 88.dp.toPx() }
+    val latestDismiss by rememberUpdatedState(onDismiss)
+
+    LaunchedEffect(visible) {
+        if (visible) dragOffsetY.snapTo(0f)
+    }
+
+    val sheetBg = if (IosColors.isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    val handleColor = if (IosColors.isDark) Color(0xFF48484A) else Color(0xFFD1D1D6)
+
+    Dialog(
+        onDismissRequest = { if (dismissable) onDismiss() },
+        properties = DialogProperties(
+            dismissOnBackPress = dismissable,
+            dismissOnClickOutside = dismissable,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        BackHandler(enabled = dismissable) { onDismiss() }
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(150))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { if (dismissable) onDismiss() }
+                        )
+                )
+            }
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f)
+                ) + fadeIn(tween(130)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = tween(175)
+                ) + fadeOut(tween(150))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationY = dragOffsetY.value.coerceAtLeast(0f) }
+                        .clip(RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius))
+                        .background(sheetBg)
+                        .border(
+                            width = 0.5.dp,
+                            color = IosColors.hairlineBorder,
+                            shape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+                        )
+                        .pointerInput(dismissable) {
+                            if (!dismissable) return@pointerInput
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragOffsetY.value >= dismissPx) {
+                                        latestDismiss()
+                                    } else {
+                                        scope.launch {
+                                            dragOffsetY.animateTo(
+                                                0f,
+                                                spring(dampingRatio = 0.82f, stiffness = 420f)
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch { dragOffsetY.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f)) }
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                    if (next > 0f || dragAmount > 0f) {
+                                        change.consume()
+                                        scope.launch { dragOffsetY.snapTo(next) }
+                                    }
+                                }
+                            )
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                        .navigationBarsPadding()
+                        .imePadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 10.dp, bottom = 6.dp)
+                            .width(36.dp)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(handleColor)
+                    )
+                    content()
+                }
+            }
         }
     }
 }

@@ -81,9 +81,9 @@ fun JayraSearchBar(
     onSearchSubmit: () -> Unit = {}
 ) {
     val fieldModifier = if (focusRequester != null) {
-        Modifier.weight(1f).focusRequester(focusRequester)
+        Modifier.focusRequester(focusRequester)
     } else {
-        Modifier.weight(1f)
+        Modifier
     }
     Row(
         modifier = modifier

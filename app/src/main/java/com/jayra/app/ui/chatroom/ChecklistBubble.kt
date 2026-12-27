@@ -2,9 +2,13 @@ package com.jayra.app.ui.chatroom
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,21 +22,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,12 +44,15 @@ import androidx.compose.ui.unit.sp
 import com.jayra.app.model.Checklist
 import com.jayra.app.model.ChecklistItem
 import com.jayra.app.model.ChecklistStrings
-import com.jayra.app.ui.theme.JayraBlue
+import com.jayra.app.ui.ios.IosColors
+import com.jayra.app.ui.ios.IosDivider
+import com.jayra.app.ui.ios.IosIcon
+import com.jayra.app.ui.ios.IosSymbols
+import com.jayra.app.ui.ios.IosText
 import com.jayra.app.ui.theme.JayraBubbleInDark
 import com.jayra.app.ui.theme.JayraBubbleOutLight
-import com.jayra.app.ui.theme.JayraSubtext
-import com.jayra.app.ui.theme.JayraSuccessGreen
 import com.jayra.app.ui.theme.JayraTheme
+import com.jayra.app.ui.theme.SFProFontFamily
 
 @Composable
 fun ChecklistBubble(
@@ -56,29 +61,22 @@ fun ChecklistBubble(
     onToggleItem: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val primaryTextColor = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
-    val completedTextColor = JayraSubtext
-    val itemSurfaceColor = if (isDark) {
-        Color(0xFFFFFFFF).copy(alpha = 0.06f)
-    } else {
-        Color(0xFF000000).copy(alpha = 0.04f)
-    }
-    val trackColor = if (isDark) {
-        Color(0xFFFFFFFF).copy(alpha = 0.14f)
-    } else {
-        JayraBlue.copy(alpha = 0.16f)
-    }
+    val haptic = LocalHapticFeedback.current
+    val isDark = IosColors.isDark
+    val primaryTextColor = IosColors.label
+    val completedTextColor = IosColors.secondaryLabel
+    val trackColor = if (isDark) Color.White.copy(alpha = 0.14f) else IosColors.blue.copy(alpha = 0.14f)
+    val rowGroupBg = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.035f)
 
     val isAllCompleted = checklist.totalCount > 0 && checklist.completedCount == checklist.totalCount
     val accentColor by animateColorAsState(
-        targetValue = if (isAllCompleted) JayraSuccessGreen else JayraBlue,
-        animationSpec = tween(durationMillis = 250),
+        targetValue = if (isAllCompleted) IosColors.green else IosColors.blue,
+        animationSpec = tween(durationMillis = 240),
         label = "checklist_accent_color"
     )
     val animatedProgress by animateFloatAsState(
         targetValue = checklist.progressFraction.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 250),
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
         label = "checklist_progress"
     )
 
@@ -97,27 +95,28 @@ fun ChecklistBubble(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .background(accentColor),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Checklist,
+                    IosIcon(
+                        imageVector = IosSymbols.Checklist,
                         contentDescription = strings.bubbleBadgeLabel,
-                        tint = Color(0xFFFFFFFF),
-                        modifier = Modifier.size(16.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
-                Text(
-                    text = strings.bubbleBadgeLabel,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                IosText(
+                    text = strings.bubbleBadgeLabel.uppercase(),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
                     color = accentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -132,74 +131,132 @@ fun ChecklistBubble(
                     .testTag("checklist_progress_badge_${checklist.id}"),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                IosText(
                     text = "${checklist.completedCount}/${checklist.totalCount} ${strings.completedProgressSuffix}",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = accentColor
+                    color = accentColor,
+                    tabular = true
                 )
             }
         }
 
-        // Checklist Title
-        Text(
+        // Title
+        IosText(
             text = checklist.title,
             fontSize = 16.sp,
             lineHeight = 21.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.2).sp,
             color = primaryTextColor,
             modifier = Modifier.testTag("checklist_title_${checklist.id}")
         )
 
-        // Animated Progress Bar
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            color = accentColor,
-            trackColor = trackColor,
+        // Smooth Capsule Progress Track (no Material3)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
+                .height(5.dp)
+                .clip(CircleShape)
+                .background(trackColor)
                 .testTag("checklist_progress_bar_${checklist.id}")
-        )
-
-        // Interactive Task Rows
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            checklist.items.forEach { item ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
+                    .height(5.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+        }
+
+        // Inset Grouped Interactive Task Rows (iOS Reminders x Telegram feel)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(rowGroupBg)
+                .border(0.5.dp, IosColors.hairlineBorder, RoundedCornerShape(12.dp))
+        ) {
+            checklist.items.forEachIndexed { index, item ->
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val rowHighlight by animateColorAsState(
+                    targetValue = if (pressed) IosColors.pressHighlight else Color.Transparent,
+                    animationSpec = tween(90),
+                    label = "checklist_row_press"
+                )
+                val circleScale by animateFloatAsState(
+                    targetValue = if (item.isDone) 1f else 0.94f,
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
+                    label = "checklist_circle_pop"
+                )
+                val circleColor by animateColorAsState(
+                    targetValue = if (item.isDone) IosColors.green else Color.Transparent,
+                    animationSpec = tween(160),
+                    label = "checklist_circle_bg"
+                )
+                val circleBorder by animateColorAsState(
+                    targetValue = if (item.isDone) IosColors.green else IosColors.blue,
+                    animationSpec = tween(160),
+                    label = "checklist_circle_border"
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(itemSurfaceColor)
-                        .clickable { onToggleItem(item.id) }
-                        .padding(start = 4.dp, end = 10.dp, top = 2.dp, bottom = 2.dp)
+                        .defaultMinSize(minHeight = 46.dp)
+                        .background(rowHighlight)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleItem(item.id)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("checklist_item_row_${item.id}"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(
-                        checked = item.isDone,
-                        onCheckedChange = { onToggleItem(item.id) },
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = JayraSuccessGreen,
-                            uncheckedColor = JayraBlue,
-                            checkmarkColor = Color(0xFFFFFFFF)
-                        ),
-                        modifier = Modifier.testTag("checklist_checkbox_${item.id}")
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = circleScale
+                                scaleY = circleScale
+                            }
+                            .clip(CircleShape)
+                            .background(circleColor)
+                            .border(1.7.dp, circleBorder, CircleShape)
+                            .testTag("checklist_checkbox_${item.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (item.isDone) {
+                            IosIcon(
+                                imageVector = IosSymbols.Checkmark,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    BasicText(
                         text = item.text,
-                        fontSize = 14.sp,
-                        lineHeight = 19.sp,
-                        fontWeight = if (item.isDone) FontWeight.Normal else FontWeight.Medium,
-                        color = if (item.isDone) completedTextColor else primaryTextColor,
-                        textDecoration = if (item.isDone) TextDecoration.LineThrough else TextDecoration.None,
+                        style = TextStyle(
+                            fontFamily = SFProFontFamily,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = if (item.isDone) FontWeight.Normal else FontWeight.Medium,
+                            color = if (item.isDone) completedTextColor else primaryTextColor,
+                            textDecoration = if (item.isDone) TextDecoration.LineThrough else TextDecoration.None
+                        ),
                         modifier = Modifier.weight(1f)
                     )
+                }
+
+                if (index < checklist.items.lastIndex) {
+                    IosDivider(startIndent = 44.dp)
                 }
             }
         }
@@ -210,21 +267,19 @@ fun ChecklistBubble(
 @Composable
 private fun ChecklistBubbleLightPreview() {
     JayraTheme(darkTheme = false) {
-        Surface(color = JayraBubbleOutLight) {
-            Box(modifier = Modifier.padding(12.dp)) {
-                ChecklistBubble(
-                    checklist = Checklist(
-                        id = "preview_cl_light",
-                        title = "Persiapan Rilis Jayra v2.5",
-                        items = listOf(
-                            ChecklistItem(id = "t1", text = "Audit aturan keamanan Firestore", isDone = true),
-                            ChecklistItem(id = "t2", text = "Uji komponen Compose Light & Dark", isDone = true),
-                            ChecklistItem(id = "t3", text = "Publikasi catatan pembaruan tim", isDone = false)
-                        )
-                    ),
-                    onToggleItem = {}
-                )
-            }
+        Box(modifier = Modifier.background(JayraBubbleOutLight).padding(12.dp)) {
+            ChecklistBubble(
+                checklist = Checklist(
+                    id = "preview_cl_light",
+                    title = "Persiapan Rilis Jayra v2.5",
+                    items = listOf(
+                        ChecklistItem(id = "t1", text = "Audit aturan keamanan Firestore", isDone = true),
+                        ChecklistItem(id = "t2", text = "Uji komponen Compose Light & Dark", isDone = true),
+                        ChecklistItem(id = "t3", text = "Publikasi catatan pembaruan tim", isDone = false)
+                    )
+                ),
+                onToggleItem = {}
+            )
         }
     }
 }
@@ -233,20 +288,18 @@ private fun ChecklistBubbleLightPreview() {
 @Composable
 private fun ChecklistBubbleDarkPreview() {
     JayraTheme(darkTheme = true) {
-        Surface(color = JayraBubbleInDark) {
-            Box(modifier = Modifier.padding(12.dp)) {
-                ChecklistBubble(
-                    checklist = Checklist(
-                        id = "preview_cl_dark",
-                        title = "Checklist Sprint Mingguan",
-                        items = listOf(
-                            ChecklistItem(id = "d1", text = "Sinkronisasi realtime daftar tugas", isDone = true),
-                            ChecklistItem(id = "d2", text = "Verifikasi unit test Robolectric", isDone = false)
-                        )
-                    ),
-                    onToggleItem = {}
-                )
-            }
+        Box(modifier = Modifier.background(JayraBubbleInDark).padding(12.dp)) {
+            ChecklistBubble(
+                checklist = Checklist(
+                    id = "preview_cl_dark",
+                    title = "Checklist Sprint Mingguan",
+                    items = listOf(
+                        ChecklistItem(id = "d1", text = "Sinkronisasi realtime daftar tugas", isDone = true),
+                        ChecklistItem(id = "d2", text = "Verifikasi unit test Robolectric", isDone = false)
+                    )
+                ),
+                onToggleItem = {}
+            )
         }
     }
 }

@@ -763,7 +763,6 @@ fun ChatRoomContent(
                         .padding(top = 8.dp)
                         .size(20.dp),
                     color = JayraBlue,
-                    strokeWidth = 2.dp
                 )
             }
 

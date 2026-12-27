@@ -1,6 +1,8 @@
 package com.jayra.app.ui.chatroom
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -9,52 +11,31 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.FormatBold
-import androidx.compose.material.icons.rounded.FormatItalic
-import androidx.compose.material.icons.rounded.FormatStrikethrough
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
-import io.github.alexzhirkevich.cupertino.icons.outlined.*
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
@@ -68,21 +49,20 @@ import androidx.compose.ui.unit.sp
 import com.jayra.app.model.RichTextEditorConfig
 import com.jayra.app.model.RichTextFormatOption
 import com.jayra.app.model.RichTextFormatType
-import com.jayra.app.ui.theme.JayraBlue
+import com.jayra.app.ui.ios.IosColors
+import com.jayra.app.ui.ios.IosDivider
+import com.jayra.app.ui.ios.IosIcon
+import com.jayra.app.ui.ios.IosSymbols
+import com.jayra.app.ui.ios.IosText
 import com.jayra.app.ui.theme.JayraInputDark
 import com.jayra.app.ui.theme.JayraInputLight
-import com.jayra.app.ui.theme.JayraSearchDark
-import com.jayra.app.ui.theme.JayraSearchLight
-import com.jayra.app.ui.theme.JayraSeparatorDark
-import com.jayra.app.ui.theme.JayraSeparatorLight
-import com.jayra.app.ui.theme.JayraSubtext
 import com.jayra.app.ui.theme.JayraTheme
+import com.jayra.app.ui.theme.SFProFontFamily
+import com.jayra.app.ui.theme.iosBounceClickable
 import com.jayra.app.util.MarkdownParser
+import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
+import io.github.alexzhirkevich.cupertino.icons.outlined.*
 
-/**
- * Fase 21.2: Bilah alat pemformatan teks horizontal yang dapat digulir
- * (Bold, Italic, Strikethrough, Code, Link).
- */
 @Composable
 fun RichTextFormattingToolbar(
     formatOptions: List<RichTextFormatOption>,
@@ -90,41 +70,41 @@ fun RichTextFormattingToolbar(
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val chipBg = if (IosColors.isDark) Color(0xFF1C1C1E) else Color(0x14767680)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(scrollState)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(horizontal = 12.dp, vertical = 5.dp)
             .testTag("rich_text_toolbar"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         formatOptions.forEach { option ->
             val iconVector = iconForFormatType(option.type)
             val tag = "format_btn_${option.type.name.lowercase()}"
 
-            IconButton(
-                onClick = { onFormatClick(option) },
+            Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag(tag)
+                    .size(width = 44.dp, height = 34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(chipBg)
+                    .iosBounceClickable(scaleDown = 0.90f) { onFormatClick(option) }
+                    .testTag(tag),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
+                IosIcon(
                     imageVector = iconVector,
                     contentDescription = option.label,
-                    tint = JayraSubtext,
-                    modifier = Modifier.size(24.dp)
+                    tint = IosColors.label,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
     }
 }
 
-/**
- * Fase 21.2: Rich Text Editor lengkap dengan bilah alat format Markdown,
- * pratinjau langsung terformat, dan TextField multi-baris berbasis TextFieldValue.
- */
 @Composable
 fun RichTextEditor(
     value: TextFieldValue,
@@ -137,14 +117,11 @@ fun RichTextEditor(
     config: RichTextEditorConfig = RichTextEditorConfig(),
     modifier: Modifier = Modifier
 ) {
-    val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val containerBg = if (isDark) Color(0xFF000000) else Color(0xFFF7F7FA)
+    val isDark = IosColors.isDark
+    val containerBg = if (isDark) Color(0xFF000000) else Color(0xFFF6F6F8)
     val pillBg = if (isDark) Color(0xFF1C1C1E) else Color.White
-    val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
-    val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
-    val textColor = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
-    val placeholderColor = if (isDark) Color(0xFF8E8E93) else Color(0xFF8E8E93)
-    val accentBlue = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.09f)
+    val accentBlue = IosColors.blue
 
     val showFormattedPreview = remember(value.text) {
         MarkdownParser.hasMarkdownSyntax(value.text)
@@ -160,35 +137,39 @@ fun RichTextEditor(
             .padding(bottom = 6.dp)
             .testTag("rich_text_editor_root")
     ) {
-        HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+        IosDivider()
 
         AnimatedVisibility(
             visible = showFormattedPreview && parsedPreview != null,
-            enter = expandVertically(animationSpec = tween(durationMillis = 160)) + fadeIn(tween(160)),
-            exit = shrinkVertically(animationSpec = tween(durationMillis = 140)) + fadeOut(tween(140))
+            enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(140)),
+            exit = shrinkVertically(tween(140)) + fadeOut(tween(120))
         ) {
             if (parsedPreview != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(pillBg)
+                        .border(0.5.dp, pillBorder, RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
+                    IosText(
                         text = "${config.previewHeaderLabel}:",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = accentBlue
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
+                    BasicText(
                         text = parsedPreview,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        color = textColor,
+                        style = TextStyle(
+                            fontFamily = SFProFontFamily,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = IosColors.label
+                        ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -200,40 +181,40 @@ fun RichTextEditor(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            // Tombol + bulat iOS
+            // Circular iOS + attach button
             Box(
                 modifier = Modifier
-                    .padding(bottom = 2.dp)
+                    .padding(bottom = 1.dp)
                     .size(34.dp)
                     .clip(CircleShape)
                     .background(pillBg)
-                    
-                    .clickable(onClick = onAttachClick)
+                    .border(0.5.dp, pillBorder, CircleShape)
+                    .iosBounceClickable(scaleDown = 0.88f, onClick = onAttachClick)
                     .testTag("attach_button"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
+                IosIcon(
                     imageVector = CupertinoIcons.Default.Plus,
                     contentDescription = config.attachContentDescription,
                     tint = accentBlue,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Kapsul input iOS auto-melar 1-5 baris
+            // Auto-growing iOS capsule input (1..5 lines)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = 36.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(19.dp))
                     .background(pillBg)
-                    
-                    .animateContentSize()
+                    .border(0.5.dp, pillBorder, RoundedCornerShape(19.dp))
+                    .animateContentSize(spring(dampingRatio = 0.86f, stiffness = 440f))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -245,9 +226,9 @@ fun RichTextEditor(
                         .testTag("chat_input_textfield"),
                     textStyle = TextStyle(
                         fontSize = 16.sp,
-                        lineHeight = 21.sp,
-                        color = textColor,
-                        fontFamily = com.jayra.app.ui.theme.SFProFontFamily
+                        lineHeight = 20.sp,
+                        color = IosColors.label,
+                        fontFamily = SFProFontFamily
                     ),
                     cursorBrush = SolidColor(accentBlue),
                     singleLine = false,
@@ -255,11 +236,11 @@ fun RichTextEditor(
                     decorationBox = { innerTextField ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (value.text.isEmpty()) {
-                                Text(
+                                IosText(
                                     text = config.placeholderText,
                                     fontSize = 16.sp,
-                                    color = placeholderColor,
-                                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily
+                                    color = IosColors.secondaryLabel,
+                                    maxLines = 1
                                 )
                             }
                             innerTextField()
@@ -268,28 +249,29 @@ fun RichTextEditor(
                 )
             }
 
+            // Spring-pop blue ArrowUp send button (exact Telegram / iMessage iOS)
             AnimatedVisibility(
                 visible = value.text.isNotBlank(),
-                enter = scaleIn(animationSpec = tween(durationMillis = 140)) + fadeIn(tween(140)),
-                exit = scaleOut(animationSpec = tween(durationMillis = 120)) + fadeOut(tween(120))
+                enter = scaleIn(spring(dampingRatio = 0.62f, stiffness = 500f), initialScale = 0.55f) + fadeIn(tween(120)),
+                exit = scaleOut(tween(110), targetScale = 0.6f) + fadeOut(tween(110))
             ) {
                 Row {
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .padding(bottom = 2.dp)
+                            .padding(bottom = 1.dp)
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(accentBlue)
-                            .clickable(onClick = onSend)
+                            .iosBounceClickable(scaleDown = 0.88f, onClick = onSend)
                             .testTag("send_button"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowUpward,
+                        IosIcon(
+                            imageVector = IosSymbols.ArrowUp,
                             contentDescription = "Kirim",
                             tint = Color.White,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -302,7 +284,7 @@ fun RichTextEditor(
 @Composable
 private fun RichTextToolbarLightPreview() {
     JayraTheme(darkTheme = false) {
-        Surface(color = JayraInputLight) {
+        Box(modifier = Modifier.background(JayraInputLight)) {
             RichTextFormattingToolbar(
                 formatOptions = RichTextEditorConfig.DEFAULT_FORMAT_OPTIONS,
                 onFormatClick = {}
@@ -315,7 +297,7 @@ private fun RichTextToolbarLightPreview() {
 @Composable
 private fun RichTextToolbarDarkPreview() {
     JayraTheme(darkTheme = true) {
-        Surface(color = JayraInputDark) {
+        Box(modifier = Modifier.background(JayraInputDark)) {
             RichTextFormattingToolbar(
                 formatOptions = RichTextEditorConfig.DEFAULT_FORMAT_OPTIONS,
                 onFormatClick = {}
@@ -328,16 +310,14 @@ private fun RichTextToolbarDarkPreview() {
 @Composable
 private fun RichTextEditorLightPreview() {
     JayraTheme(darkTheme = false) {
-        Surface {
-            RichTextEditor(
-                value = TextFieldValue(
-                    text = "Halo **Jayra** __cepat__ & `aman` di https://jayra.app",
-                    selection = TextRange(54)
-                ),
-                onValueChange = {},
-                onSend = {}
-            )
-        }
+        RichTextEditor(
+            value = TextFieldValue(
+                text = "Halo **Jayra** __cepat__ & `aman` di https://jayra.app",
+                selection = TextRange(54)
+            ),
+            onValueChange = {},
+            onSend = {}
+        )
     }
 }
 
@@ -345,25 +325,21 @@ private fun RichTextEditorLightPreview() {
 @Composable
 private fun RichTextEditorDarkPreview() {
     JayraTheme(darkTheme = true) {
-        Surface {
-            RichTextEditor(
-                value = TextFieldValue(
-                    text = "",
-                    selection = TextRange.Zero
-                ),
-                onValueChange = {},
-                onSend = {}
-            )
-        }
+        RichTextEditor(
+            value = TextFieldValue(
+                text = "",
+                selection = TextRange.Zero
+            ),
+            onValueChange = {},
+            onSend = {}
+        )
     }
 }
 
-private fun iconForFormatType(type: RichTextFormatType): ImageVector {
-    return when (type) {
-        RichTextFormatType.BOLD -> Icons.Rounded.FormatBold
-        RichTextFormatType.ITALIC -> Icons.Rounded.FormatItalic
-        RichTextFormatType.STRIKETHROUGH -> Icons.Rounded.FormatStrikethrough
-        RichTextFormatType.CODE -> Icons.Rounded.Code
-        RichTextFormatType.LINK -> Icons.Rounded.Link
-    }
+private fun iconForFormatType(type: RichTextFormatType): ImageVector = when (type) {
+    RichTextFormatType.BOLD -> IosSymbols.FormatBold
+    RichTextFormatType.ITALIC -> IosSymbols.FormatItalic
+    RichTextFormatType.STRIKETHROUGH -> IosSymbols.FormatStrike
+    RichTextFormatType.CODE -> IosSymbols.Code
+    RichTextFormatType.LINK -> IosSymbols.Link
 }

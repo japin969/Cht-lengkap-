@@ -817,7 +817,6 @@ fun EncryptedMediaBubble(
             else -> {
                 CupertinoActivityIndicator(
                     color = Color(0xFF0A84FF),
-                    strokeWidth = 2.dp,
                     modifier = Modifier.size(26.dp)
                 )
             }
