@@ -1819,6 +1819,21 @@ class ChatRepository(
         for (messageId in incomingIds) {
             writeReceipt(resolvedChatId, messageId, delivered = true, read = true)
         }
+        // Sinkronkan unreadCount = 0 ke dokumen chat Firestore agar tidak muncul lagi saat reopen app
+        val db = firestore
+        if (db != null && uid.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                try {
+                    db.collection("chats").document(resolvedChatId)
+                        .set(
+                            mapOf("unreadCounts" to mapOf(uid to 0)),
+                            com.google.firebase.firestore.SetOptions.merge()
+                        )
+                } catch (e: Exception) {
+                    Log.w("ChatRepo", "markAsRead firestore sync gagal chat=$resolvedChatId: ${e.message}")
+                }
+            }
+        }
     }
 
     /** Writes (merge) a delivery/read receipt for [messageId] as the active account. */

@@ -35,6 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
+import io.github.alexzhirkevich.cupertino.icons.outlined.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -136,7 +138,7 @@ fun RichTextEditor(
     modifier: Modifier = Modifier
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val containerBg = if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA)
+    val containerBg = if (isDark) Color(0xFF000000) else Color(0xFFF7F7FA)
     val pillBg = if (isDark) Color(0xFF1C1C1E) else Color.White
     val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
@@ -208,13 +210,13 @@ fun RichTextEditor(
                     .size(34.dp)
                     .clip(CircleShape)
                     .background(pillBg)
-                    .border(0.5.dp, pillBorder, CircleShape)
+                    
                     .clickable(onClick = onAttachClick)
                     .testTag("attach_button"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = CupertinoIcons.Default.Plus,
                     contentDescription = config.attachContentDescription,
                     tint = accentBlue,
                     modifier = Modifier.size(20.dp)
@@ -230,7 +232,7 @@ fun RichTextEditor(
                     .defaultMinSize(minHeight = 36.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(pillBg)
-                    .border(0.5.dp, pillBorder, RoundedCornerShape(20.dp))
+                    
                     .animateContentSize()
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart
@@ -284,7 +286,7 @@ fun RichTextEditor(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ArrowUpward,
+                            imageVector = CupertinoIcons.Default.ArrowUp,
                             contentDescription = "Kirim",
                             tint = Color.White,
                             modifier = Modifier.size(19.dp)

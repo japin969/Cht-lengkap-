@@ -64,6 +64,9 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import io.github.alexzhirkevich.cupertino.CupertinoActivityIndicator
+import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
+import io.github.alexzhirkevich.cupertino.icons.outlined.*
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -401,7 +404,7 @@ fun ChatRoomContent(
                         .testTag("chat_room_back")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ArrowBackIosNew,
+                        imageVector = CupertinoIcons.Default.ChevronBackward,
                         contentDescription = "Back",
                         tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
                         modifier = Modifier.size(24.dp)
@@ -449,50 +452,54 @@ fun ChatRoomContent(
                     Column {
                         Text(
                             text = contactName,
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.2).sp,
                             color = headerForeground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = contactStatus,
-                            fontSize = 12.sp,
-                            color = if (contactStatus.contains("online", ignoreCase = true)) Color(0xFF34C759) else if (isDark) Color(0xFF98989F) else Color(0xFF8E8E93),
-                            maxLines = 1
+                            fontSize = 11.5.sp,
+                            color = if (contactStatus.contains("online", ignoreCase = true)) Color(0xFF34C759) else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Action Icons (Video, Voice, Menu with 16dp spacing)
-                IconButton(onClick = { /* Video Call */ }) {
+                // Action Icons (Telegram x WhatsApp iOS style)
+                val iosActionTint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+                IconButton(onClick = { /* Video Call */ }, modifier = Modifier.size(38.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.Videocam,
+                        imageVector = CupertinoIcons.Default.Video,
                         contentDescription = "Video call",
-                        tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
-                        modifier = Modifier.size(24.dp)
+                        tint = iosActionTint,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                IconButton(onClick = { /* Voice Call */ }) {
+                IconButton(onClick = { /* Voice Call */ }, modifier = Modifier.size(38.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.Call,
+                        imageVector = CupertinoIcons.Default.Phone,
                         contentDescription = "Voice call",
-                        tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
-                        modifier = Modifier.size(24.dp)
+                        tint = iosActionTint,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Box {
-                    IconButton(onClick = { showTopMenu = true }) {
+                    IconButton(onClick = { showTopMenu = true }, modifier = Modifier.size(38.dp)) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreHoriz,
+                            imageVector = CupertinoIcons.Default.Ellipsis,
                             contentDescription = "Menu",
-                            tint = headerForeground,
-                            modifier = Modifier.size(22.dp)
+                            tint = iosActionTint,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     DropdownMenu(
                         expanded = showTopMenu,
                         onDismissRequest = { showTopMenu = false },
+                        shape = RoundedCornerShape(14.dp),
                         containerColor = if (isDark) Color(0xFF1C1C1E) else Color.White
                     ) {
                         val crMenuColor = if (isDark) Color.White else Color.Black
@@ -599,7 +606,7 @@ fun ChatRoomContent(
             when (uiState) {
                 is ChatRoomUiState.Loading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = JayraBlue)
+                        CupertinoActivityIndicator()
                     }
                 }
                 is ChatRoomUiState.Empty -> {
@@ -677,7 +684,7 @@ fun ChatRoomContent(
                                     horizontalArrangement = Arrangement.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Lock,
+                                        imageVector = CupertinoIcons.Default.Lock,
                                         contentDescription = null,
                                         tint = com.jayra.app.ui.theme.IOSYellow,
                                         modifier = Modifier.size(14.dp)
@@ -750,7 +757,7 @@ fun ChatRoomContent(
             }
 
             if (isLoadingOlderMessages) {
-                CircularProgressIndicator(
+                CupertinoActivityIndicator(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 8.dp)
@@ -784,7 +791,7 @@ fun ChatRoomContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = CupertinoIcons.Default.ChevronDown,
                         contentDescription = "Scroll to bottom",
                         tint = JayraBlue,
                         modifier = Modifier.size(24.dp)

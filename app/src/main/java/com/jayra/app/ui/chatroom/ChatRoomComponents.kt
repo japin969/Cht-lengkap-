@@ -49,6 +49,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import io.github.alexzhirkevich.cupertino.CupertinoActivityIndicator
+import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
+import io.github.alexzhirkevich.cupertino.icons.outlined.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.jayra.app.model.Poll
@@ -425,7 +428,7 @@ fun MessageBubble(
             }
 
             if (showMenu) {
-                DropdownMenu(expanded = true, onDismissRequest = { showMenu = false }) {
+                DropdownMenu(expanded = true, onDismissRequest = { showMenu = false }, shape = RoundedCornerShape(14.dp), containerColor = Color(0xFF1C1C1E)) {
                     if (message.status == MessageStatus.FAILED ||
                         message.status == MessageStatus.FAILED_ENCRYPTION ||
                         message.status == MessageStatus.FAILED_NETWORK
@@ -558,9 +561,7 @@ fun ChatInputBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA))
-            .border(width = 0.5.dp, color = hairlineColor, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .background(if (isDark) Color(0xFF000000) else Color(0xFFF7F7FA))
             .padding(top = 4.dp, bottom = 6.dp)
     ) {
         // Reply bar banner
@@ -603,7 +604,7 @@ fun ChatInputBar(
                         .testTag("cancel_reply_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = CupertinoIcons.Default.Xmark,
                         contentDescription = config.cancelReplyContentDescription,
                         tint = JayraSubtext,
                         modifier = Modifier.size(18.dp)
@@ -788,7 +789,7 @@ fun EncryptedMediaBubble(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = CupertinoIcons.Default.Play,
                             contentDescription = "Putar video",
                             tint = Color.White,
                             modifier = Modifier.size(30.dp)
@@ -814,7 +815,7 @@ fun EncryptedMediaBubble(
                 )
             }
             else -> {
-                androidx.compose.material3.CircularProgressIndicator(
+                CupertinoActivityIndicator(
                     color = Color(0xFF0A84FF),
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(26.dp)
@@ -885,7 +886,7 @@ fun EncryptedMediaBubble(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = CupertinoIcons.Default.Xmark,
                         contentDescription = "Tutup",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)

@@ -42,6 +42,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
+import io.github.alexzhirkevich.cupertino.icons.outlined.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +68,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.jayra.app.model.Chat
 import com.jayra.app.model.ChatFilter
+import com.jayra.app.R
 import com.jayra.app.ui.theme.JayraBlue
 import com.jayra.app.ui.theme.JayraDangerRed
 import com.jayra.app.ui.theme.JayraSearchDark
@@ -87,7 +91,7 @@ fun JayraSearchBar(
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
             .height(38.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart
@@ -97,7 +101,7 @@ fun JayraSearchBar(
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
-                imageVector = Icons.Rounded.Search,
+                imageVector = CupertinoIcons.Default.MagnifyingGlass,
                 contentDescription = "Search icon",
                 tint = JayraSubtext,
                 modifier = Modifier.size(16.dp)
@@ -118,7 +122,7 @@ fun JayraSearchBar(
                 decorationBox = { innerTextField ->
                     if (query.isEmpty()) {
                         Text(
-                            text = "Search",
+                            text = "Cari",
                             fontSize = 15.sp,
                             color = JayraSubtext
                         )
@@ -148,8 +152,8 @@ fun FilterChipRow(
     ) {
         items(ChatFilter.entries) { filter ->
             val isSelected = filter == selectedFilter
-            val bg = if (isSelected) JayraBlue else inactiveBg
-            val textColor = if (isSelected) Color.White else JayraSubtext
+            val bg = if (isSelected) Color(0xFF0A84FF).copy(alpha = 0.20f) else inactiveBg
+            val textColor = if (isSelected) Color(0xFF0A84FF) else JayraSubtext
 
             Box(
                 modifier = Modifier
@@ -271,10 +275,10 @@ fun ChatItemRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (chat.lastMessageIsOutgoing) {
                         when (chat.lastMessageStatus) {
-                            com.jayra.app.model.MessageStatus.SENDING -> Icon(Icons.Rounded.Schedule, "Sending", tint = JayraSubtext, modifier = Modifier.size(14.dp))
-                            com.jayra.app.model.MessageStatus.SENT -> Icon(Icons.Rounded.Check, "Sent", tint = JayraSubtext, modifier = Modifier.size(14.dp))
-                            com.jayra.app.model.MessageStatus.DELIVERED -> Icon(Icons.Rounded.DoneAll, "Delivered", tint = JayraSubtext, modifier = Modifier.size(14.dp))
-                            com.jayra.app.model.MessageStatus.READ -> Icon(Icons.Rounded.DoneAll, "Read", tint = JayraBlue, modifier = Modifier.size(14.dp))
+                            com.jayra.app.model.MessageStatus.SENDING -> Icon(painterResource(R.drawable.ic_pending_clock), "Sending", tint = JayraSubtext, modifier = Modifier.size(14.dp))
+                            com.jayra.app.model.MessageStatus.SENT -> Icon(painterResource(R.drawable.ic_check), "Sent", tint = JayraSubtext, modifier = Modifier.size(14.dp))
+                            com.jayra.app.model.MessageStatus.DELIVERED -> Icon(painterResource(R.drawable.ic_double_check), "Delivered", tint = JayraSubtext, modifier = Modifier.size(14.dp))
+                            com.jayra.app.model.MessageStatus.READ -> Icon(painterResource(R.drawable.ic_double_check), "Read", tint = Color(0xFF53BDEB), modifier = Modifier.size(14.dp))
                             com.jayra.app.model.MessageStatus.FAILED,
                             com.jayra.app.model.MessageStatus.FAILED_ENCRYPTION,
                             com.jayra.app.model.MessageStatus.FAILED_NETWORK -> Icon(Icons.Rounded.ErrorOutline, "Failed", tint = JayraDangerRed, modifier = Modifier.size(14.dp))
