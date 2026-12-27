@@ -771,19 +771,19 @@ fun MusicHomeScreen(
                         )
                     }
                 }
-                Box(
+                com.jayra.app.ui.theme.IosWavyProgressBar(
+                    progress = progress,
+                    isPlaying = isPlaying,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
-                        .background(JayraPill)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .height(3.dp)
-                            .background(JayraAccent)
-                    )
-                }
+                        .height(10.dp),
+                    activeColor = JayraAccent,
+                    trackColor = JayraPill,
+                    strokeWidth = 2.5.dp,
+                    amplitudeDp = 2.dp,
+                    wavelengthDp = 20.dp,
+                    showThumb = false
+                )
             }
         }
         }

@@ -129,3 +129,89 @@ fun Modifier.iosHairlineBorder(
     shape: Shape = RoundedCornerShape(16.dp),
     width: Dp = 0.5.dp
 ): Modifier = this.border(width = width, color = color, shape = shape)
+
+
+@androidx.compose.runtime.Composable
+fun IosWavyProgressBar(
+    progress: Float,
+    isPlaying: Boolean,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    activeColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFFFA2D48),
+    trackColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFF38383A),
+    strokeWidth: androidx.compose.ui.unit.Dp = 3.dp,
+    amplitudeDp: androidx.compose.ui.unit.Dp = 3.dp,
+    wavelengthDp: androidx.compose.ui.unit.Dp = 24.dp,
+    showThumb: Boolean = false,
+    thumbRadiusDp: androidx.compose.ui.unit.Dp = 6.dp
+) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "ios_wave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * kotlin.math.PI).toFloat(),
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(durationMillis = 1200, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "ios_wave_phase"
+    )
+    val clamped = progress.coerceIn(0f, 1f)
+    val ampFactor by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = IosSpring.Smooth,
+        label = "ios_wave_amp"
+    )
+
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val centerY = size.height / 2f
+        val strokePx = strokeWidth.toPx()
+        val ampPx = amplitudeDp.toPx() * ampFactor
+        val wavePx = wavelengthDp.toPx().coerceAtLeast(8f)
+        val activeEndX = w * clamped
+
+        // Track belakang (lurus)
+        drawLine(
+            color = trackColor,
+            start = androidx.compose.ui.geometry.Offset(activeEndX, centerY),
+            end = androidx.compose.ui.geometry.Offset(w, centerY),
+            strokeWidth = strokePx,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+
+        // Track aktif (bergelombang sinus saat playing, lurus saat pause)
+        if (activeEndX > 0f) {
+            val path = androidx.compose.ui.graphics.Path()
+            val step = 3f
+            var x = 0f
+            while (x <= activeEndX) {
+                val y = centerY + kotlin.math.sin((x / wavePx) * (2.0 * kotlin.math.PI) + phase).toFloat() * ampPx
+                if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                x += step
+            }
+            val endY = centerY + kotlin.math.sin((activeEndX / wavePx) * (2.0 * kotlin.math.PI) + phase).toFloat() * ampPx
+            path.lineTo(activeEndX, endY)
+            drawPath(
+                path = path,
+                color = activeColor,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokePx,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round
+                )
+            )
+            if (showThumb) {
+                drawCircle(
+                    color = androidx.compose.ui.graphics.Color.White,
+                    radius = thumbRadiusDp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(activeEndX, endY)
+                )
+            }
+        } else if (showThumb) {
+            drawCircle(
+                color = androidx.compose.ui.graphics.Color.White,
+                radius = thumbRadiusDp.toPx(),
+                center = androidx.compose.ui.geometry.Offset(0f, centerY)
+            )
+        }
+    }
+}

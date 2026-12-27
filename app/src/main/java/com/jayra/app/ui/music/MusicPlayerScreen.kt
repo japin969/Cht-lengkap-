@@ -380,27 +380,19 @@ fun MusicPlayerScreen(
                     },
                 contentAlignment = Alignment.CenterStart
             ) {
-                Box(
+                com.jayra.app.ui.theme.IosWavyProgressBar(
+                    progress = progress,
+                    isPlaying = isPlaying,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(JayraOutline)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(JayraAccent)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .offset(x = (maxWidth * progress) - 6.dp)
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(JayraTextPrimary)
+                        .height(18.dp),
+                    activeColor = JayraAccent,
+                    trackColor = JayraOutline,
+                    strokeWidth = 3.5.dp,
+                    amplitudeDp = 3.dp,
+                    wavelengthDp = 26.dp,
+                    showThumb = true,
+                    thumbRadiusDp = 6.dp
                 )
             }
 

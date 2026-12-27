@@ -192,12 +192,12 @@ fun MessageBubble(
         RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 22.dp)
     }
     val bubbleBg = if (isOutgoing) {
-        if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+        if (isDark) Color(0xFF005C4B) else Color(0xFFD9FDD3)
     } else {
         if (isDark) Color(0xFF262629) else Color(0xFFE9E9EB)
     }
-    val textColor = if (isOutgoing) Color.White else if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
-    val secondary = if (isOutgoing) Color.White.copy(alpha = 0.76f) else Color(0xFF8E8E93)
+    val textColor = if (isOutgoing) (if (isDark) Color(0xFFE9EDEF) else Color(0xFF111B21)) else if (isDark) Color(0xFFE9EDEF) else Color(0xFF111B21)
+    val secondary = if (isOutgoing) (if (isDark) Color(0xFF9FB7B2) else Color(0xFF667781)) else Color(0xFF8E8E93)
 
     // #19 palette sender deterministic
     val senderColor = remember(message.senderId) {
