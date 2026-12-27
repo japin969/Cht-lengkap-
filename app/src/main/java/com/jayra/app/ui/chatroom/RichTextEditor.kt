@@ -286,7 +286,7 @@ fun RichTextEditor(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = CupertinoIcons.Default.ArrowUp,
+                            imageVector = Icons.Rounded.ArrowUpward,
                             contentDescription = "Kirim",
                             tint = Color.White,
                             modifier = Modifier.size(19.dp)
