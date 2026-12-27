@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -35,21 +34,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
-import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Poll
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -92,7 +78,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.widget.Toast
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -136,7 +121,6 @@ fun ChatRoomScreen(
     onNavigateToCreatePoll: (String) -> Unit = {},
     onNavigateToCreateChecklist: (String) -> Unit = {},
     onNavigateToVoiceTrimmer: (String) -> Unit = {},
-    onNavigateToLocation: (String) -> Unit = {},
     onNavigateToContact: (String) -> Unit = {},
     onForwardMessage: (String, String) -> Unit = { _, _ -> },
     viewModel: ChatRoomViewModel = viewModel()
@@ -149,11 +133,12 @@ fun ChatRoomScreen(
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val sendError by viewModel.sendError.collectAsStateWithLifecycle()
-    val sendErrorContext = LocalContext.current
+    var outerToastText by remember { mutableStateOf<String?>(null) }
+    val outerIsDark = androidx.compose.foundation.isSystemInDarkTheme()
     LaunchedEffect(sendError) {
         val message = sendError
         if (!message.isNullOrBlank()) {
-            Toast.makeText(sendErrorContext, "Gagal Kirim: $message", Toast.LENGTH_LONG).show()
+            outerToastText = "Gagal Kirim: $message"
             viewModel.consumeSendError()
         }
     }
@@ -166,6 +151,7 @@ fun ChatRoomScreen(
     val isLoadingOlderMessages by viewModel.isLoadingOlderMessages.collectAsStateWithLifecycle()
     val hasOlderMessages by viewModel.hasOlderMessages.collectAsStateWithLifecycle()
 
+    Box(modifier = Modifier.fillMaxSize()) {
     ChatRoomContent(
         chatId = chatId,
         uiState = uiState,
@@ -188,7 +174,6 @@ fun ChatRoomScreen(
         onNavigateToCreatePoll = onNavigateToCreatePoll,
         onNavigateToCreateChecklist = onNavigateToCreateChecklist,
         onNavigateToVoiceTrimmer = onNavigateToVoiceTrimmer,
-        onNavigateToLocation = onNavigateToLocation,
         onNavigateToContact = onNavigateToContact,
         onForwardMessage = onForwardMessage,
         onSeedDemo = { viewModel.seedDemoMessages() },
@@ -197,6 +182,13 @@ fun ChatRoomScreen(
         hasOlderMessages = hasOlderMessages,
         peerStatus = peerStatus
     )
+        com.jayra.app.ui.ios.IosToastBanner(
+            message = outerToastText,
+            isError = true,
+            isDark = outerIsDark,
+            onDismiss = { outerToastText = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -223,7 +215,6 @@ fun ChatRoomContent(
     onNavigateToCreatePoll: (String) -> Unit = {},
     onNavigateToCreateChecklist: (String) -> Unit = {},
     onNavigateToVoiceTrimmer: (String) -> Unit = {},
-    onNavigateToLocation: (String) -> Unit = {},
     onNavigateToContact: (String) -> Unit = {},
     onForwardMessage: (String, String) -> Unit = { _, _ -> },
     onSeedDemo: () -> Unit = {},
@@ -256,24 +247,79 @@ fun ChatRoomContent(
 
     var showTopMenu by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
+    var showIosMediaPicker by remember { mutableStateOf(false) }
     var isUploadingMedia by remember { mutableStateOf(false) }
+    var uploadStage by remember { mutableStateOf("Menyiapkan...") }
+    var uploadPercent by remember { mutableStateOf(-1) }
+    var iosToastText by remember { mutableStateOf<String?>(null) }
+    var iosToastError by remember { mutableStateOf(false) }
+    val showIosToast: (String, Boolean) -> Unit = { msg, err ->
+        iosToastError = err
+        iosToastText = msg
+    }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val sendMediaUri: (android.net.Uri, String) -> Unit = { uri, mediaType ->
+        val maxBytes = EncryptedMediaHelper.maxBytesForType(mediaType)
+        val sizeBytes = runCatching {
+            context.contentResolver.query(
+                uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null
+            )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L } ?: -1L
+        }.getOrDefault(-1L)
+        if (sizeBytes > maxBytes) {
+            val msg = when (mediaType) {
+                "image" -> "Ukuran foto maksimal 300 MB"
+                "video" -> "Ukuran video maksimal 500 MB"
+                "audio" -> "Ukuran audio maksimal 1 GB"
+                else -> "Ukuran file maksimal 1 GB"
+            }
+            showIosToast(msg, true)
+        } else {
+            scope.launch {
+                isUploadingMedia = true
+                uploadStage = "Menyiapkan..."
+                uploadPercent = 0
+                val result = try {
+                    EncryptedMediaHelper.encryptAndUploadAttachmentWithResult(
+                        context = context,
+                        uri = uri,
+                        type = mediaType,
+                        onProgress = { stage, pct ->
+                            mainHandler.post {
+                                uploadStage = stage
+                                uploadPercent = pct
+                            }
+                        }
+                    )
+                } finally {
+                    isUploadingMedia = false
+                    uploadPercent = -1
+                }
+                when (result) {
+                    is com.jayra.app.security.MediaUploadResult.Success -> onSendMessage(result.payloadJson)
+                    is com.jayra.app.security.MediaUploadResult.Error -> {
+                        showIosToast(result.message, true)
+                    }
+                }
+            }
+        }
+    }
     val mediaPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: android.net.Uri? ->
         if (uri != null) {
-            scope.launch {
-                isUploadingMedia = true
-                val mime = context.contentResolver.getType(uri) ?: ""
-                val isVideo = mime.startsWith("video/")
-                val payloadJson = EncryptedMediaHelper.encryptAndUpload(context, uri, isVideo)
-                isUploadingMedia = false
-                if (!payloadJson.isNullOrBlank()) {
-                    onSendMessage(payloadJson)
-                } else {
-                    android.widget.Toast.makeText(context, "Gagal mengenkripsi/mengirim media", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
+            val mime = context.contentResolver.getType(uri) ?: ""
+            sendMediaUri(uri, if (mime.startsWith("video/")) "video" else "image")
         }
+    }
+    val docPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) sendMediaUri(uri, "file")
+    }
+    val audioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) sendMediaUri(uri, "audio")
     }
     var reactionDetail by remember { mutableStateOf<Pair<Message, String>?>(null) }
     val listState = rememberLazyListState()
@@ -617,12 +663,28 @@ fun ChatRoomContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ChatBubbleOutline,
-                            contentDescription = "Empty chat",
-                            tint = JayraSubtext,
-                            modifier = Modifier.size(64.dp)
-                        )
+                        androidx.compose.foundation.Canvas(modifier = Modifier.size(56.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 2.6.dp.toPx(),
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round
+                            )
+                            drawRoundRect(
+                                color = JayraSubtext,
+                                topLeft = androidx.compose.ui.geometry.Offset(w * 0.08f, h * 0.14f),
+                                size = androidx.compose.ui.geometry.Size(w * 0.84f, h * 0.58f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f, w * 0.18f),
+                                style = stroke
+                            )
+                            val tail = androidx.compose.ui.graphics.Path().apply {
+                                moveTo(w * 0.28f, h * 0.72f)
+                                lineTo(w * 0.22f, h * 0.88f)
+                                lineTo(w * 0.44f, h * 0.72f)
+                            }
+                            drawPath(tail, JayraSubtext, style = stroke)
+                        }
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = "No messages yet",
@@ -736,7 +798,7 @@ fun ChatRoomContent(
                                             "Gagal terhubung ke server."
                                         else -> "Gagal mengirim pesan."
                                     }
-                                    Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+                                    showIosToast(reason, true)
                                 },
                                 onResendClick = { onRetrySend(msg.id) },
                                 onSystemMessageClick = { showE2EESheet = true }
@@ -800,92 +862,49 @@ fun ChatRoomContent(
         }
     }
 
-    if (showAttachmentSheet) {
-        val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
-            onDismissRequest = { showAttachmentSheet = false },
-            sheetState = sheetState,
-            containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
-            ) {
-                Text(
-                    text = "Lampirkan",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = if (isDark) Color.White else Color.Black,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AttachmentOptionItem(
-                        icon = Icons.Rounded.PhotoLibrary,
-                        label = "Foto & Video",
-                        backgroundColor = Color(0xFF0A84FF),
-                        onClick = {
-                            showAttachmentSheet = false
-                            mediaPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                            )
-                        }
-                    )
-                    AttachmentOptionItem(
-                        icon = Icons.Rounded.Poll,
-                        label = "Poling",
-                        backgroundColor = JayraBlue,
-                        onClick = {
-                            showAttachmentSheet = false
-                            onNavigateToCreatePoll(chatId)
-                        }
-                    )
-                    AttachmentOptionItem(
-                        icon = Icons.Rounded.Checklist,
-                        label = "Tugas",
-                        backgroundColor = JayraSuccessGreen,
-                        onClick = {
-                            showAttachmentSheet = false
-                            onNavigateToCreateChecklist(chatId)
-                        }
-                    )
-                    AttachmentOptionItem(
-                        icon = Icons.Rounded.Mic,
-                        label = "Suara",
-                        backgroundColor = JayraOrange,
-                        onClick = {
-                            showAttachmentSheet = false
-                            onNavigateToVoiceTrimmer(chatId)
-                        }
-                    )
-                    AttachmentOptionItem(
-                        icon = Icons.Rounded.LocationOn,
-                        label = "Lokasi",
-                        backgroundColor = Color(0xFF4CAF50),
-                        onClick = {
-                            showAttachmentSheet = false
-                            onNavigateToLocation(chatId)
-                        }
-                    )
-                    AttachmentOptionItem(
-                        icon = Icons.Rounded.Person,
-                        label = "Kontak",
-                        backgroundColor = Color(0xFFFF9800),
-                        onClick = {
-                            showAttachmentSheet = false
-                            onNavigateToContact(chatId)
-                        }
-                    )
+    IosAttachmentSheet(
+        visible = showAttachmentSheet,
+        isDark = isDark,
+        onDismiss = { showAttachmentSheet = false },
+        onPickMedia = { showIosMediaPicker = true },
+        onPickDocument = {
+            runCatching { docPickerLauncher.launch(arrayOf("*/*")) }
+                .onFailure {
+                    showIosToast("Tidak ada pemilih file tersedia", true)
                 }
-                Spacer(modifier = Modifier.height(24.dp))
+        },
+        onPickAudio = {
+            runCatching { audioPickerLauncher.launch(arrayOf("audio/*")) }
+                .onFailure {
+                    showIosToast("Tidak ada pemilih audio tersedia", true)
+                }
+        },
+        onVoiceNote = { onNavigateToVoiceTrimmer(chatId) },
+        onPoll = { onNavigateToCreatePoll(chatId) },
+        onChecklist = { onNavigateToCreateChecklist(chatId) },
+        onContact = { onNavigateToContact(chatId) }
+    )
+    IosUploadOverlay(
+        visible = isUploadingMedia,
+        isDark = isDark,
+        statusText = uploadStage,
+        progressPercent = uploadPercent
+    )
+    com.jayra.app.ui.ios.IosToastBanner(
+        message = iosToastText,
+        isError = iosToastError,
+        isDark = isDark,
+        onDismiss = { iosToastText = null }
+    )
+
+    if (showIosMediaPicker) {
+        IosMediaPickerSheet(
+            onDismiss = { showIosMediaPicker = false },
+            onMediaSelected = { uri, isVideo ->
+                showIosMediaPicker = false
+                sendMediaUri(uri, if (isVideo) "video" else "image")
             }
-        }
+        )
     }
 
     // 4d: Reaction Detail Modal (iOS)

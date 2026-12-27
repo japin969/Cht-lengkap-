@@ -407,8 +407,8 @@ class VoiceTrimmerViewModel @JvmOverloads constructor(
                 val outFile = File(outDir, "voice_${UUID.randomUUID()}.$extension")
 
                 val trimResult = withContext(Dispatchers.IO) {
-                    if (!sourceFile.exists()) {
-                        AudioWaveTrimmer.generateSampleVoiceWav(sourceFile, current.totalDurationMillis)
+                    require(sourceFile.exists()) {
+                        "Berkas suara tidak ditemukan. Rekam ulang terlebih dahulu."
                     }
                     AudioWaveTrimmer.trimAudioFile(
                         sourceFile = sourceFile,

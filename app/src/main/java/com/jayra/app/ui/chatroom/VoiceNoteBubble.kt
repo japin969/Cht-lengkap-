@@ -1,5 +1,6 @@
 package com.jayra.app.ui.chatroom
 
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.os.Build
@@ -198,6 +199,13 @@ fun VoiceNoteBubble(
                             runCatching {
                                 if (mediaPlayerRef == null) {
                                     val mp = MediaPlayer().apply {
+                                        setAudioAttributes(
+                                            AudioAttributes.Builder()
+                                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                                .build()
+                                        )
+                                        setVolume(1f, 1f)
                                         setDataSource(localFile.absolutePath)
                                         prepare()
                                         setOnCompletionListener {

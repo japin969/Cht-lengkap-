@@ -47,8 +47,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.text.TextStyle
+import com.jayra.app.ui.ios.IosSfPro
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -126,12 +127,15 @@ fun HubHomeScreen(
                 .padding(horizontal = 22.dp)
         ) {
             Spacer(modifier = Modifier.height(18.dp))
-            Text(
+            BasicText(
                 text = "Hub",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.4).sp,
-                color = Color(0xFF2B2729)
+                style = TextStyle(
+                    fontFamily = IosSfPro,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.4).sp,
+                    color = Color(0xFF2B2729)
+                )
             )
             Spacer(modifier = Modifier.height(22.dp))
 
@@ -147,19 +151,25 @@ fun HubHomeScreen(
                                 CategoryThumb(category = category)
                                 Spacer(modifier = Modifier.width(18.dp))
                                 Column(verticalArrangement = Arrangement.Center) {
-                                    Text(
+                                    BasicText(
                                         text = category.title,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = (-0.2).sp,
-                                        color = Color(0xFF252224)
+                                        style = TextStyle(
+                                            fontFamily = IosSfPro,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = (-0.2).sp,
+                                            color = Color(0xFF252224)
+                                        )
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
+                                    BasicText(
                                         text = category.countLabel,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        color = Color(0xFF6E676B)
+                                        style = TextStyle(
+                                            fontFamily = IosSfPro,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = Color(0xFF6E676B)
+                                        )
                                     )
                                 }
                             }
@@ -220,12 +230,15 @@ private fun CategoryThumb(category: HubCategory) {
             }
 
             if (category.style == HubCategoryStyle.DONGHUB) {
-                Text(
+                BasicText(
                     text = "Hub",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.3).sp,
-                    color = Color(0xFF9F6478),
+                    style = TextStyle(
+                        fontFamily = IosSfPro,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
+                        color = Color(0xFF9F6478)
+                    ),
                     modifier = Modifier.offset(y = 2.dp)
                 )
             }

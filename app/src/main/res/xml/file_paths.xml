@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="images" path="images/" />
+    <cache-path name="jayra_media" path="jayra_media/" />
     <files-path name="camera" path="camera/" />
 </paths>

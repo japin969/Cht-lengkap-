@@ -58,10 +58,15 @@ service cloud.firestore {
     match /jayra_ids/{jayraId} {
       allow get: if isSignedIn() && jayraId.matches('^[0-9]{8}$');
       allow list: if false;
-      allow create, update: if isSignedIn() &&
-                               jayraId.matches('^[0-9]{8}$') &&
-                               incoming().uid is string &&
-                               incoming().uid == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       jayraId.matches('^[0-9]{8}$') &&
+                       incoming().uid is string &&
+                       incoming().uid == request.auth.uid;
+      allow update: if isSignedIn() &&
+                       jayraId.matches('^[0-9]{8}$') &&
+                       existing().uid == request.auth.uid &&
+                       incoming().uid is string &&
+                       incoming().uid == request.auth.uid;
       allow delete: if false;
     }
 
@@ -360,7 +365,8 @@ service cloud.firestore {
                          ]) &&
                          isValidChatMessage(incoming()) &&
                          exists(/databases/$(database)/documents/chats/$(chatId)) &&
-                         (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants ||
+                         ((request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+                           get(/databases/$(database)/documents/chats/$(chatId)).data.participants.hasAll(incoming().participants)) ||
                           // Legacy parent without participants: the sender
                           // must be a participant of the incoming message.
                           (!('participants' in get(/databases/$(database)/documents/chats/$(chatId)).data) &&
@@ -694,6 +700,7 @@ service cloud.firestore {
         && request.resource.data.body is string
         && request.resource.data.body.size() > 0
         && request.resource.data.body.size() <= 1000;
+      allow update: if false;
       allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
 

@@ -241,7 +241,7 @@ class MusicViewModel @JvmOverloads constructor(
                 activeStreamHeaders.forEach { (k, v) ->
                     reqBuilder.header(k, v)
                 }
-                Log.d(PLAYBACK_TAG, "HTTP request: ${chain.request().url} UA=$activeUserAgent headers=$activeStreamHeaders")
+                Log.d(PLAYBACK_TAG, "HTTP request: ${chain.request().url.host} headerKeys=${activeStreamHeaders.keys}")
                 chain.proceed(reqBuilder.build())
             }
             .build()

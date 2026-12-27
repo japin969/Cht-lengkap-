@@ -269,12 +269,7 @@ object NetworkClient {
             }
             override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
                 if (chain.isNullOrEmpty()) throw CertificateException("Empty certificate chain")
-                try {
-                    systemTm.checkServerTrusted(chain, authType)
-                } catch (e: CertificateException) {
-                    // Fallback for older Android devices missing newer CDN root CAs (e.g. ISRG Root X1)
-                    chain[0].checkValidity()
-                }
+                systemTm.checkServerTrusted(chain, authType)
             }
             override fun getAcceptedIssuers(): Array<X509Certificate> = systemTm.acceptedIssuers
         }

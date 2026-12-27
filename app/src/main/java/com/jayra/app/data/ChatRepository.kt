@@ -1064,14 +1064,14 @@ class ChatRepository(
         val msgId = UUID.randomUUID().toString()
 
         val summaryText = buildChecklistSummaryText(trimmedTitle, sanitizedItems)
-        val (cipherText, iv) = EncryptionHelper.encrypt(summaryText)
+        val receiverId = otherUserIdFor(resolvedChatId)
 
         val sendingMsg = Message(
             id = msgId,
             chatId = resolvedChatId,
             senderId = uid,
             senderName = "Me",
-            receiverId = otherUserIdFor(resolvedChatId),
+            receiverId = receiverId,
             text = summaryText,
             type = MessageType.CHECKLIST,
             timestamp = timeString,
@@ -1089,11 +1089,22 @@ class ChatRepository(
             messageDao.insertMessage(toMessageEntity(sendingMsg))
             updateChatOnSend(resolvedChatId, "☑️ $trimmedTitle", now, MessageStatus.SENDING)
 
-            if (firestore != null && auth?.currentUser != null) {
-                persistChecklistMessageRemote(
-                    chatId = resolvedChatId, message = sendingMsg, cipherText = cipherText, iv = iv,
-                    timeString = timeString, normalizedTopicId = topicId
-                )
+            val db = firestore
+            if (db != null && auth?.currentUser != null) {
+                withContext(Dispatchers.IO) {
+                    val env = encryptEnvelopeForRemote(db, resolvedChatId, uid, receiverId, summaryText)
+                    persistChecklistMessageRemote(
+                        chatId = resolvedChatId,
+                        message = sendingMsg,
+                        cipherText = env.cipherText,
+                        iv = env.iv,
+                        timeString = timeString,
+                        normalizedTopicId = topicId,
+                        senderCipherText = env.senderCipherText,
+                        senderIv = env.senderIv,
+                        recipientVaultTriple = env.recipientVaultTriple
+                    )
+                }
             }
 
             val sentMsg = sendingMsg.copy(status = MessageStatus.SENT)
@@ -1102,6 +1113,7 @@ class ChatRepository(
             markChatRead(resolvedChatId)
             sentMsg
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val failedMsg = sendingMsg.copy(status = MessageStatus.FAILED)
             messageDao.insertMessage(toMessageEntity(failedMsg))
             runCatching { chatDao.updateLastMessageStatus(resolvedChatId, MessageStatus.FAILED.name) }
@@ -1137,14 +1149,14 @@ class ChatRepository(
 
         val compact = com.jayra.app.util.AudioWaveTrimmer.formatCompactDurationMillis(safeDuration)
         val summaryText = "🎤 [Voice Note $compact]"
-        val (cipherText, iv) = EncryptionHelper.encrypt(summaryText)
+        val receiverId = otherUserIdFor(resolvedChatId)
 
         val sendingMsg = Message(
             id = msgId,
             chatId = resolvedChatId,
             senderId = uid,
             senderName = "Me",
-            receiverId = otherUserIdFor(resolvedChatId),
+            receiverId = receiverId,
             text = summaryText,
             type = MessageType.VOICE,
             timestamp = timeString,
@@ -1162,11 +1174,22 @@ class ChatRepository(
             messageDao.insertMessage(toMessageEntity(sendingMsg))
             updateChatOnSend(resolvedChatId, summaryText, now, MessageStatus.SENDING)
 
-            if (firestore != null && auth?.currentUser != null) {
-                persistVoiceNoteMessageRemote(
-                    chatId = resolvedChatId, message = sendingMsg, cipherText = cipherText, iv = iv,
-                    timeString = timeString, normalizedTopicId = topicId
-                )
+            val db = firestore
+            if (db != null && auth?.currentUser != null) {
+                withContext(Dispatchers.IO) {
+                    val env = encryptEnvelopeForRemote(db, resolvedChatId, uid, receiverId, summaryText)
+                    persistVoiceNoteMessageRemote(
+                        chatId = resolvedChatId,
+                        message = sendingMsg,
+                        cipherText = env.cipherText,
+                        iv = env.iv,
+                        timeString = timeString,
+                        normalizedTopicId = topicId,
+                        senderCipherText = env.senderCipherText,
+                        senderIv = env.senderIv,
+                        recipientVaultTriple = env.recipientVaultTriple
+                    )
+                }
             }
 
             val sentMsg = sendingMsg.copy(status = MessageStatus.SENT)
@@ -1175,6 +1198,7 @@ class ChatRepository(
             markChatRead(resolvedChatId)
             sentMsg
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val failedMsg = sendingMsg.copy(status = MessageStatus.FAILED)
             messageDao.insertMessage(toMessageEntity(failedMsg))
             runCatching { chatDao.updateLastMessageStatus(resolvedChatId, MessageStatus.FAILED.name) }
@@ -1217,25 +1241,101 @@ class ChatRepository(
         return listOf(uid, peer).filter { it.isNotBlank() }.distinct().sorted().take(50)
     }
 
+    private data class RemoteEncryptedEnvelope(
+        val cipherText: String,
+        val iv: String,
+        val senderCipherText: String,
+        val senderIv: String,
+        val recipientVaultTriple: Triple<String, String, String>?
+    )
+
+    private suspend fun encryptEnvelopeForRemote(
+        db: com.google.firebase.firestore.FirebaseFirestore,
+        resolvedChatId: String,
+        uid: String,
+        receiverId: String,
+        plainText: String
+    ): RemoteEncryptedEnvelope {
+        val appCtx = JayraApp.appContextOrNull()
+        val hasSignalBundle = receiverId.isNotBlank() &&
+            receiverId != uid &&
+            JayraSignalManager.hasRemoteBundle(receiverId, db)
+        val canUseSignalV2 = appCtx != null && hasSignalBundle
+        val isSameDeviceAccount = !hasSignalBundle && appCtx != null &&
+            receiverId.isNotBlank() && receiverId != uid &&
+            runCatching {
+                com.jayra.app.security.AccountSessionManager.loadAccounts(appCtx)
+                    .any { it.uid == receiverId }
+            }.getOrDefault(false)
+        val (cipherText, iv) = when {
+            canUseSignalV2 -> {
+                val (sigCipher, sigType) = JayraSignalManager.encryptForUser(
+                    context = appCtx!!,
+                    myUid = uid,
+                    targetUid = receiverId,
+                    plainText = plainText,
+                    firestore = db
+                )
+                insertSecurityNoticeIfNeeded(resolvedChatId, uid, receiverId)
+                sigCipher to "signal:$sigType"
+            }
+            isSameDeviceAccount || receiverId.isBlank() || receiverId == uid ->
+                EncryptionHelper.encrypt(plainText)
+            else -> throw IllegalStateException(
+                "Kunci E2EE penerima belum tersedia. Minta penerima membuka Jayra versi terbaru, lalu kirim ulang pesan ini."
+            )
+        }
+        val (senderCopyCipher, senderCopyIv) = JayraSignalManager.encryptSenderCopy(uid, plainText)
+        val recipientVaultTriple = if (receiverId.isNotBlank() && receiverId != uid) {
+            try {
+                JayraSignalManager.getRemoteVaultPublicKey(receiverId, db)?.let { remotePub ->
+                    JayraSignalManager.encryptRecipientVaultCopy(remotePub, plainText)
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                null
+            }
+        } else null
+        return RemoteEncryptedEnvelope(
+            cipherText = cipherText,
+            iv = iv,
+            senderCipherText = senderCopyCipher,
+            senderIv = senderCopyIv,
+            recipientVaultTriple = recipientVaultTriple
+        )
+    }
+
     suspend fun persistChecklistMessageRemote(
         chatId: String, message: Message, cipherText: String, iv: String,
         timeString: String, normalizedTopicId: String = "general",
-        explicitParticipants: List<String>? = null
+        explicitParticipants: List<String>? = null,
+        senderCipherText: String? = null,
+        senderIv: String? = null,
+        recipientVaultTriple: Triple<String, String, String>? = null
     ) {
         val resolvedId = resolveCanonicalChatId(chatId)
         val db = firestore ?: error("Firestore tidak tersedia.")
         val uid = auth?.currentUser?.uid ?: error("Wajib masuk akun terlebih dahulu.")
         val participants = resolveRemoteParticipants(resolvedId, uid, explicitParticipants)
-        val payload = mapOf(
-            "senderId" to uid,
-            "receiverId" to message.receiverId,
-            "cipherText" to cipherText,
-            "iv" to iv,
-            "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
-            "timestampFormatted" to timeString.take(64),
-            "topicId" to normalizedTopicId.take(64),
-            "participants" to participants
-        )
+        val payload = buildMap<String, Any?> {
+            put("senderId", uid)
+            put("receiverId", message.receiverId)
+            put("cipherText", cipherText)
+            put("iv", iv)
+            put("timestamp", com.google.firebase.firestore.FieldValue.serverTimestamp())
+            put("timestampFormatted", timeString.take(64))
+            put("topicId", normalizedTopicId.take(64))
+            put("participants", participants)
+            if (senderCipherText != null && senderIv != null) {
+                put("senderCipherText", senderCipherText)
+                put("senderIv", senderIv)
+            }
+            if (recipientVaultTriple != null) {
+                put("recipientVaultCipher", recipientVaultTriple.first)
+                put("recipientVaultIv", recipientVaultTriple.second)
+                put("recipientVaultEphemeralPub", recipientVaultTriple.third)
+            }
+        }
         withContext(Dispatchers.IO) {
             val chatRef = db.collection("chats").document(resolvedId)
             Tasks.await(chatRef.set(mapOf("participants" to participants, "lastSenderId" to uid, "lastMessage" to "🔒 Pesan terenkripsi", "lastMessageTime" to message.timestampMillis, "timestampMillis" to message.timestampMillis, "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()), SetOptions.merge()))
@@ -1246,7 +1346,10 @@ class ChatRepository(
     suspend fun persistVoiceNoteMessageRemote(
         chatId: String, message: Message, cipherText: String, iv: String,
         timeString: String, normalizedTopicId: String = "general",
-        explicitParticipants: List<String>? = null
+        explicitParticipants: List<String>? = null,
+        senderCipherText: String? = null,
+        senderIv: String? = null,
+        recipientVaultTriple: Triple<String, String, String>? = null
     ) {
         val resolvedId = resolveCanonicalChatId(chatId)
         val db = firestore ?: error("Firestore tidak tersedia.")
@@ -1256,18 +1359,27 @@ class ChatRepository(
         val safeWaveform = (if (message.voiceWaveform.isEmpty()) listOf(0.5f) else message.voiceWaveform)
             .take(80)
             .map { it.coerceIn(0f, 1f).toDouble() }
-        val payload = mapOf(
-            "senderId" to uid,
-            "receiverId" to message.receiverId,
-            "cipherText" to cipherText,
-            "iv" to iv,
-            "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
-            "timestampFormatted" to timeString.take(64),
-            "topicId" to normalizedTopicId.take(64),
-            "voiceDurationMillis" to safeDuration,
-            "voiceWaveform" to safeWaveform,
-            "participants" to participants
-        )
+        val payload = buildMap<String, Any?> {
+            put("senderId", uid)
+            put("receiverId", message.receiverId)
+            put("cipherText", cipherText)
+            put("iv", iv)
+            put("timestamp", com.google.firebase.firestore.FieldValue.serverTimestamp())
+            put("timestampFormatted", timeString.take(64))
+            put("topicId", normalizedTopicId.take(64))
+            put("voiceDurationMillis", safeDuration)
+            put("voiceWaveform", safeWaveform)
+            put("participants", participants)
+            if (senderCipherText != null && senderIv != null) {
+                put("senderCipherText", senderCipherText)
+                put("senderIv", senderIv)
+            }
+            if (recipientVaultTriple != null) {
+                put("recipientVaultCipher", recipientVaultTriple.first)
+                put("recipientVaultIv", recipientVaultTriple.second)
+                put("recipientVaultEphemeralPub", recipientVaultTriple.third)
+            }
+        }
         withContext(Dispatchers.IO) {
             val chatRef = db.collection("chats").document(resolvedId)
             Tasks.await(chatRef.set(mapOf("participants" to participants, "lastSenderId" to uid, "lastMessage" to "🔒 Pesan terenkripsi", "lastMessageTime" to message.timestampMillis, "timestampMillis" to message.timestampMillis, "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()), SetOptions.merge()))

@@ -770,13 +770,6 @@ data class Poll(
 }
 
 @Immutable
-data class LocationMessage(
-    val lat: Double = 0.0,
-    val lng: Double = 0.0,
-    val title: String = ""
-)
-
-@Immutable
 data class ContactMessage(
     val name: String = "",
     val phone: String = "",
@@ -790,16 +783,6 @@ sealed interface CreatePollUiState {
     data class Error(val message: String) : CreatePollUiState
 }
 
-sealed interface LocationUiState {
-    data object Loading : LocationUiState
-    data class Success(
-        val lat: Double,
-        val lng: Double,
-        val address: String = "",
-        val accuracyMeters: Float = 10f
-    ) : LocationUiState
-    data class Error(val message: String) : LocationUiState
-}
 
 sealed interface ContactSharingUiState {
     data object Loading : ContactSharingUiState

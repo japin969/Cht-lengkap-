@@ -1,5 +1,6 @@
 package com.jayra.app.ui.chatroom
 
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -35,14 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.automirrored.filled.Forward
-import androidx.compose.material.icons.rounded.Done
-import androidx.compose.material.icons.rounded.DoneAll
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -242,7 +235,7 @@ fun MessageBubble(
                 // #20 Forwarded
                 if (!message.forwardedFrom.isNullOrBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 3.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.Forward, null, tint = secondary, modifier = Modifier.size(12.dp))
+                        com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.SHARE, secondary, Modifier.size(12.dp), strokeWidth = 1.4.dp)
                         Text("Diteruskan", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = secondary, maxLines = 1)
                     }
                 }
@@ -270,8 +263,7 @@ fun MessageBubble(
 
                 val isChecklist = message.checklistItems.isNotEmpty()
                 val isVoice = message.voiceDurationMillis != null || message.text.startsWith("🎤 [Voice Note")
-                val isPoll = message.text.startsWith("📊 Poling:") || message.text.startsWith("🧠 Kuis:")
-                val isLoc = message.text.startsWith("📍 [Lokasi]")
+                val isPoll = message.text.startsWith("📊 Poling:") || message.text.startsWith("🏆 Kuis:") || message.text.startsWith("\uFFFD Kuis:")
                 val isContact = message.text.startsWith("👤 [Kontak]")
                 val isDoc = message.text.startsWith("📄 [Dokumen]")
 
@@ -312,7 +304,7 @@ fun MessageBubble(
                     isPoll -> {
                         val lines = message.text.lines()
                         val header = lines.firstOrNull() ?: ""
-                        val quiz = header.startsWith("🧠 Kuis:")
+                        val quiz = header.startsWith("🏆 Kuis:") || header.startsWith("\uFFFD Kuis:")
                         val q = header.substringAfter(": ").trim()
                         val opts = lines.drop(1).filter { it.isNotBlank() }.map { l ->
                             PollOption(text = l.replaceFirst(Regex("^\\d+\\.\\s*"), ""), voteCount = 0)
@@ -320,19 +312,9 @@ fun MessageBubble(
                         if (opts.isNotEmpty()) PollBubble(poll = Poll(id = message.id, question = q.ifBlank { "Polling" }, options = opts, isQuiz = quiz, isAnonymous = !quiz))
                         else Text(message.text, fontSize = 17.sp, lineHeight = 22.sp, color = textColor)
                     }
-                    isLoc -> Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF007AFF)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.LocationOn, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            }
-                            Text("Lokasi Dibagikan", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF007AFF))
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(message.text.substringAfter("📍 [Lokasi]").trim(), fontSize = 15.sp, color = textColor)
-                    }
                     isContact -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF007AFF)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Person, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.PERSON, Color.White, Modifier.size(20.dp))
                         }
                         Column {
                             Text("Kartu Kontak", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF007AFF))
@@ -341,7 +323,7 @@ fun MessageBubble(
                     }
                     isDoc -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF007AFF)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Filled.Forward, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.SHARE, Color.White, Modifier.size(19.dp), strokeWidth = 1.7.dp)
                         }
                         Column {
                             Text(message.text.substringAfter("📄 [Dokumen]").trim(), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -736,162 +718,856 @@ fun EncryptedMediaBubble(
     isDark: Boolean
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var decryptedFile by androidx.compose.runtime.remember(payload.url) {
-        androidx.compose.runtime.mutableStateOf<java.io.File?>(null)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val mainHandler = androidx.compose.runtime.remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    androidx.compose.runtime.DisposableEffect(mainHandler) {
+        onDispose { mainHandler.removeCallbacksAndMessages(null) }
     }
-    var loadFailed by androidx.compose.runtime.remember(payload.url) {
-        androidx.compose.runtime.mutableStateOf(false)
-    }
-    var showFullScreen by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateOf(false)
+    val safeName = androidx.compose.runtime.remember(payload.fileName) {
+        EncryptedMediaHelper.sanitizeFileName(payload.fileName.ifBlank { "file" })
     }
 
-    androidx.compose.runtime.LaunchedEffect(payload.url) {
-        val file = EncryptedMediaHelper.downloadAndDecrypt(context, payload)
-        if (file != null) {
-            decryptedFile = file
-        } else {
-            loadFailed = true
+    var decryptedFile by androidx.compose.runtime.remember(payload.url) {
+        androidx.compose.runtime.mutableStateOf<java.io.File?>(
+            EncryptedMediaHelper.getCachedFile(context, payload)
+        )
+    }
+    var isDownloading by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf(false) }
+    var dlStage by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf("") }
+    var dlPercent by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf(-1) }
+    var loadFailed by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf(false) }
+    var retryKey by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf(0) }
+    var showFullScreen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var inlineError by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var pendingRiskyFile by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<java.io.File?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(inlineError) {
+        if (inlineError != null) {
+            kotlinx.coroutines.delay(3200L)
+            inlineError = null
         }
     }
 
-    Box(
-        modifier = Modifier
-            .widthIn(min = 190.dp, max = 250.dp)
-            .height(210.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA))
-            .clickable(enabled = decryptedFile != null) { showFullScreen = true },
-        contentAlignment = Alignment.Center
-    ) {
-        when {
-            decryptedFile != null && payload.type == "image" -> {
-                AsyncImage(
-                    model = decryptedFile,
-                    contentDescription = "Foto terenkripsi",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+    val launchExternal: (java.io.File) -> Unit = { file ->
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val guessed = android.webkit.MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(file.extension.lowercase(java.util.Locale.ROOT))
+            val mime = payload.mime.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                ?: guessed ?: "*/*"
+            val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            decryptedFile != null && payload.type == "video" -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFF0A0A0C)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = CupertinoIcons.Default.Play,
-                            contentDescription = "Putar video",
-                            tint = Color.White,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                    Text(
-                        text = "Video E2EE",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(10.dp)
-                    )
+            val chooser = android.content.Intent.createChooser(viewIntent, safeName).apply {
+                if (context !is android.app.Activity) {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             }
-            loadFailed -> {
-                Text(
-                    text = "Media kedaluwarsa / gagal didekripsi",
-                    color = if (isDark) Color(0xFF8E8E93) else Color(0xFF636366),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(12.dp)
-                )
+            context.startActivity(chooser)
+        }.onFailure { err ->
+            inlineError = if (err is android.content.ActivityNotFoundException) {
+                "Tidak ada aplikasi untuk membuka file ini"
+            } else {
+                "Gagal membuka file"
             }
-            else -> {
-                CupertinoActivityIndicator(
-                    color = Color(0xFF0A84FF),
-                    modifier = Modifier.size(26.dp)
+        }
+    }
+
+    val openExternal: (java.io.File) -> Unit = { file ->
+        if (EncryptedMediaHelper.isRiskyExecutable(safeName, payload.mime)) {
+            pendingRiskyFile = file
+        } else {
+            launchExternal(file)
+        }
+    }
+
+    val startDownload: (Boolean) -> Unit = { autoOpenAfter ->
+        if (!isDownloading && decryptedFile == null) {
+            scope.launch {
+                isDownloading = true
+                loadFailed = false
+                inlineError = null
+                dlStage = "Mengunduh"
+                dlPercent = 0
+                val file = EncryptedMediaHelper.downloadAndDecrypt(
+                    context = context,
+                    payload = payload,
+                    onProgress = { stage, pct ->
+                        mainHandler.post {
+                            dlStage = stage
+                            dlPercent = pct
+                        }
+                    }
                 )
+                isDownloading = false
+                dlPercent = -1
+                if (file != null) {
+                    decryptedFile = file
+                    if (autoOpenAfter) {
+                        when (payload.type) {
+                            "video", "image" -> showFullScreen = true
+                            "file" -> openExternal(file)
+                        }
+                    }
+                } else {
+                    loadFailed = true
+                }
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(payload.url, retryKey) {
+        if (payload.type == "image" && decryptedFile == null) {
+            startDownload(false)
+        }
+    }
+
+    val sizeLabel = rememberSizeLabel(payload.sizeBytes, decryptedFile)
+    val subTextColor = if (isDark) Color(0xFF8E8E93) else Color(0xFF636366)
+    val cardBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
+
+    androidx.compose.foundation.layout.Column {
+        when (payload.type) {
+            "file" -> {
+                val ext = safeName.substringAfterLast('.', "").uppercase()
+                    .takeIf { it.isNotBlank() && it.length <= 5 } ?: "FILE"
+                val badgeColor = when (ext) {
+                    "PDF" -> Color(0xFFFF3B30)
+                    "ZIP", "RAR", "7Z", "TAR" -> Color(0xFFFF9F0A)
+                    "APK", "XAPK", "APKS" -> Color(0xFF30D158)
+                    "DOC", "DOCX", "TXT", "RTF" -> Color(0xFF0A84FF)
+                    else -> Color(0xFF5E5CE6)
+                }
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .widthIn(min = 225.dp, max = 278.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(cardBg)
+                        .clickable {
+                            val f = decryptedFile
+                            if (f != null) openExternal(f) else startDownload(true)
+                        }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(badgeColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.foundation.text.BasicText(
+                            text = ext,
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = Color.White,
+                                fontSize = if (ext.length >= 4) 10.sp else 12.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(12.dp))
+                    androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
+                        androidx.compose.foundation.text.BasicText(
+                            text = safeName,
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = if (isDark) Color.White else Color.Black,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(2.dp))
+                        val statusLine = when {
+                            isDownloading -> if (dlPercent in 0..100) "$dlStage • $dlPercent%" else dlStage
+                            loadFailed -> "Gagal • Ketuk coba lagi"
+                            decryptedFile != null -> listOf(sizeLabel, "Siap dibuka • E2EE").filter { it.isNotBlank() }.joinToString(" • ")
+                            else -> listOf(sizeLabel, "Ketuk unduh • E2EE").filter { it.isNotBlank() }.joinToString(" • ")
+                        }
+                        androidx.compose.foundation.text.BasicText(
+                            text = statusLine,
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = if (loadFailed) Color(0xFFFF453A) else subTextColor,
+                                fontSize = 11.sp
+                            ),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(8.dp))
+                    if (isDownloading) {
+                        com.jayra.app.ui.ios.IosActivityIndicator(color = Color(0xFF0A84FF), modifier = Modifier.size(20.dp))
+                    } else if (decryptedFile == null) {
+                        EncryptedGlyphDownload(tint = Color(0xFF0A84FF), modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            "audio" -> {
+                var isPlaying by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf(false) }
+                var currentMs by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf(0) }
+                var durationMs by androidx.compose.runtime.remember(payload.url) { androidx.compose.runtime.mutableStateOf(0) }
+                val mpHolder = androidx.compose.runtime.remember(payload.url) { arrayOfNulls<android.media.MediaPlayer>(1) }
+
+                androidx.compose.runtime.DisposableEffect(payload.url) {
+                    onDispose {
+                        runCatching { mpHolder[0]?.stop() }
+                        runCatching { mpHolder[0]?.release() }
+                        mpHolder[0] = null
+                    }
+                }
+                androidx.compose.runtime.LaunchedEffect(isPlaying, payload.url) {
+                    while (isPlaying) {
+                        val mp = mpHolder[0]
+                        if (mp != null) {
+                            runCatching {
+                                if (mp.isPlaying) {
+                                    currentMs = mp.currentPosition
+                                    if (mp.duration > 0) durationMs = mp.duration
+                                } else {
+                                    isPlaying = false
+                                }
+                            }.onFailure { isPlaying = false }
+                        } else {
+                            isPlaying = false
+                        }
+                        kotlinx.coroutines.delay(200L)
+                    }
+                }
+
+                val toggleAudio: () -> Unit = {
+                    val f = decryptedFile
+                    if (f == null) {
+                        startDownload(false)
+                    } else {
+                        val existing = mpHolder[0]
+                        if (existing != null && isPlaying) {
+                            runCatching { existing.pause() }
+                            isPlaying = false
+                        } else if (existing != null) {
+                            runCatching { existing.start(); isPlaying = true }
+                        } else {
+                            runCatching {
+                                val mp = android.media.MediaPlayer().apply {
+                                    setDataSource(f.absolutePath)
+                                    setOnPreparedListener { ready ->
+                                        durationMs = ready.duration.coerceAtLeast(0)
+                                        ready.start()
+                                        isPlaying = true
+                                    }
+                                    setOnCompletionListener {
+                                        isPlaying = false
+                                        currentMs = 0
+                                    }
+                                    setOnErrorListener { _, _, _ ->
+                                        isPlaying = false
+                                        inlineError = "Format audio tidak didukung"
+                                        true
+                                    }
+                                    prepareAsync()
+                                }
+                                mpHolder[0] = mp
+                            }.onFailure {
+                                inlineError = "Gagal memutar audio"
+                                isPlaying = false
+                            }
+                        }
+                    }
+                }
+
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .widthIn(min = 230.dp, max = 278.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(cardBg)
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF0A84FF)).clickable { toggleAudio() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            isDownloading -> com.jayra.app.ui.ios.IosActivityIndicator(color = Color.White, modifier = Modifier.size(18.dp))
+                            decryptedFile == null -> EncryptedGlyphDownload(tint = Color.White, modifier = Modifier.size(18.dp))
+                            isPlaying -> EncryptedGlyphPause(tint = Color.White, modifier = Modifier.size(16.dp))
+                            else -> EncryptedGlyphPlay(tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(12.dp))
+                    androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
+                        androidx.compose.foundation.text.BasicText(
+                            text = if (payload.fileName.isBlank()) "Audio E2EE" else safeName,
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = if (isDark) Color.White else Color.Black,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
+                        val progress = if (durationMs > 0) (currentMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color(0xFF0A84FF))
+                            )
+                        }
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(4.dp))
+                        val timeText = when {
+                            isDownloading -> if (dlPercent in 0..100) "$dlStage • $dlPercent%" else dlStage
+                            loadFailed -> "Gagal • Ketuk ikon unduh"
+                            durationMs > 0 -> "${formatMs(currentMs)} / ${formatMs(durationMs)}"
+                            decryptedFile != null -> listOf(sizeLabel, "Siap putar • E2EE").filter { it.isNotBlank() }.joinToString(" • ")
+                            else -> listOf(sizeLabel, "Ketuk unduh • E2EE").filter { it.isNotBlank() }.joinToString(" • ")
+                        }
+                        androidx.compose.foundation.text.BasicText(
+                            text = timeText,
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = if (loadFailed) Color(0xFFFF453A) else subTextColor,
+                                fontSize = 11.sp
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                    if (decryptedFile != null) {
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(6.dp))
+                        androidx.compose.foundation.text.BasicText(
+                            text = "Buka",
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = Color(0xFF0A84FF),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { decryptedFile?.let { openExternal(it) } }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = 190.dp, max = 250.dp)
+                        .height(210.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardBg)
+                        .clickable {
+                            val f = decryptedFile
+                            when {
+                                f != null -> showFullScreen = true
+                                loadFailed -> if (payload.type == "image") retryKey++ else startDownload(true)
+                                payload.type == "video" -> startDownload(true)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        decryptedFile != null && payload.type == "image" -> {
+                            AsyncImage(
+                                model = decryptedFile,
+                                contentDescription = "Foto terenkripsi",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        payload.type == "video" -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize().background(Color(0xFF0A0A0C)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.18f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when {
+                                        isDownloading -> com.jayra.app.ui.ios.IosActivityIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                                        decryptedFile != null -> EncryptedGlyphPlay(tint = Color.White, modifier = Modifier.size(22.dp))
+                                        else -> EncryptedGlyphDownload(tint = Color.White, modifier = Modifier.size(22.dp))
+                                    }
+                                }
+                                val vLabel = when {
+                                    isDownloading -> if (dlPercent in 0..100) "$dlStage • $dlPercent%" else dlStage
+                                    loadFailed -> "Gagal • Ketuk coba lagi"
+                                    decryptedFile != null -> listOf("Video E2EE", sizeLabel).filter { it.isNotBlank() }.joinToString(" • ")
+                                    else -> listOf("Unduh Video", sizeLabel).filter { it.isNotBlank() }.joinToString(" • ")
+                                }
+                                androidx.compose.foundation.text.BasicText(
+                                    text = vLabel,
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                        color = if (loadFailed) Color(0xFFFF453A) else Color.White.copy(alpha = 0.88f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+                                )
+                            }
+                        }
+                        loadFailed -> {
+                            androidx.compose.foundation.text.BasicText(
+                                text = "Gagal mendekripsi • Ketuk coba lagi",
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                    color = Color(0xFFFF453A),
+                                    fontSize = 12.sp
+                                ),
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                        else -> {
+                            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                com.jayra.app.ui.ios.IosActivityIndicator(color = Color(0xFF0A84FF), modifier = Modifier.size(26.dp))
+                                if (dlPercent in 0..100) {
+                                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
+                                    androidx.compose.foundation.text.BasicText(
+                                        text = "$dlStage • $dlPercent%",
+                                        style = androidx.compose.ui.text.TextStyle(
+                                            fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                            color = subTextColor,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        androidx.compose.foundation.text.BasicText(
+                            text = "E2EE",
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = Color(0xFF30D158),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
+                    }
+                }
             }
         }
 
-        // Badge kunci E2EE di pojok kanan atas
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.Black.copy(alpha = 0.55f))
-                .padding(horizontal = 7.dp, vertical = 3.dp)
-        ) {
-            Text(
-                text = "E2EE",
-                color = Color(0xFF30D158),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold
+        val errMsg = inlineError
+        if (!errMsg.isNullOrBlank()) {
+            androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(4.dp))
+            androidx.compose.foundation.text.BasicText(
+                text = errMsg,
+                style = androidx.compose.ui.text.TextStyle(
+                    fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                    color = Color(0xFFFF453A),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
             )
         }
     }
 
-    if (showFullScreen && decryptedFile != null) {
+    if (pendingRiskyFile != null) {
         androidx.compose.ui.window.Dialog(
-            onDismissRequest = { showFullScreen = false },
+            onDismissRequest = { pendingRiskyFile = null },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black),
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .padding(horizontal = 42.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (payload.type == "image") {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isDark) Color(0xFF1C1C1E) else Color(0xFFF9F9FB)),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        androidx.compose.foundation.text.BasicText(
+                            text = "Buka File Berisiko?",
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = if (isDark) Color.White else Color.Black,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
+                        androidx.compose.foundation.text.BasicText(
+                            text = "File "$safeName" dapat memasang aplikasi atau menjalankan skrip. Buka hanya jika pengirim terpercaya.",
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = if (isDark) Color(0xFFAEAEB2) else Color(0xFF3A3A3C),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        )
+                    }
+                    com.jayra.app.ui.ios.IosHairline(isDark, startPadding = 0.dp)
+                    androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxSize().clickable { pendingRiskyFile = null },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.foundation.text.BasicText(
+                                text = "Batal",
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                    color = Color(0xFF0A84FF),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                        }
+                        Box(modifier = Modifier.width(0.5.dp).fillMaxSize().background(com.jayra.app.ui.ios.IosColors.separator(isDark)))
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxSize().clickable {
+                                val f = pendingRiskyFile
+                                pendingRiskyFile = null
+                                if (f != null) launchExternal(f)
+                            },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.foundation.text.BasicText(
+                                text = "Tetap Buka",
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                    color = Color(0xFFFF453A),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFullScreen && decryptedFile != null && (payload.type == "image" || payload.type == "video")) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showFullScreen = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            if (payload.type == "image") {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
                     AsyncImage(
                         model = decryptedFile,
                         contentDescription = "Preview Foto",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
-                } else {
-                    androidx.compose.ui.viewinterop.AndroidView(
-                        factory = { ctx ->
-                            android.widget.VideoView(ctx).apply {
-                                setVideoPath(decryptedFile!!.absolutePath)
-                                val mc = android.widget.MediaController(ctx)
-                                mc.setAnchorView(this)
-                                setMediaController(mc)
-                                start()
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 42.dp, end = 20.dp)
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1C1C1E).copy(alpha = 0.85f))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                            .clickable { showFullScreen = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        com.jayra.app.ui.ios.IosGlyphIcon(
+                            glyph = com.jayra.app.ui.ios.IosGlyph.CLOSE,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            } else {
+                var videoPlaying by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                var videoPosMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
+                var videoDurMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
+                var showControls by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+                val vvRef = androidx.compose.runtime.remember { arrayOfNulls<android.widget.VideoView>(1) }
+
+                androidx.compose.runtime.DisposableEffect(payload.url, decryptedFile) {
+                    onDispose {
+                        runCatching { vvRef[0]?.stopPlayback() }
+                        vvRef[0] = null
+                    }
+                }
+                androidx.compose.runtime.LaunchedEffect(videoPlaying) {
+                    while (videoPlaying) {
+                        val vv = vvRef[0]
+                        if (vv != null) {
+                            runCatching {
+                                videoPosMs = vv.currentPosition
+                                if (vv.duration > 0) videoDurMs = vv.duration
+                                if (!vv.isPlaying) videoPlaying = false
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                        }
+                        kotlinx.coroutines.delay(250L)
+                    }
                 }
 
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 42.dp, end = 20.dp)
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1C1C1E).copy(alpha = 0.85f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                        .clickable { showFullScreen = false },
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .clickable(
+                            interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { showControls = !showControls },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = CupertinoIcons.Default.Xmark,
-                        contentDescription = "Tutup",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            android.widget.VideoView(ctx).apply {
+                                vvRef[0] = this
+                                setVideoPath(decryptedFile!!.absolutePath)
+                                setOnPreparedListener { mp ->
+                                    videoDurMs = mp.duration.coerceAtLeast(0)
+                                    start()
+                                    videoPlaying = true
+                                }
+                                setOnCompletionListener {
+                                    videoPlaying = false
+                                    videoPosMs = videoDurMs
+                                    showControls = true
+                                }
+                                setOnErrorListener { _, _, _ ->
+                                    videoPlaying = false
+                                    inlineError = "Video tidak dapat diputar di perangkat ini"
+                                    showFullScreen = false
+                                    true
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
+
+                    if (showControls) {
+                        androidx.compose.foundation.text.BasicText(
+                            text = "App lain",
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(top = 46.dp, start = 20.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF1C1C1E).copy(alpha = 0.85f))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                                .clickable { decryptedFile?.let { openExternal(it) } }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 42.dp, end = 20.dp)
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1C1C1E).copy(alpha = 0.85f))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                                .clickable { showFullScreen = false },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            com.jayra.app.ui.ios.IosGlyphIcon(
+                                glyph = com.jayra.app.ui.ios.IosGlyph.CLOSE,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xCC1C1C1E))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                .clickable {
+                                    val vv = vvRef[0]
+                                    if (vv != null) {
+                                        if (videoPlaying) {
+                                            runCatching { vv.pause() }
+                                            videoPlaying = false
+                                        } else {
+                                            if (videoDurMs > 0 && videoPosMs >= videoDurMs - 300) {
+                                                runCatching { vv.seekTo(0) }
+                                            }
+                                            runCatching { vv.start(); videoPlaying = true }
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (videoPlaying) {
+                                EncryptedGlyphPause(tint = Color.White, modifier = Modifier.size(22.dp))
+                            } else {
+                                EncryptedGlyphPlay(tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        val frac = if (videoDurMs > 0) (videoPosMs.toFloat() / videoDurMs.toFloat()).coerceIn(0f, 1f) else 0f
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 34.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xCC1C1C1E))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                        ) {
+                            androidx.compose.foundation.text.BasicText(
+                                text = formatMs(videoPosMs),
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    fontSize = 11.sp
+                                )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color.White.copy(alpha = 0.25f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(frac)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(Color(0xFF0A84FF))
+                                )
+                            }
+                            androidx.compose.foundation.text.BasicText(
+                                text = formatMs(videoDurMs),
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontFamily = com.jayra.app.ui.ios.IosSfPro,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 11.sp
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+private fun rememberSizeLabel(payloadSize: Long, file: java.io.File?): String {
+    val bytes = if (file != null && file.length() > 0L) file.length() else payloadSize
+    return EncryptedMediaHelper.formatFileSize(bytes)
+}
+
+private fun formatMs(ms: Int): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val m = totalSec / 60
+    val sec = totalSec % 60
+    return "%d:%02d".format(m, sec)
+}
+
+@Composable
+private fun EncryptedGlyphPlay(tint: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.22f, h * 0.14f)
+            lineTo(w * 0.86f, h * 0.50f)
+            lineTo(w * 0.22f, h * 0.86f)
+            close()
+        }
+        drawPath(path, tint)
+    }
+}
+
+@Composable
+private fun EncryptedGlyphPause(tint: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.16f, h * 0.12f),
+            size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.76f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        )
+        drawRoundRect(
+            color = tint,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.60f, h * 0.12f),
+            size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.76f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun EncryptedGlyphDownload(tint: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.9.dp.toPx()
+        val cap = androidx.compose.ui.graphics.StrokeCap.Round
+        val join = androidx.compose.ui.graphics.StrokeJoin.Round
+        drawLine(
+            tint,
+            androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.12f),
+            androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.68f),
+            sw,
+            cap
+        )
+        val arrow = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.26f, h * 0.46f)
+            lineTo(w * 0.50f, h * 0.70f)
+            lineTo(w * 0.74f, h * 0.46f)
+        }
+        drawPath(arrow, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = cap, join = join))
+        drawLine(
+            tint,
+            androidx.compose.ui.geometry.Offset(w * 0.18f, h * 0.86f),
+            androidx.compose.ui.geometry.Offset(w * 0.82f, h * 0.86f),
+            sw,
+            cap
+        )
     }
 }

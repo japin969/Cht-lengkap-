@@ -143,7 +143,6 @@ import com.jayra.app.ui.groupinfo.GroupInfoScreen
 import com.jayra.app.ui.groupmembers.GroupMembersScreen
 import com.jayra.app.ui.help.HelpScreen
 import com.jayra.app.ui.help.PrivacyPolicyScreen
-import com.jayra.app.ui.location.LocationSharingScreen
 import com.jayra.app.ui.music.MusicHomeScreen
 import com.jayra.app.ui.music.MusicPlayerScreen
 import com.jayra.app.ui.music.MusicViewModel
@@ -1275,7 +1274,6 @@ private fun MainNavigationGraph(
                 onNavigateToCreatePoll = { cId -> navController.navigate("create_poll/$cId") },
                 onNavigateToCreateChecklist = { cId -> navController.navigate("create_checklist/$cId") },
                 onNavigateToVoiceTrimmer = { cId -> navController.navigate("voice_trimmer/$cId") },
-                onNavigateToLocation = { cId -> navController.navigate("location_sharing/$cId") },
                 onNavigateToContact = { cId -> navController.navigate("contact_sharing/$cId") },
                 onForwardMessage = { srcChatId, msgId ->
                     navController.navigate("forward/$srcChatId/$msgId")
@@ -1503,16 +1501,6 @@ private fun MainNavigationGraph(
             )
         }
 
-        composable(
-            route = "location_sharing/{chatId}",
-            arguments = listOf(navArgument("chatId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val chatId = backStackEntry.arguments?.getString("chatId") ?: "chat_1"
-            LocationSharingScreen(
-                chatId = chatId,
-                onBack = { navController.popBackStack() }
-            )
-        }
 
         composable(
             route = "contact_sharing/{chatId}",
@@ -1534,7 +1522,6 @@ private fun MainNavigationGraph(
                 onNavigateToCreatePoll = { cId -> navController.navigate("create_poll/$cId") },
                 onNavigateToCreateChecklist = { cId -> navController.navigate("create_checklist/$cId") },
                 onNavigateToVoiceTrimmer = { cId -> navController.navigate("voice_trimmer/$cId") },
-                onNavigateToLocation = { cId -> navController.navigate("location_sharing/$cId") },
                 onNavigateToContact = { cId -> navController.navigate("contact_sharing/$cId") }
             )
         }

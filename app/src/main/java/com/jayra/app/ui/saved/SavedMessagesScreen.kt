@@ -96,7 +96,6 @@ fun SavedMessagesScreen(
     onNavigateToCreatePoll: (String) -> Unit = {},
     onNavigateToCreateChecklist: (String) -> Unit = {},
     onNavigateToVoiceTrimmer: (String) -> Unit = {},
-    onNavigateToLocation: (String) -> Unit = {},
     onNavigateToContact: (String) -> Unit = {},
     viewModel: SavedMessagesViewModel = viewModel()
 ) {

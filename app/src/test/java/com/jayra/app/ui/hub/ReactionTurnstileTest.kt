@@ -3,6 +3,9 @@ package com.jayra.app.ui.hub
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
+import okhttp3.Cookie
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -116,29 +119,48 @@ class ReactionTurnstileTest {
     }
 
     @Test
-    fun buildReactionFetchJs_targetsEndpointAndEscapesInput() {
-        val js = buildReactionFetchJs("https://whatsapp.com/channel/abc", "❤️,👍")
-        assertTrue(js, js.contains("fetch('https://react.nexapanel.my.id/https://react.nexapanel.my.id/index.php?success=1&mode=react'"))
-        // JSONObject.quote escapes "/" as "\/"; normalize before comparing.
-        val normalized = js.replace("\\/", "/")
-        assertTrue(js, normalized.contains("url:\"https://whatsapp.com/channel/abc\""))
-        assertTrue(js, normalized.contains("emoji:\"❤️,👍\""))
-        assertTrue(js, js.contains("AndroidBridge.onApiSuccess"))
-        assertTrue(js, js.contains("AndroidBridge.onApiError"))
-        // Form-encoded body per current API contract.
-        assertTrue(js, js.contains("application/x-www-form-urlencoded"))
-        assertTrue(js, js.contains("new URLSearchParams"))
-
-        // Double quotes in user input must be escaped, not injected raw
-        // (JSONObject.quote escapes them, so the JS string cannot break out).
-        val hostile = buildReactionFetchJs("https://x.test/\");alert(1);//", "🔥")
-        assertFalse(hostile.contains("\");alert(1);//"))
-        assertTrue(hostile, hostile.contains("\\\""))
+    fun reactionWhatsAppScript_extractsEmojisAndNormalizesLink() {
+        assertEquals(
+            "https://whatsapp.com/channel/abc/123",
+            ReactionWhatsAppScript.normalizeChannelLink("whatsapp.com/channel/abc/123")
+        )
+        assertEquals(listOf("🔥", "👍"), ReactionWhatsAppScript.extractEmojis("🔥 👍 🔥"))
     }
 
     @Test
-    fun turnstileWatchJs_monitorsResponseField() {
-        assertTrue(TURNSTILE_WATCH_JS.contains("cf-turnstile-response"))
-        assertTrue(TURNSTILE_WATCH_JS.contains("AndroidBridge.onTurnstileSuccess"))
+    fun sessionCookieJar_clearRemovesStoredCookies() {
+        val jar = RchHttpShared.SessionCookieJar()
+        val url = "https://example.com/api".toHttpUrl()
+        val cookie = Cookie.Builder()
+            .name("sid")
+            .value("abc")
+            .domain("example.com")
+            .path("/")
+            .expiresAt(System.currentTimeMillis() + 60_000L)
+            .build()
+        jar.saveFromResponse(url, listOf(cookie))
+        assertEquals(1, jar.count())
+        jar.clear()
+        assertEquals(0, jar.count())
+    }
+
+    @Test
+    fun reactionSaluranEngine_enforcesTenSecondLocalCooldown() = runBlocking {
+        try {
+            val now = System.currentTimeMillis()
+            ReactionSaluranEngine.setLocalCooldownForTest(now + ReactionSaluranEngine.MIN_REQUEST_INTERVAL_MS)
+            assertTrue(ReactionSaluranEngine.localCooldownRemainingSec(now) in 9L..10L)
+
+            val res = ReactionSaluranEngine.execute(
+                selectedProvider = RchProvider.AUTO,
+                isVote = false,
+                channelUrl = "https://whatsapp.com/channel/abc/123",
+                value = "🔥"
+            )
+            assertFalse(res.success)
+            assertTrue(res.cooldownRemainingSec > 0L)
+        } finally {
+            ReactionSaluranEngine.setLocalCooldownForTest(0L)
+        }
     }
 }
