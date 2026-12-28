@@ -63,6 +63,34 @@ class ShirokoAuto(
             .build()
     }
 
+    private fun toJsonObject(map: Map<String, Any?>): org.json.JSONObject {
+        val obj = org.json.JSONObject()
+        for ((k, v) in map) {
+            when (v) {
+                null -> obj.put(k, org.json.JSONObject.NULL)
+                is Map<*, *> -> obj.put(k, toJsonObject(v as Map<String, Any?>))
+                is List<*> -> obj.put(k, toJsonArray(v))
+                is Number, is Boolean, is String -> obj.put(k, v)
+                else -> obj.put(k, v.toString())
+            }
+        }
+        return obj
+    }
+
+    private fun toJsonArray(list: List<*>): org.json.JSONArray {
+        val arr = org.json.JSONArray()
+        for (item in list) {
+            when (item) {
+                null -> arr.put(org.json.JSONObject.NULL)
+                is Map<*, *> -> arr.put(toJsonObject(item as Map<String, Any?>))
+                is List<*> -> arr.put(toJsonArray(item))
+                is Number, is Boolean, is String -> arr.put(item)
+                else -> arr.put(item.toString())
+            }
+        }
+        return arr
+    }
+
     suspend fun loadPool(): MutableList<ShirokoAccount> = poolMutex.withLock {
         try {
             val text = poolFile.readText()
@@ -79,7 +107,7 @@ class ShirokoAuto(
     }
 
     suspend fun savePool(pool: MutableList<ShirokoAccount>) = poolMutex.withLock {
-        val arr = JSONArray(pool.map { JSONObject(it) })
+        val arr = JSONArray(pool.map { toJsonObject(it) })
         poolFile.bufferedWriter().use { it.write(arr.toString(2)) }
         poolFile.setReadable(true, false)
         poolFile.setWritable(true, false)
@@ -93,7 +121,7 @@ class ShirokoAuto(
             builder.addHeader("X-Shiroko", "web")
             builder.addHeader("Accept", "application/json")
             token?.let { builder.addHeader("Authorization", "Bearer $it") }
-            val requestBody = if (body == null) null else JSONObject(body).toString().toRequestBody(SHIROKO_JSON_MEDIA)
+            val requestBody = if (body == null) null else toJsonObject(body!!).toString().toRequestBody(SHIROKO_JSON_MEDIA)
             val req = when (method) {
                 "GET" -> builder.get().build()
                 "POST" -> builder.post(if (requestBody == null) RequestBody.Companion.toRequestBody("", SHIROKO_JSON_MEDIA) else requestBody).build()
