@@ -102,26 +102,36 @@ class ShirokoAuto(
         return map
     }
 
-    suspend fun loadPool(): MutableList<ShirokoAccount> = poolMutex.withLock {
-        try {
-            val text = poolFile.readText()
-            val arr = JSONArray(text)
-            val pool = mutableListOf<ShirokoAccount>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                pool.add(obj.toMap().toMutableMap() as ShirokoAccount)
+    suspend fun loadPool(): MutableList<ShirokoAccount> {
+        poolMutex.lock()
+        return try {
+            try {
+                val text = poolFile.readText()
+                val arr = JSONArray(text)
+                val pool = mutableListOf<ShirokoAccount>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    pool.add(obj.toMap().toMutableMap() as ShirokoAccount)
+                }
+                pool
+            } catch (_: Exception) {
+                mutableListOf()
             }
-            pool
-        } catch (_: Exception) {
-            mutableListOf()
+        } finally {
+            poolMutex.unlock()
         }
     }
 
-    suspend fun savePool(pool: MutableList<ShirokoAccount>) = poolMutex.withLock {
-        val arr = JSONArray(pool.map { toJsonObject(it) })
-        poolFile.bufferedWriter().use { it.write(arr.toString(2)) }
-        poolFile.setReadable(true, false)
-        poolFile.setWritable(true, false)
+    suspend fun savePool(pool: MutableList<ShirokoAccount>) {
+        poolMutex.lock()
+        try {
+            val arr = JSONArray(pool.map { toJsonObject(it) })
+            poolFile.bufferedWriter().use { it.write(arr.toString(2)) }
+            poolFile.setReadable(true, false)
+            poolFile.setWritable(true, false)
+        } finally {
+            poolMutex.unlock()
+        }
     }
 
     private suspend fun call(method: String, endpoint: String, body: Map<String, Any?>?, token: String?): Map<String, Any?> =
