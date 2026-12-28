@@ -3,8 +3,10 @@ package com.jayra.app.shiroko
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -204,29 +206,41 @@ class ShirokoAutoTest {
 
     @Test
     fun parallelReactionFasterThanSequentialAndComplete() = runBlocking {
-        // /me and /react delayed to prove overlapping execution
-        server.enqueue(MockResponse().setBodyDelay(150, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .setResponseCode(200).setHeader("Content-Type", "application/json")
-            .setBody("""{"token":"t","me":{"username":"u","react":{"left":1,"unlimited":false,"max":5}}}"""))
-        server.enqueue(MockResponse().setBodyDelay(150, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .setResponseCode(200).setHeader("Content-Type", "application/json")
-            .setBody("""{"username":"u","react":{"left":1,"unlimited":false,"max":5}}}"""))
-        server.enqueue(MockResponse().setBodyDelay(150, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .setResponseCode(200).setHeader("Content-Type", "application/json")
-            .setBody("""{"sent":1,"total":1,"react":{"left":1,"unlimited":false,"max":5},"results":[{"ok":true,"text":"done"}]}"""))
-        // reuse the same responses for repeated calls by re-enqueueing per call is complex;
-        // instead run parallel once and assert all results present.
-        val s = newShiroko()
-        val runner = ChannelReactionRunner(s)
-        val targets = listOf("https://wa.com/c/1/1" to "\uD83D\uDD25",
+        val body = """{"token":"t","me":{"username":"u","react":{"left":1,"unlimited":false,"max":5}},
+            "sent":1,"total":1,"results":[{"ok":true,"text":"done"}]}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(req: RecordedRequest): MockResponse {
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBodyDelay(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .setBody(body)
+            }
+        }
+        val targets = listOf(
+            "https://wa.com/c/1/1" to "\uD83D\uDD25",
             "https://wa.com/c/1/2" to "\uD83D\uDE0A",
             "https://wa.com/c/1/3" to "\u2764")
-        val start = System.currentTimeMillis()
-        val results = runner.runParallel(targets)
-        val parallelMs = System.currentTimeMillis() - start
-        assertEquals(3, results.size)
-        assertTrue(results.all { it.ok })
-        assertTrue(results.all { it.data != null })
-        assertTrue(parallelMs < 5000) // sanity: all 3 overlapped, well under sequential ~1350ms
+        val s = newShiroko()
+        val runner = ChannelReactionRunner(s)
+        val pStart = System.currentTimeMillis()
+        val parallel = runner.runParallel(targets)
+        val parallelMs = System.currentTimeMillis() - pStart
+        assertEquals(3, parallel.size)
+        assertTrue(parallel.all { it.ok })
+        assertTrue(parallel.all { it.data != null })
+
+        // Sequential baseline on a fresh instance with a fresh pool.
+        context.filesDir.resolve(".shiroko_pool.json").deleteFile()
+        val s2 = newShiroko()
+        val runner2 = ChannelReactionRunner(s2)
+        val seqStart = System.currentTimeMillis()
+        val sequential = runner2.runSequential(targets)
+        val sequentialMs = System.currentTimeMillis() - seqStart
+        assertEquals(3, sequential.size)
+        assertTrue(sequential.all { it.ok })
+        assertTrue(sequentialMs > 500)
+        assertTrue("parallel ($parallelMs ms) should be faster than sequential ($sequentialMs ms)",
+            parallelMs < sequentialMs * 0.8)
     }
 }
