@@ -782,7 +782,7 @@ fun ChatRoomContent(
             }
 
             // Scroll to Bottom Floating Action Button
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = showScrollToBottom,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { 40 }),
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { 40 }),
