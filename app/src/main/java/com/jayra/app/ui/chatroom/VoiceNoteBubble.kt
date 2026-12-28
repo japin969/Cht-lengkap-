@@ -105,6 +105,15 @@ fun VoiceNoteBubble(
     var playbackError by remember(messageId) { mutableStateOf<String?>(null) }
     var mediaPlayerRef by remember(messageId) { mutableStateOf<MediaPlayer?>(null) }
 
+    fun applySpeed(player: MediaPlayer?, speed: Float) {
+        if (player == null) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                player.playbackParams = PlaybackParams().setSpeed(speed)
+            }
+        }
+    }
+
     fun startLocalPlayback(localFile: File) {
         runCatching {
             if (mediaPlayerRef == null) {
@@ -139,15 +148,6 @@ fun VoiceNoteBubble(
             mediaPlayerRef = null
             playbackError = "Audio gagal diputar"
             isPlaying = false
-        }
-    }
-
-    fun applySpeed(player: MediaPlayer?, speed: Float) {
-        if (player == null) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            runCatching {
-                player.playbackParams = PlaybackParams().setSpeed(speed)
-            }
         }
     }
 
