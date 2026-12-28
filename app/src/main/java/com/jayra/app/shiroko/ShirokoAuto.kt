@@ -2,7 +2,7 @@ package com.jayra.app.shiroko
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Mutex
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -17,7 +17,6 @@ import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
-import kotlin.collections.firstIndexOrNull
 
 const val SHIROKO_BASE_DEFAULT = "https://rch.rapxz.my.id"
 const val SHIROKO_POOL_FILE_NAME = ".shiroko_pool.json"
@@ -97,7 +96,7 @@ class ShirokoAuto(
         val map = mutableMapOf<String, Any?>()
         val keys = keys()
         while (keys.hasNext()) {
-            val k = keys.nextString()
+            val k = keys.next()
             map[k] = this.opt(k)
         }
         return map
@@ -136,7 +135,7 @@ class ShirokoAuto(
             val requestBody = if (body == null) null else toJsonObject(body!!).toString().toRequestBody(SHIROKO_JSON_MEDIA)
             val req = when (method) {
                 "GET" -> builder.get().build()
-                "POST" -> builder.post(if (requestBody == null) RequestBody.Companion.toRequestBody("", SHIROKO_JSON_MEDIA) else requestBody).build()
+                "POST" -> builder.post(if (requestBody == null) "".toRequestBody(SHIROKO_JSON_MEDIA) else requestBody).build()
                 else -> throw IllegalArgumentException("unsupported method $method")
             }
             val response = client.newCall(req).execute()
@@ -252,7 +251,7 @@ class ShirokoAuto(
      */
     suspend fun run(kind: String, link: String, rest: String?): Map<String, Any?> {
         val c = cost[kind] ?: throw ShirokoException("kind harus: ${cost.keys.joinToString(", ")}")
-        if (kind.startsWith("vote") && !Regex("^[ab]$", ignoreCase = true).matches(rest ?: "")) {
+        if (kind.startsWith("vote") && !Regex("(?i)^[ab]$").matches(rest ?: "")) {
             throw ShirokoException("vote butuh a atau b")
         }
         val effectiveRest = rest ?: ""
@@ -304,7 +303,7 @@ class ShirokoAuto(
                     }
                     403 -> {
                         println("  ! @${acc["username"]} diblokir, buang dari pool")
-                        val i = pool.firstIndexOrNull { it === acc }
+                        val i = pool.indexOfFirst { it === acc }
                         if (i != -1) pool.removeAt(i)
                         savePool(pool)
                         continue
