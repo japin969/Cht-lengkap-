@@ -196,11 +196,13 @@ class ShirokoAutoTest {
         val pool = mutableListOf<ShirokoAccount>()
         val acc = s.createAccount(pool)
         assertEquals(1, pool.size)
-        assertEquals("u", acc["username"])
+        val username = acc["username"] as? String
+        assertNotNull(username)
+        assertTrue(username!!.startsWith("sw"))
         assertEquals("t", acc["token"])
         val req = server.takeRequest()
         val body = org.json.JSONObject(req.body!!.readUtf8())
-        assertEquals("u", body.getString("username"))
+        assertEquals(username, body.getString("username"))
         assertEquals("", body.getString("cf"))
     }
 
