@@ -235,7 +235,8 @@ fun IosText(
     textAlign: TextAlign = TextAlign.Unspecified,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
-    tabular: Boolean = false
+    tabular: Boolean = false,
+    fontFamily: androidx.compose.ui.text.font.FontFamily = SFProFontFamily
 ) {
     BasicText(
         text = text,
@@ -243,7 +244,40 @@ fun IosText(
         maxLines = maxLines,
         overflow = overflow,
         style = TextStyle(
-            fontFamily = SFProFontFamily,
+            fontFamily = fontFamily,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            color = color,
+            letterSpacing = letterSpacing,
+            lineHeight = lineHeight,
+            textAlign = textAlign,
+            fontFeatureSettings = if (tabular) "tnum" else null
+        )
+    )
+}
+
+@Composable
+fun IosText(
+    text: androidx.compose.ui.text.AnnotatedString,
+    modifier: Modifier = Modifier,
+    color: Color = IosColors.label,
+    fontSize: TextUnit = 15.sp,
+    fontWeight: FontWeight = FontWeight.Normal,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    textAlign: TextAlign = TextAlign.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+    tabular: Boolean = false,
+    fontFamily: androidx.compose.ui.text.font.FontFamily = SFProFontFamily
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        maxLines = maxLines,
+        overflow = overflow,
+        style = TextStyle(
+            fontFamily = fontFamily,
             fontSize = fontSize,
             fontWeight = fontWeight,
             color = color,
@@ -264,6 +298,22 @@ fun IosIcon(
 ) {
     Image(
         imageVector = imageVector,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        contentScale = ContentScale.Fit,
+        colorFilter = if (tint == Color.Unspecified) null else ColorFilter.tint(tint)
+    )
+}
+
+@Composable
+fun IosIcon(
+    painter: androidx.compose.ui.graphics.painter.Painter,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = IosColors.label
+) {
+    Image(
+        painter = painter,
         contentDescription = contentDescription,
         modifier = modifier,
         contentScale = ContentScale.Fit,

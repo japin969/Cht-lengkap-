@@ -60,6 +60,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jayra.app.ui.ios.IosActivityIndicator
 import com.jayra.app.ui.ios.IosColors
+import com.jayra.app.ui.ios.IosUiColors
 import com.jayra.app.ui.ios.IosHairline
 import com.jayra.app.ui.ios.IosSfPro
 import com.jayra.app.ui.ios.IosToastBanner
@@ -321,7 +322,7 @@ fun ReactionSaluranScreen(
                                     .background(if (selected) blue else cardBg)
                                     .border(
                                         0.5.dp,
-                                        if (selected) blue else IosColors.separator(isDark),
+                                        if (selected) blue else IosUiColors.separator(isDark),
                                         RoundedCornerShape(18.dp)
                                     )
                                     .clickable { selectedProvider = p }

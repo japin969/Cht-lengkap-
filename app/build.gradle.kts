@@ -137,6 +137,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.3.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.3.1")
     implementation("androidx.media3:media3-session:1.3.1")
+    implementation("ir.farsroidx:compose-overscroll:1.0.0")
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3") {
         // NewPipeExtractor parses YouTube JSON (not protobuf at runtime). Excluding

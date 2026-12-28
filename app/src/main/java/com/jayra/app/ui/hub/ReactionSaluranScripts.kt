@@ -214,7 +214,7 @@ object ReactionWhatsAppScript {
     const val BASE_URL = "https://reaction-whatsaap.vercel.app"
     const val API_ENDPOINT = "https://api-cloud.my.id/tools/rchv2"
 
-    val cookieJar = RchHttpShared.SessionCookieJar()
+    internal val cookieJar = RchHttpShared.SessionCookieJar()
 
     val QUICK_EMOJIS = listOf(
         "🔥", "😎", "❤️", "😂", "👍", "🙏",
@@ -468,7 +468,7 @@ object SyraxRchScript {
     const val BASE_URL = "https://rch.syrax.biz.id"
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    val cookieJar = RchHttpShared.SessionCookieJar()
+    internal val cookieJar = RchHttpShared.SessionCookieJar()
 
     fun clearCookies() = cookieJar.clear()
 
@@ -605,7 +605,7 @@ object SyraxRchScript {
 object ShirokoRchScript {
     const val BASE_API = "https://rch.rapxz.my.id/api"
 
-    val cookieJar = RchHttpShared.SessionCookieJar()
+    internal val cookieJar = RchHttpShared.SessionCookieJar()
 
     data class Account(
         val username: String,

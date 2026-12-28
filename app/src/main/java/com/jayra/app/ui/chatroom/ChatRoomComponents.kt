@@ -1,4 +1,10 @@
 package com.jayra.app.ui.chatroom
+import com.jayra.app.ui.ios.IosText
+import com.jayra.app.ui.ios.IosPullDownMenu
+import com.jayra.app.ui.ios.IosMenuItem
+import com.jayra.app.ui.ios.IosIcon
+
+import com.jayra.app.ui.ios.IosUiColors
 
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
@@ -36,12 +42,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import io.github.alexzhirkevich.cupertino.CupertinoActivityIndicator
 import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
 import io.github.alexzhirkevich.cupertino.icons.outlined.*
@@ -123,7 +123,7 @@ fun DateSeparator(dateText: String) {
                 .background(bg)
                 .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
-            Text(
+            IosText(
                 text = dateText,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -170,7 +170,7 @@ fun MessageBubble(
                     .clickable { onSystemMessageClick() }
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text(
+                IosText(
                     text = message.systemText ?: "",
                     fontSize = 13.sp,
                     color = if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43),
@@ -229,14 +229,14 @@ fun MessageBubble(
         ) {
             Column {
                 if (!isOutgoing && message.senderName.isNotBlank() && message.senderName != "Me") {
-                    Text(message.senderName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = senderColor, modifier = Modifier.padding(bottom = 2.dp))
+                    IosText(message.senderName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = senderColor, modifier = Modifier.padding(bottom = 2.dp))
                 }
 
                 // #20 Forwarded
                 if (!message.forwardedFrom.isNullOrBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 3.dp)) {
                         com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.SHARE, secondary, Modifier.size(12.dp), strokeWidth = 1.4.dp)
-                        Text("Diteruskan", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = secondary, maxLines = 1)
+                        IosText("Diteruskan", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = secondary, maxLines = 1)
                     }
                 }
 
@@ -253,8 +253,8 @@ fun MessageBubble(
                             Box(Modifier.width(4.dp).height(30.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF34C759)))
                             Spacer(Modifier.width(8.dp))
                             Column {
-                                Text(message.replyToSender ?: "Reply", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF34C759), maxLines = 1)
-                                Text(MarkdownParser.parse(message.replyToText ?: ""), fontSize = 13.sp, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                IosText(message.replyToSender ?: "Reply", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF34C759), maxLines = 1)
+                                IosText(MarkdownParser.parse(message.replyToText ?: ""), fontSize = 13.sp, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -310,15 +310,15 @@ fun MessageBubble(
                             PollOption(text = l.replaceFirst(Regex("^\\d+\\.\\s*"), ""), voteCount = 0)
                         }
                         if (opts.isNotEmpty()) PollBubble(poll = Poll(id = message.id, question = q.ifBlank { "Polling" }, options = opts, isQuiz = quiz, isAnonymous = !quiz))
-                        else Text(message.text, fontSize = 17.sp, lineHeight = 22.sp, color = textColor)
+                        else IosText(message.text, fontSize = 17.sp, lineHeight = 22.sp, color = textColor)
                     }
                     isContact -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF007AFF)), contentAlignment = Alignment.Center) {
                             com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.PERSON, Color.White, Modifier.size(20.dp))
                         }
                         Column {
-                            Text("Kartu Kontak", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF007AFF))
-                            Text(message.text.substringAfter("👤 [Kontak]").trim(), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor)
+                            IosText("Kartu Kontak", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF007AFF))
+                            IosText(message.text.substringAfter("👤 [Kontak]").trim(), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor)
                         }
                     }
                     isDoc -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -326,8 +326,8 @@ fun MessageBubble(
                             com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.SHARE, Color.White, Modifier.size(19.dp), strokeWidth = 1.7.dp)
                         }
                         Column {
-                            Text(message.text.substringAfter("📄 [Dokumen]").trim(), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Dokumen", fontSize = 12.sp, color = secondary)
+                            IosText(message.text.substringAfter("📄 [Dokumen]").trim(), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IosText("Dokumen", fontSize = 12.sp, color = secondary)
                         }
                     }
                     EncryptedMediaHelper.parseMediaPayload(message.text) != null -> {
@@ -336,7 +336,7 @@ fun MessageBubble(
                         }
                         EncryptedMediaBubble(payload = mediaPayload, isDark = isDark)
                     }
-                    else -> Text(
+                    else -> IosText(
                         text = remember(message.text) {
                             MarkdownParser.parse(message.text)
                         },
@@ -358,9 +358,9 @@ fun MessageBubble(
                             Spacer(Modifier.width(8.dp))
                         }
                         Column {
-                            Text(message.linkPreviewTitle ?: "", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IosText(message.linkPreviewTitle ?: "", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!message.linkPreviewDescription.isNullOrBlank()) {
-                                Text(message.linkPreviewDescription, fontSize = 12.sp, color = secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                IosText(message.linkPreviewDescription, fontSize = 12.sp, color = secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -369,21 +369,21 @@ fun MessageBubble(
                 // #16 Time + #17/#18 status
                 Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (message.disappearingSeconds != null) {
-                        Text("⏱", fontSize = 11.sp, color = secondary)
+                        IosText("⏱", fontSize = 11.sp, color = secondary)
                         Spacer(Modifier.width(3.dp))
                     }
-                    Text(message.timestamp, fontSize = 13.sp, color = secondary)
+                    IosText(message.timestamp, fontSize = 13.sp, color = secondary)
                     if (isOutgoing) {
                         Spacer(Modifier.width(4.dp))
                         val pendingTint = Color.White.copy(alpha = 0.68f)
                         when (message.status) {
-                            MessageStatus.SENDING -> Icon(painterResource(R.drawable.ic_pending_clock), "Pending", tint = pendingTint, modifier = Modifier.size(14.dp))
-                            MessageStatus.SENT -> Icon(painterResource(R.drawable.ic_check), "Sent", tint = pendingTint, modifier = Modifier.size(14.dp))
-                            MessageStatus.DELIVERED -> Icon(painterResource(R.drawable.ic_double_check), "Delivered", tint = pendingTint, modifier = Modifier.size(14.dp))
-                            MessageStatus.READ -> Icon(painterResource(R.drawable.ic_double_check), "Read", tint = Color(0xFF5CE1E6), modifier = Modifier.size(14.dp))
+                            MessageStatus.SENDING -> IosIcon(painterResource(R.drawable.ic_pending_clock), "Pending", tint = pendingTint, modifier = Modifier.size(14.dp))
+                            MessageStatus.SENT -> IosIcon(painterResource(R.drawable.ic_check), "Sent", tint = pendingTint, modifier = Modifier.size(14.dp))
+                            MessageStatus.DELIVERED -> IosIcon(painterResource(R.drawable.ic_double_check), "Delivered", tint = pendingTint, modifier = Modifier.size(14.dp))
+                            MessageStatus.READ -> IosIcon(painterResource(R.drawable.ic_double_check), "Read", tint = Color(0xFF5CE1E6), modifier = Modifier.size(14.dp))
                             MessageStatus.FAILED,
                             MessageStatus.FAILED_ENCRYPTION,
-                            MessageStatus.FAILED_NETWORK -> Text(
+                            MessageStatus.FAILED_NETWORK -> IosText(
                                 "!",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -400,7 +400,7 @@ fun MessageBubble(
                     !message.errorMessage.isNullOrBlank()
                 ) {
                     Spacer(Modifier.height(4.dp))
-                    Text(
+                    IosText(
                         text = message.errorMessage!!,
                         fontSize = 11.sp,
                         color = Color(0xFFFF453A),
@@ -409,23 +409,27 @@ fun MessageBubble(
                 }
             }
 
-            if (showMenu) {
-                DropdownMenu(expanded = true, onDismissRequest = { showMenu = false }, shape = RoundedCornerShape(14.dp), containerColor = Color(0xFF1C1C1E)) {
-                    if (message.status == MessageStatus.FAILED ||
-                        message.status == MessageStatus.FAILED_ENCRYPTION ||
-                        message.status == MessageStatus.FAILED_NETWORK
-                    ) {
-                        DropdownMenuItem(text = { Text("Kirim ulang") }, onClick = { onResendClick(); showMenu = false })
-                    }
-                    DropdownMenuItem(text = { Text("Reply") }, onClick = { onReplyClick(); showMenu = false })
-                    DropdownMenuItem(text = { Text("Teruskan") }, onClick = { onForwardClick(); showMenu = false })
-                    DropdownMenuItem(text = { Text("Copy") }, onClick = { onCopyClick(); showMenu = false })
-                    DropdownMenuItem(text = { Text("👍 Like") }, onClick = { onReactionClick("👍"); showMenu = false })
-                    DropdownMenuItem(text = { Text("❤️ Heart") }, onClick = { onReactionClick("❤️"); showMenu = false })
-                    DropdownMenuItem(text = { Text("🔥 Fire") }, onClick = { onReactionClick("🔥"); showMenu = false })
-                    DropdownMenuItem(text = { Text("Delete", color = Color(0xFFFF3B30)) }, onClick = { onDeleteClick(); showMenu = false })
+            val bubbleMenuItems = buildList {
+                if (message.status == MessageStatus.FAILED ||
+                    message.status == MessageStatus.FAILED_ENCRYPTION ||
+                    message.status == MessageStatus.FAILED_NETWORK
+                ) {
+                    add(IosMenuItem(label = "Kirim ulang", onClick = { onResendClick(); showMenu = false }))
                 }
+                add(IosMenuItem(label = "Reply", onClick = { onReplyClick(); showMenu = false }))
+                add(IosMenuItem(label = "Teruskan", onClick = { onForwardClick(); showMenu = false }))
+                add(IosMenuItem(label = "Copy", onClick = { onCopyClick(); showMenu = false }))
+                add(IosMenuItem(label = "👍 Like", onClick = { onReactionClick("👍"); showMenu = false }))
+                add(IosMenuItem(label = "❤️ Heart", onClick = { onReactionClick("❤️"); showMenu = false }))
+                add(IosMenuItem(label = "🔥 Fire", onClick = { onReactionClick("🔥"); showMenu = false }))
+                add(IosMenuItem(label = "Delete", isDestructive = true, onClick = { onDeleteClick(); showMenu = false }))
             }
+            IosPullDownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                items = bubbleMenuItems,
+                alignment = if (isOutgoing) Alignment.TopEnd else Alignment.TopStart
+            )
     }
 
         // #22/#23 Reactions
@@ -441,10 +445,10 @@ fun MessageBubble(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(r.emoji, fontSize = 16.sp)
+                            IosText(r.emoji, fontSize = 16.sp)
                             if (r.count > 1) {
                                 Spacer(Modifier.width(4.dp))
-                                Text(r.count.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (r.userReacted) Color(0xFF007AFF) else secondary)
+                                IosText(r.count.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (r.userReacted) Color(0xFF007AFF) else secondary)
                             }
                         }
                     }
@@ -565,13 +569,13 @@ fun ChatInputBar(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    IosText(
                         text = "${config.replyPrefixLabel} ${replyTo.senderName}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = JayraBlue
                     )
-                    Text(
+                    IosText(
                         text = replyPreviewAnnotated,
                         fontSize = 12.sp,
                         color = JayraSubtext,
@@ -579,13 +583,19 @@ fun ChatInputBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
-                    onClick = onCancelReply,
+                Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .testTag("cancel_reply_button")
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = onCancelReply
+                        )
+                        .testTag("cancel_reply_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    IosIcon(
                         imageVector = CupertinoIcons.Default.Xmark,
                         contentDescription = config.cancelReplyContentDescription,
                         tint = JayraSubtext,
@@ -660,7 +670,7 @@ fun ChatInputBar(
 @Composable
 private fun MessageBubbleMarkdownLightPreview() {
     JayraTheme(darkTheme = false) {
-        Surface(color = JayraLightChatBg) {
+        Box(modifier = Modifier.background(JayraLightChatBg)) {
             Column(modifier = Modifier.padding(12.dp)) {
                 DateSeparator(dateText = "Hari Ini")
                 MessageBubble(
@@ -688,7 +698,7 @@ private fun MessageBubbleMarkdownLightPreview() {
 @Composable
 private fun MessageBubbleMarkdownDarkPreview() {
     JayraTheme(darkTheme = true) {
-        Surface(color = JayraDarkChatBg) {
+        Box(modifier = Modifier.background(JayraDarkChatBg)) {
             Column(modifier = Modifier.padding(12.dp)) {
                 MessageBubble(
                     message = Message(
@@ -1231,7 +1241,7 @@ fun EncryptedMediaBubble(
                         )
                         androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
                         androidx.compose.foundation.text.BasicText(
-                            text = "File "$safeName" dapat memasang aplikasi atau menjalankan skrip. Buka hanya jika pengirim terpercaya.",
+                            text = "File \"$safeName\" dapat memasang aplikasi atau menjalankan skrip. Buka hanya jika pengirim terpercaya.",
                             style = androidx.compose.ui.text.TextStyle(
                                 fontFamily = com.jayra.app.ui.ios.IosSfPro,
                                 color = if (isDark) Color(0xFFAEAEB2) else Color(0xFF3A3A3C),
@@ -1257,7 +1267,7 @@ fun EncryptedMediaBubble(
                                 )
                             )
                         }
-                        Box(modifier = Modifier.width(0.5.dp).fillMaxSize().background(com.jayra.app.ui.ios.IosColors.separator(isDark)))
+                        Box(modifier = Modifier.width(0.5.dp).fillMaxSize().background(com.jayra.app.ui.ios.IosUiColors.separator(isDark)))
                         Box(
                             modifier = Modifier.weight(1f).fillMaxSize().clickable {
                                 val f = pendingRiskyFile
@@ -1317,28 +1327,52 @@ fun EncryptedMediaBubble(
                     }
                 }
             } else {
-                var videoPlaying by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                val safeVideoFile = decryptedFile ?: return@Dialog
+                val videoCtx = androidx.compose.ui.platform.LocalContext.current
+                val exoPlayer = androidx.compose.runtime.remember(safeVideoFile.absolutePath) {
+                    androidx.media3.exoplayer.ExoPlayer.Builder(videoCtx).build().apply {
+                        setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(safeVideoFile)))
+                        prepare()
+                        playWhenReady = true
+                    }
+                }
+                var videoPlaying by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
                 var videoPosMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
                 var videoDurMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
                 var showControls by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
-                val vvRef = androidx.compose.runtime.remember { arrayOfNulls<android.widget.VideoView>(1) }
 
-                androidx.compose.runtime.DisposableEffect(payload.url, decryptedFile) {
-                    onDispose {
-                        runCatching { vvRef[0]?.stopPlayback() }
-                        vvRef[0] = null
-                    }
-                }
-                androidx.compose.runtime.LaunchedEffect(videoPlaying) {
-                    while (videoPlaying) {
-                        val vv = vvRef[0]
-                        if (vv != null) {
-                            runCatching {
-                                videoPosMs = vv.currentPosition
-                                if (vv.duration > 0) videoDurMs = vv.duration
-                                if (!vv.isPlaying) videoPlaying = false
+                androidx.compose.runtime.DisposableEffect(exoPlayer) {
+                    val listener = object : androidx.media3.common.Player.Listener {
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            videoPlaying = isPlaying
+                        }
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            val d = exoPlayer.duration
+                            if (d > 0 && d != androidx.media3.common.C.TIME_UNSET) videoDurMs = d.toInt()
+                            if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                                videoPlaying = false
+                                videoPosMs = videoDurMs
+                                showControls = true
                             }
                         }
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            videoPlaying = false
+                            inlineError = "Video tidak dapat diputar di perangkat ini"
+                            showFullScreen = false
+                        }
+                    }
+                    exoPlayer.addListener(listener)
+                    onDispose {
+                        exoPlayer.removeListener(listener)
+                        runCatching { exoPlayer.release() }
+                    }
+                }
+                androidx.compose.runtime.LaunchedEffect(exoPlayer, videoPlaying) {
+                    while (videoPlaying) {
+                        val pos = exoPlayer.currentPosition
+                        val dur = exoPlayer.duration
+                        if (pos >= 0) videoPosMs = pos.toInt()
+                        if (dur > 0 && dur != androidx.media3.common.C.TIME_UNSET) videoDurMs = dur.toInt()
                         kotlinx.coroutines.delay(250L)
                     }
                 }
@@ -1355,26 +1389,17 @@ fun EncryptedMediaBubble(
                 ) {
                     androidx.compose.ui.viewinterop.AndroidView(
                         factory = { ctx ->
-                            android.widget.VideoView(ctx).apply {
-                                vvRef[0] = this
-                                setVideoPath(decryptedFile!!.absolutePath)
-                                setOnPreparedListener { mp ->
-                                    videoDurMs = mp.duration.coerceAtLeast(0)
-                                    start()
-                                    videoPlaying = true
-                                }
-                                setOnCompletionListener {
-                                    videoPlaying = false
-                                    videoPosMs = videoDurMs
-                                    showControls = true
-                                }
-                                setOnErrorListener { _, _, _ ->
-                                    videoPlaying = false
-                                    inlineError = "Video tidak dapat diputar di perangkat ini"
-                                    showFullScreen = false
-                                    true
-                                }
+                            androidx.media3.ui.PlayerView(ctx).apply {
+                                useController = false
+                                player = exoPlayer
+                                layoutParams = android.view.ViewGroup.LayoutParams(
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                                )
                             }
+                        },
+                        update = { pv ->
+                            if (pv.player !== exoPlayer) pv.player = exoPlayer
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1421,17 +1446,15 @@ fun EncryptedMediaBubble(
                                 .background(Color(0xCC1C1C1E))
                                 .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                                 .clickable {
-                                    val vv = vvRef[0]
-                                    if (vv != null) {
-                                        if (videoPlaying) {
-                                            runCatching { vv.pause() }
-                                            videoPlaying = false
-                                        } else {
-                                            if (videoDurMs > 0 && videoPosMs >= videoDurMs - 300) {
-                                                runCatching { vv.seekTo(0) }
-                                            }
-                                            runCatching { vv.start(); videoPlaying = true }
+                                    if (videoPlaying) {
+                                        runCatching { exoPlayer.pause() }
+                                        videoPlaying = false
+                                    } else {
+                                        if (videoDurMs > 0 && videoPosMs >= videoDurMs - 300) {
+                                            runCatching { exoPlayer.seekTo(0L) }
                                         }
+                                        runCatching { exoPlayer.play() }
+                                        videoPlaying = true
                                     }
                                 },
                             contentAlignment = Alignment.Center

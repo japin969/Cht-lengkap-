@@ -80,7 +80,7 @@ val IosSfPro = FontFamily(
     Font(R.font.sf_pro_bold, FontWeight.Bold)
 )
 
-object IosColors {
+object IosUiColors {
     fun groupedBg(isDark: Boolean) = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
     fun card(isDark: Boolean) = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
     fun pressed(isDark: Boolean) = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
@@ -267,7 +267,7 @@ fun IosNavBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(IosColors.navBg(isDark))
+            .background(IosUiColors.navBg(isDark))
             .statusBarsPadding()
     ) {
         Box(
@@ -289,7 +289,7 @@ fun IosNavBar(
             ) {
                 IosGlyphIcon(
                     glyph = IosGlyph.BACK,
-                    tint = IosColors.blue(isDark),
+                    tint = IosUiColors.blue(isDark),
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.2.dp
                 )
@@ -299,7 +299,7 @@ fun IosNavBar(
                         text = backLabel,
                         style = TextStyle(
                             fontFamily = IosSfPro,
-                            color = IosColors.blue(isDark),
+                            color = IosUiColors.blue(isDark),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Normal,
                             letterSpacing = (-0.4).sp
@@ -311,7 +311,7 @@ fun IosNavBar(
                 text = title,
                 style = TextStyle(
                     fontFamily = IosSfPro,
-                    color = IosColors.label(isDark),
+                    color = IosUiColors.label(isDark),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.4).sp
@@ -327,7 +327,7 @@ fun IosNavBar(
                     text = actionLabel,
                     style = TextStyle(
                         fontFamily = IosSfPro,
-                        color = if (actionEnabled) IosColors.blue(isDark) else IosColors.secondaryLabel(isDark).copy(alpha = 0.6f),
+                        color = if (actionEnabled) IosUiColors.blue(isDark) else IosUiColors.secondaryLabel(isDark).copy(alpha = 0.6f),
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.4).sp
@@ -348,7 +348,7 @@ fun IosNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(0.5.dp)
-                .background(IosColors.separator(isDark))
+                .background(IosUiColors.separator(isDark))
         )
     }
 }
@@ -363,7 +363,7 @@ fun IosSectionHeader(
         text = text.uppercase(),
         style = TextStyle(
             fontFamily = IosSfPro,
-            color = IosColors.secondaryLabel(isDark),
+            color = IosUiColors.secondaryLabel(isDark),
             fontSize = 12.sp,
             fontWeight = FontWeight.Normal,
             letterSpacing = 0.3.sp
@@ -382,7 +382,7 @@ fun IosGroupedCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(IosColors.card(isDark))
+            .background(IosUiColors.card(isDark))
             .border(
                 0.5.dp,
                 if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
@@ -399,7 +399,7 @@ fun IosHairline(isDark: Boolean, startPadding: Dp = 16.dp) {
             .fillMaxWidth()
             .padding(start = startPadding)
             .height(0.5.dp)
-            .background(IosColors.separator(isDark))
+            .background(IosUiColors.separator(isDark))
     )
 }
 
@@ -418,7 +418,7 @@ fun IosToggle(
         label = "ios_toggle_thumb"
     )
     val trackColor = if (checked) {
-        IosColors.green(isDark)
+        IosUiColors.green(isDark)
     } else {
         if (isDark) Color(0xFF39393D) else Color(0xFFE9E9EB)
     }
@@ -467,7 +467,7 @@ fun IosTextField(
                 text = placeholder,
                 style = TextStyle(
                     fontFamily = IosSfPro,
-                    color = IosColors.secondaryLabel(isDark).copy(alpha = 0.72f),
+                    color = IosUiColors.secondaryLabel(isDark).copy(alpha = 0.72f),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Normal,
                     letterSpacing = (-0.3).sp
@@ -482,10 +482,10 @@ fun IosTextField(
             singleLine = singleLine,
             maxLines = maxLines,
             keyboardOptions = keyboardOptions,
-            cursorBrush = SolidColor(IosColors.blue(isDark)),
+            cursorBrush = SolidColor(IosUiColors.blue(isDark)),
             textStyle = TextStyle(
                 fontFamily = IosSfPro,
-                color = IosColors.label(isDark),
+                color = IosUiColors.label(isDark),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Normal,
                 letterSpacing = (-0.3).sp
@@ -508,8 +508,8 @@ fun IosPrimaryButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val bg = when {
         !enabled -> if (isDark) Color(0xFF2C2C2E) else Color(0xFFD1D1D6)
-        pressed -> IosColors.blue(isDark).copy(alpha = 0.82f)
-        else -> IosColors.blue(isDark)
+        pressed -> IosUiColors.blue(isDark).copy(alpha = 0.82f)
+        else -> IosUiColors.blue(isDark)
     }
     Box(
         modifier = modifier
@@ -533,7 +533,7 @@ fun IosPrimaryButton(
                 text = text,
                 style = TextStyle(
                     fontFamily = IosSfPro,
-                    color = if (enabled) Color.White else IosColors.secondaryLabel(isDark),
+                    color = if (enabled) Color.White else IosUiColors.secondaryLabel(isDark),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.4).sp
@@ -633,13 +633,13 @@ fun IosToastBanner(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (isError) IosColors.red(isDark) else IosColors.green(isDark))
+                        .background(if (isError) IosUiColors.red(isDark) else IosUiColors.green(isDark))
                 )
                 BasicText(
                     text = displayText,
                     style = TextStyle(
                         fontFamily = IosSfPro,
-                        color = IosColors.label(isDark),
+                        color = IosUiColors.label(isDark),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = (-0.2).sp

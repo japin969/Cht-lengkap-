@@ -1,4 +1,10 @@
 package com.jayra.app.ui.chatroom
+import com.jayra.app.ui.ios.iosRubberBandOverscroll
+import com.jayra.app.ui.ios.IosText
+import com.jayra.app.ui.ios.IosPullDownMenu
+import com.jayra.app.ui.ios.IosMenuItem
+import com.jayra.app.ui.ios.IosIcon
+import com.jayra.app.ui.ios.IosBottomSheet
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
@@ -36,24 +42,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
-import androidx.compose.material3.Text
 import io.github.alexzhirkevich.cupertino.CupertinoActivityIndicator
 import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
 import io.github.alexzhirkevich.cupertino.icons.outlined.*
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -190,8 +181,6 @@ fun ChatRoomScreen(
         )
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatRoomContent(
     chatId: String,
@@ -424,10 +413,11 @@ fun ChatRoomContent(
     }
     val showTopicTabs = currentChat?.isGroup == true && currentChat.hasTopics
 
-    Scaffold(
-        containerColor = chatBg,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(chatBg)
+    ) {
             val iosBlue = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
             Column(
                 modifier = Modifier
@@ -443,13 +433,19 @@ fun ChatRoomContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                 // Back Button (tap target 48dp)
-                IconButton(
-                    onClick = onBack,
+                Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .testTag("chat_room_back")
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = onBack
+                        )
+                        .testTag("chat_room_back"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    IosIcon(
                         imageVector = CupertinoIcons.Default.ChevronBackward,
                         contentDescription = "Back",
                         tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
@@ -483,7 +479,7 @@ fun ChatRoomContent(
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
-                            Text(
+                            IosText(
                                 text = contactName.take(1).uppercase(),
                                 color = Color.White,
                                 fontSize = 16.sp,
@@ -496,7 +492,7 @@ fun ChatRoomContent(
                     Spacer(modifier = Modifier.width(10.dp))
 
                     Column {
-                        Text(
+                        IosText(
                             text = contactName,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -505,7 +501,7 @@ fun ChatRoomContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
+                        IosText(
                             text = contactStatus,
                             fontSize = 11.5.sp,
                             color = if (contactStatus.contains("online", ignoreCase = true)) Color(0xFF34C759) else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
@@ -517,16 +513,16 @@ fun ChatRoomContent(
 
                 // Action Icons (Telegram x WhatsApp iOS style)
                 val iosActionTint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-                IconButton(onClick = { /* Video Call */ }, modifier = Modifier.size(38.dp)) {
-                    Icon(
+                Box(modifier = Modifier.size(38.dp).clip(CircleShape).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = { /* Video Call */ }), contentAlignment = Alignment.Center) {
+                    IosIcon(
                         imageVector = CupertinoIcons.Default.Video,
                         contentDescription = "Video call",
                         tint = iosActionTint,
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                IconButton(onClick = { /* Voice Call */ }, modifier = Modifier.size(38.dp)) {
-                    Icon(
+                Box(modifier = Modifier.size(38.dp).clip(CircleShape).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = { /* Voice Call */ }), contentAlignment = Alignment.Center) {
+                    IosIcon(
                         imageVector = CupertinoIcons.Default.Phone,
                         contentDescription = "Voice call",
                         tint = iosActionTint,
@@ -534,120 +530,76 @@ fun ChatRoomContent(
                     )
                 }
                 Box {
-                    IconButton(onClick = { showTopMenu = true }, modifier = Modifier.size(38.dp)) {
-                        Icon(
+                    Box(modifier = Modifier.size(38.dp).clip(CircleShape).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = { showTopMenu = true }), contentAlignment = Alignment.Center) {
+                        IosIcon(
                             imageVector = CupertinoIcons.Default.Ellipsis,
                             contentDescription = "Menu",
                             tint = iosActionTint,
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    DropdownMenu(
+                    IosPullDownMenu(
                         expanded = showTopMenu,
                         onDismissRequest = { showTopMenu = false },
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = if (isDark) Color(0xFF1C1C1E) else Color.White
-                    ) {
-                        val crMenuColor = if (isDark) Color.White else Color.Black
-                        DropdownMenuItem(
-                            text = { Text("Bersihkan Riwayat", color = crMenuColor) },
-                            onClick = { showTopMenu = false }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Bisukan Notifikasi", color = crMenuColor) },
-                            onClick = { showTopMenu = false }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Cari di Chat", color = crMenuColor) },
-                            onClick = { showTopMenu = false }
-                        )
-                    }
+                        items = listOf(
+                            IosMenuItem(label = "Bersihkan Riwayat", onClick = { showTopMenu = false }),
+                            IosMenuItem(label = "Bisukan Notifikasi", onClick = { showTopMenu = false }),
+                            IosMenuItem(label = "Cari di Chat", onClick = { showTopMenu = false })
+                        ),
+                        alignment = Alignment.TopEnd
+                    )
                 }
                 }
 
                 // Fase 22.3: Topic Tabs jika chat.isGroup && chat.hasTopics == true
                 if (showTopicTabs && topics.isNotEmpty()) {
-                    val selectedIndex = topics.indexOfFirst { it.id == selectedTopicId }
-                        .coerceAtLeast(0)
-                    ScrollableTabRow(
-                        selectedTabIndex = selectedIndex,
-                        containerColor = topBarBg,
-                        contentColor = headerForeground,
-                        edgePadding = 12.dp,
-                        indicator = { tabPositions ->
-                            if (selectedIndex < tabPositions.size) {
-                                TabRowDefaults.SecondaryIndicator(
-                                    modifier = Modifier.tabIndicatorOffset(tabPositions[selectedIndex]),
-                                    height = 3.dp,
-                                    color = Color(0xFFFFFFFF)
-                                )
-                            }
-                        },
-                        divider = {},
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("chat_topic_tabs")
+                            .background(topBarBg)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("chat_topic_tabs"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         topics.forEach { topic ->
                             val isSelected = topic.id == selectedTopicId
-                            Tab(
-                                selected = isSelected,
-                                onClick = { onSelectTopic(topic.id) },
+                            Box(
                                 modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("topic_tab_${topic.id}"),
-                                selectedContentColor = headerForeground,
-                                unselectedContentColor = headerForeground.copy(alpha = 0.72f),
-                                text = {
-                                    Text(
-                                        text = "# ${topic.title}",
-                                        fontSize = 14.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(
+                                        if (isSelected) headerForeground.copy(alpha = 0.22f)
+                                        else headerForeground.copy(alpha = 0.08f)
                                     )
-                                }
-                            )
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { onSelectTopic(topic.id) }
+                                    )
+                                    .padding(horizontal = 14.dp)
+                                    .testTag("topic_tab_${topic.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                IosText(
+                                    text = "# ${topic.title}",
+                                    color = if (isSelected) headerForeground else headerForeground.copy(alpha = 0.72f),
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
-        },
-        bottomBar = {
-            val replyToMsg = (uiState as? ChatRoomUiState.Success)?.replyTo
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA))
-                    .navigationBarsPadding()
-                    .imePadding()
-            ) {
-                ChatInputBar(
-                editorValue = activeEditorValue,
-                onEditorValueChange = handleEditorChange,
-                onApplyFormat = handleApplyFormat,
-                onSend = {
-                    val text = activeEditorValue.text
-                    handleEditorChange(TextFieldValue(""))
-                    onSendMessage(text)
-                    scope.launch {
-                        listState.animateScrollToItem(
-                            ((uiState as? ChatRoomUiState.Success)?.messages?.size ?: 1)
-                        )
-                    }
-                },
-                replyTo = replyToMsg,
-                onCancelReply = { onReply(null) },
-                onAttachClick = { showAttachmentSheet = true },
-                config = editorConfig
-            )
-            }
-        }
-    ) { innerPadding ->
+
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .background(chatBg)
-                .padding(innerPadding)
         ) {
             when (uiState) {
                 is ChatRoomUiState.Loading -> {
@@ -686,14 +638,14 @@ fun ChatRoomContent(
                             drawPath(tail, JayraSubtext, style = stroke)
                         }
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text(
+                        IosText(
                             text = "No messages yet",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Medium,
                             color = JayraSubtext
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(
+                        IosText(
                             text = "Say hi to start the conversation",
                             fontSize = 15.sp,
                             color = JayraSubtext
@@ -702,7 +654,7 @@ fun ChatRoomContent(
                 }
                 is ChatRoomUiState.Error -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(text = uiState.message, color = JayraSubtext, fontSize = 16.sp)
+                        IosText(text = uiState.message, color = JayraSubtext, fontSize = 16.sp)
                     }
                 }
                 is ChatRoomUiState.Success -> {
@@ -724,6 +676,7 @@ fun ChatRoomContent(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
+                            .iosRubberBandOverscroll()
                             // Hidden until the initial scroll-to-bottom lands, so
                             // the list never flashes the oldest messages at top.
                             .alpha(if (initialPositioned) 1f else 0f)
@@ -732,12 +685,12 @@ fun ChatRoomContent(
                     ) {
                         item {
                             Spacer(modifier = Modifier.height(8.dp))
-                            androidx.compose.material3.Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = com.jayra.app.ui.theme.IOSGray6Dark.copy(alpha = 0.92f),
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(com.jayra.app.ui.theme.IOSGray6Dark.copy(alpha = 0.92f))
                                     .clickable { showE2EESheet = true }
                             ) {
                                 Row(
@@ -745,14 +698,14 @@ fun ChatRoomContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(
+                                    IosIcon(
                                         imageVector = CupertinoIcons.Default.Lock,
                                         contentDescription = null,
                                         tint = com.jayra.app.ui.theme.IOSYellow,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
+                                    IosText(
                                         text = "Pesan dan panggilan terenkripsi secara end-to-end. Tidak seorang pun di luar chat ini, termasuk Jayra, yang dapat membaca atau mendengarkannya. Ketuk untuk pelajari selengkapnya.",
                                         fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
                                         fontSize = 12.sp,
@@ -851,7 +804,7 @@ fun ChatRoomContent(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
+                    IosIcon(
                         imageVector = CupertinoIcons.Default.ChevronDown,
                         contentDescription = "Scroll to bottom",
                         tint = JayraBlue,
@@ -860,6 +813,36 @@ fun ChatRoomContent(
                 }
             }
         }
+
+            val replyToMsg = (uiState as? ChatRoomUiState.Success)?.replyTo
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA))
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                ChatInputBar(
+                editorValue = activeEditorValue,
+                onEditorValueChange = handleEditorChange,
+                onApplyFormat = handleApplyFormat,
+                onSend = {
+                    val text = activeEditorValue.text
+                    handleEditorChange(TextFieldValue(""))
+                    onSendMessage(text)
+                    scope.launch {
+                        listState.animateScrollToItem(
+                            ((uiState as? ChatRoomUiState.Success)?.messages?.size ?: 1)
+                        )
+                    }
+                },
+                replyTo = replyToMsg,
+                onCancelReply = { onReply(null) },
+                onAttachClick = { showAttachmentSheet = true },
+                config = editorConfig
+            )
+            }
+
     }
 
     IosAttachmentSheet(
@@ -919,17 +902,15 @@ fun ChatRoomContent(
             val n = nameById[uid]
             if (n.isNullOrBlank() || n == "Me") "Kamu" else n
         }
-        val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
-            onDismissRequest = { reactionDetail = null },
-            sheetState = sheetState,
-            containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+        IosBottomSheet(
+            visible = true,
+            onDismiss = { reactionDetail = null }
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(emoji, fontSize = 22.sp)
+                    IosText(emoji, fontSize = 22.sp)
                     Spacer(Modifier.width(8.dp))
-                    Text(
+                    IosText(
                         text = "${reaction?.count ?: 0} reaksi",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -938,7 +919,7 @@ fun ChatRoomContent(
                 }
                 Spacer(Modifier.height(12.dp))
                 if (displayNames.isEmpty()) {
-                    Text("Belum ada info user", fontSize = 15.sp, color = Color(0xFF8E8E93))
+                    IosText("Belum ada info user", fontSize = 15.sp, color = Color(0xFF8E8E93))
                 } else {
                     displayNames.forEach { name ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -946,10 +927,10 @@ fun ChatRoomContent(
                                 modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF007AFF)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(name.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                IosText(name.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             }
                             Spacer(Modifier.width(12.dp))
-                            Text(name, fontSize = 16.sp, color = if (isDark) Color.White else Color.Black)
+                            IosText(name, fontSize = 16.sp, color = if (isDark) Color.White else Color.Black)
                         }
                     }
                 }
@@ -980,7 +961,7 @@ private fun AttachmentOptionItem(
                 .background(backgroundColor),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            IosIcon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = Color.White,
@@ -988,7 +969,7 @@ private fun AttachmentOptionItem(
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
+        IosText(
             text = label,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
@@ -1001,7 +982,7 @@ private fun AttachmentOptionItem(
 @Composable
 private fun ChatRoomLightPreview() {
     JayraTheme(darkTheme = false) {
-        Surface {
+        Box {
             ChatRoomContent(
                 chatId = "preview",
                 uiState = ChatRoomUiState.Success(
@@ -1044,7 +1025,7 @@ private fun ChatRoomLightPreview() {
 @Composable
 private fun ChatRoomDarkPreview() {
     JayraTheme(darkTheme = true) {
-        Surface {
+        Box {
             ChatRoomContent(
                 chatId = "preview",
                 uiState = ChatRoomUiState.Success(
@@ -1077,7 +1058,7 @@ private fun ChatRoomDarkPreview() {
 @Composable
 private fun ChatRoomGroupTopicsLightPreview() {
     JayraTheme(darkTheme = false) {
-        Surface {
+        Box {
             ChatRoomContent(
                 chatId = "chat_2",
                 uiState = ChatRoomUiState.Success(
@@ -1134,7 +1115,7 @@ private fun ChatRoomGroupTopicsLightPreview() {
 @Composable
 private fun ChatRoomGroupTopicsDarkPreview() {
     JayraTheme(darkTheme = true) {
-        Surface {
+        Box {
             ChatRoomContent(
                 chatId = "chat_2",
                 uiState = ChatRoomUiState.Success(
