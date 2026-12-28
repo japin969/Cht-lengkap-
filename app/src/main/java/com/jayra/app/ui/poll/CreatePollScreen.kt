@@ -83,12 +83,12 @@ fun CreatePollScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
-    val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
-    val cardBg = if (isDark) Color(0xFF242F3D) else Color.White
+    val topBarBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+    val screenBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    val cardBg = if (isDark) Color(0xFF1C1C1E) else Color.White
     val textPrimary = if (isDark) Color.White else Color.Black
 
-    val canSend = viewModel.canSend
+    val canSend by viewModel.canSendFlow.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -98,7 +98,7 @@ fun CreatePollScreen(
                         text = "Poling Baru",
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
-                        color = Color.White,
+                        color = textPrimary,
                         modifier = Modifier.testTag("create_poll_title")
                     )
                 },
@@ -112,14 +112,14 @@ fun CreatePollScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Kembali",
-                            tint = Color.White
+                            tint = JayraBlue
                         )
                     }
                 },
                 actions = {
                     if (uiState is CreatePollUiState.Loading) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = JayraBlue,
                             modifier = Modifier
                                 .size(24.dp)
                                 .padding(end = 12.dp),
@@ -137,7 +137,7 @@ fun CreatePollScreen(
                         ) {
                             Text(
                                 text = "BUAT",
-                                color = if (canSend) Color.White else Color.White.copy(alpha = 0.45f),
+                                color = if (canSend) JayraBlue else Color(0xFF8E8E93),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
                             )
@@ -201,7 +201,14 @@ fun CreatePollScreen(
                             focusedTextColor = textPrimary,
                             unfocusedTextColor = textPrimary
                         ),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${question.length}/${CreatePollViewModel.MAX_QUESTION_LENGTH}",
+                        fontSize = 11.sp,
+                        color = JayraSubtext,
+                        modifier = Modifier.align(Alignment.End)
                     )
                 }
             }
@@ -225,7 +232,7 @@ fun CreatePollScreen(
                             color = JayraBlue
                         )
                         Text(
-                            text = "${options.size}/10",
+                            text = "${options.size}/${CreatePollViewModel.MAX_OPTIONS}",
                             fontSize = 12.sp,
                             color = JayraSubtext
                         )
@@ -299,7 +306,7 @@ fun CreatePollScreen(
                         }
                     }
 
-                    if (options.size < 10) {
+                    if (options.size < CreatePollViewModel.MAX_OPTIONS) {
                         Spacer(modifier = Modifier.height(8.dp))
                         TextButton(
                             onClick = { viewModel.addOption() },
@@ -350,13 +357,13 @@ fun CreatePollScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Voting Anonim",
+                                text = "Sembunyikan nama pemilih",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = textPrimary
                             )
                             Text(
-                                text = "Tidak ada yang dapat melihat siapa yang memilih apa",
+                                text = "Hasil hanya menampilkan jumlah suara, bukan nama pemilih",
                                 fontSize = 12.sp,
                                 color = JayraSubtext
                             )

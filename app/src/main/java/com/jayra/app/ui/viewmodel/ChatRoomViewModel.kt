@@ -399,6 +399,28 @@ class ChatRoomViewModel @JvmOverloads constructor(
         }
     }
 
+    fun onSendVoiceNote(filePath: String, durationMillis: Long, waveform: List<Float>) {
+        if (currentChatId.isBlank() || filePath.isBlank() || durationMillis < 300L) return
+        val activeTopicId = if (_currentChat.value?.isGroup == true && _currentChat.value?.hasTopics == true) {
+            _selectedTopicId.value
+        } else {
+            ChatTopic.GENERAL_TOPIC_ID
+        }
+        viewModelScope.launch {
+            try {
+                chatRepository.sendVoiceNoteMessage(
+                    chatId = currentChatId,
+                    filePath = filePath,
+                    durationMillis = durationMillis,
+                    waveform = waveform,
+                    topicId = activeTopicId
+                )
+            } catch (e: Exception) {
+                surfaceSendError(e)
+            }
+        }
+    }
+
     fun onRetrySend(messageId: String) {
         val chatId = currentChatId
         if (chatId.isBlank()) return

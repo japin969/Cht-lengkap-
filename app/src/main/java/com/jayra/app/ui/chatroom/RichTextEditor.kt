@@ -31,6 +31,19 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import com.jayra.app.ui.ios.IosGlyph
+import com.jayra.app.ui.ios.IosGlyphIcon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,6 +127,13 @@ fun RichTextEditor(
     },
     onSend: () -> Unit,
     onAttachClick: () -> Unit = {},
+    showVoiceButton: Boolean = false,
+    isVoiceRecording: Boolean = false,
+    isVoiceLocked: Boolean = false,
+    voiceDurationMs: Long = 0L,
+    onVoiceStart: () -> Boolean = { false },
+    onVoiceFinish: (Boolean) -> Unit = {},
+    onVoiceLock: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
     modifier: Modifier = Modifier
 ) {
@@ -178,102 +198,183 @@ fun RichTextEditor(
             }
         }
 
+        val showSend = value.text.isNotBlank() || isVoiceLocked
+        val showMic = !showSend && showVoiceButton
+        val latestStart by rememberUpdatedState(onVoiceStart)
+        val latestFinish by rememberUpdatedState(onVoiceFinish)
+        val latestLock by rememberUpdatedState(onVoiceLock)
+        val latestLocked by rememberUpdatedState(isVoiceLocked)
+        val density = LocalDensity.current
+        val cancelPx = with(density) { 96.dp.toPx() }
+        val lockPx = with(density) { 72.dp.toPx() }
+        var dragX by remember { mutableStateOf(0f) }
+        var dragY by remember { mutableStateOf(0f) }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            // Circular iOS + attach button
-            Box(
-                modifier = Modifier
-                    .padding(bottom = 1.dp)
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(pillBg)
-                    .border(0.5.dp, pillBorder, CircleShape)
-                    .iosBounceClickable(scaleDown = 0.88f, onClick = onAttachClick)
-                    .testTag("attach_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                IosIcon(
-                    imageVector = CupertinoIcons.Default.Plus,
-                    contentDescription = config.attachContentDescription,
-                    tint = accentBlue,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Auto-growing iOS capsule input (1..5 lines)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 36.dp)
-                    .clip(RoundedCornerShape(19.dp))
-                    .background(pillBg)
-                    .border(0.5.dp, pillBorder, RoundedCornerShape(19.dp))
-                    .animateContentSize(spring(dampingRatio = 0.86f, stiffness = 440f))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("chat_input_textfield"),
-                    textStyle = TextStyle(
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
-                        color = IosColors.label,
-                        fontFamily = SFProFontFamily
-                    ),
-                    cursorBrush = SolidColor(accentBlue),
-                    singleLine = false,
-                    maxLines = 5,
-                    decorationBox = { innerTextField ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (value.text.isEmpty()) {
-                                IosText(
-                                    text = config.placeholderText,
-                                    fontSize = 16.sp,
-                                    color = IosColors.secondaryLabel,
-                                    maxLines = 1
-                                )
-                            }
-                            innerTextField()
-                        }
-                    }
-                )
-            }
-
-            // Spring-pop blue ArrowUp send button (exact Telegram / iMessage iOS)
-            AnimatedVisibility(
-                visible = value.text.isNotBlank(),
-                enter = scaleIn(spring(dampingRatio = 0.62f, stiffness = 500f), initialScale = 0.55f) + fadeIn(tween(120)),
-                exit = scaleOut(tween(110), targetScale = 0.6f) + fadeOut(tween(110))
-            ) {
-                Row {
-                    Spacer(modifier = Modifier.width(8.dp))
+            if (isVoiceRecording) {
+                if (isVoiceLocked) {
                     Box(
                         modifier = Modifier
                             .padding(bottom = 1.dp)
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(accentBlue)
-                            .iosBounceClickable(scaleDown = 0.88f, onClick = onSend)
-                            .testTag("send_button"),
+                            .background(pillBg)
+                            .border(0.5.dp, pillBorder, CircleShape)
+                            .clickable { onVoiceFinish(false) },
                         contentAlignment = Alignment.Center
                     ) {
-                        IosIcon(
-                            imageVector = IosSymbols.ArrowUp,
-                            contentDescription = "Kirim",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        IosGlyphIcon(IosGlyph.TRASH, Color(0xFFFF3B30), Modifier.size(17.dp))
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                val sec = (voiceDurationMs / 1000L).coerceAtLeast(0L)
+                val hint = when {
+                    isVoiceLocked -> "Terkunci"
+                    dragX < -cancelPx * 0.6f -> "Lepas untuk batal"
+                    dragY < -lockPx * 0.6f -> "Lepas untuk kunci"
+                    else -> "‹ Batal  ↑ Kunci"
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 36.dp)
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(pillBg)
+                        .border(0.5.dp, Color(0xFFFF3B30).copy(alpha = 0.45f), RoundedCornerShape(19.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF3B30)))
+                    Spacer(Modifier.width(8.dp))
+                    IosText(
+                        text = "%d:%02d".format(sec / 60L, sec % 60L),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = IosColors.label
+                    )
+                    Spacer(Modifier.weight(1f))
+                    IosText(
+                        text = hint,
+                        fontSize = 13.sp,
+                        color = if (dragX < -cancelPx * 0.6f) Color(0xFFFF3B30) else IosColors.secondaryLabel,
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 1.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(pillBg)
+                        .border(0.5.dp, pillBorder, CircleShape)
+                        .iosBounceClickable(scaleDown = 0.88f, onClick = onAttachClick)
+                        .testTag("attach_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosIcon(CupertinoIcons.Default.Plus, config.attachContentDescription, tint = accentBlue, modifier = Modifier.size(19.dp))
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 36.dp)
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(pillBg)
+                        .border(0.5.dp, pillBorder, RoundedCornerShape(19.dp))
+                        .animateContentSize(spring(dampingRatio = 0.86f, stiffness = 440f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        modifier = Modifier.fillMaxWidth().testTag("chat_input_textfield"),
+                        textStyle = TextStyle(fontSize = 16.sp, lineHeight = 20.sp, color = IosColors.label, fontFamily = SFProFontFamily),
+                        cursorBrush = SolidColor(accentBlue),
+                        singleLine = false,
+                        maxLines = 5,
+                        decorationBox = { inner ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (value.text.isEmpty()) {
+                                    IosText(config.placeholderText, fontSize = 16.sp, color = IosColors.secondaryLabel, maxLines = 1)
+                                }
+                                inner()
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (showSend) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 1.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(accentBlue)
+                        .iosBounceClickable(scaleDown = 0.88f) { if (isVoiceLocked) onVoiceFinish(true) else onSend() }
+                        .testTag("send_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(17.dp)) {
+                        val w = size.width; val h = size.height
+                        val plane = Path().apply {
+                            moveTo(w * 0.12f, h * 0.50f)
+                            lineTo(w * 0.92f, h * 0.12f)
+                            lineTo(w * 0.62f, h * 0.90f)
+                            lineTo(w * 0.44f, h * 0.56f)
+                            close()
+                        }
+                        drawPath(plane, Color.White)
+                    }
+                }
+            } else if (showMic) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 1.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (isVoiceRecording) Color(0xFFFF3B30) else pillBg)
+                        .border(0.5.dp, if (isVoiceRecording) Color(0xFFFF3B30) else pillBorder, CircleShape)
+                        .pointerInput(showVoiceButton) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                if (!latestStart()) {
+                                    do { val ev = awaitPointerEvent() } while (ev.changes.any { it.pressed })
+                                    return@awaitEachGesture
+                                }
+                                val startPos = down.position
+                                dragX = 0f; dragY = 0f
+                                var locked = false; var canceled = false
+                                try {
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!ch.pressed) break
+                                        dragX = (ch.position.x - startPos.x).coerceAtMost(0f)
+                                        dragY = (ch.position.y - startPos.y).coerceAtMost(0f)
+                                        ch.consume()
+                                        if (dragX <= -cancelPx) { canceled = true; break }
+                                        if (dragY <= -lockPx) { locked = true; latestLock(); break }
+                                    }
+                                } finally {
+                                    dragX = 0f; dragY = 0f
+                                    if (!locked && !latestLocked) latestFinish(!canceled)
+                                }
+                            }
+                        }
+                        .testTag("mic_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosGlyphIcon(IosGlyph.MIC, if (isVoiceRecording) Color.White else accentBlue, Modifier.size(18.dp))
                 }
             }
         }

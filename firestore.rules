@@ -248,6 +248,7 @@ service cloud.firestore {
              (!('participantProfiles' in data) || data.participantProfiles is map) &&
              (!('timestamp' in data) || (data.timestamp is string && data.timestamp.size() <= 64)) &&
              (!('unreadCount' in data) || data.unreadCount is int) &&
+             (!('unreadCounts' in data) || (data.unreadCounts is map && data.unreadCounts.size() <= 50)) &&
              (!('isPinned' in data) || data.isPinned is bool) &&
              (!('isMuted' in data) || data.isMuted is bool) &&
              (!('isRead' in data) || data.isRead is bool) &&
@@ -268,7 +269,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                          'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
-                         'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
+                         'timestamp', 'unreadCount', 'unreadCounts', 'isPinned', 'isMuted', 'isRead', 'isGroup',
                          'hasTopics', 'isChannel', 'participants', 'isArchived', 'archived'
                        ]) &&
                        isValidChatRoom(incoming());
@@ -283,7 +284,7 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                             'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
-                            'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
+                            'timestamp', 'unreadCount', 'unreadCounts', 'isPinned', 'isMuted', 'isRead', 'isGroup',
                             'hasTopics', 'isChannel', 'isArchived', 'archived', 'participants'
                           ])) ||
                          (!('participants' in existing()) &&
@@ -291,7 +292,7 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                             'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
-                            'timestamp', 'unreadCount', 'isPinned', 'isMuted', 'isRead', 'isGroup',
+                            'timestamp', 'unreadCount', 'unreadCounts', 'isPinned', 'isMuted', 'isRead', 'isGroup',
                             'hasTopics', 'isChannel', 'isArchived', 'archived', 'participants'
                           ]))
                        );

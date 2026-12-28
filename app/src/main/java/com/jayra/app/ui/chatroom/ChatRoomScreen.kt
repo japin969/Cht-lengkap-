@@ -47,6 +47,7 @@ import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
 import io.github.alexzhirkevich.cupertino.icons.outlined.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +158,7 @@ fun ChatRoomScreen(
         onBack = onBack,
         onContactInfoClick = { onContactInfoClick(chatId) },
         onSendMessage = viewModel::onSendMessage,
+        onSendVoiceNote = viewModel::onSendVoiceNote,
         onRetrySend = viewModel::onRetrySend,
         onReaction = viewModel::onReaction,
         onToggleChecklistItem = viewModel::onToggleChecklistItem,
@@ -188,6 +190,7 @@ fun ChatRoomContent(
     onBack: () -> Unit,
     onContactInfoClick: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onSendVoiceNote: ((String, Long, List<Float>) -> Unit)? = null,
     onRetrySend: (String) -> Unit = {},
     onReaction: (String, String) -> Unit,
     onReply: (Message?) -> Unit,
@@ -247,6 +250,135 @@ fun ChatRoomContent(
         iosToastText = msg
     }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    var voiceRecorder by remember { mutableStateOf<android.media.MediaRecorder?>(null) }
+    var voiceFile by remember { mutableStateOf<java.io.File?>(null) }
+    var isVoiceRecording by remember { mutableStateOf(false) }
+    var isVoiceLocked by remember { mutableStateOf(false) }
+    var voiceStartElapsedMs by remember { mutableStateOf(0L) }
+    var voiceDurationMs by remember { mutableStateOf(0L) }
+    val voiceWaveSamples = remember { mutableListOf<Float>() }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showIosToast("Izin mikrofon aktif. Tahan tombol mic untuk merekam.", false)
+        } else {
+            showIosToast("Izin mikrofon diperlukan untuk merekam pesan suara.", true)
+        }
+    }
+
+    LaunchedEffect(isVoiceRecording) {
+        if (!isVoiceRecording) return@LaunchedEffect
+        while (isVoiceRecording) {
+            voiceDurationMs = (android.os.SystemClock.elapsedRealtime() - voiceStartElapsedMs).coerceAtLeast(0L)
+            val amp = runCatching { voiceRecorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+            if (amp > 0) {
+                voiceWaveSamples.add((amp / 32767f).coerceIn(0.08f, 1.0f))
+            }
+            kotlinx.coroutines.delay(80L)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceRecorder?.let { r ->
+                runCatching { r.stop() }
+                runCatching { r.release() }
+            }
+            voiceRecorder = null
+            voiceFile?.delete()
+            voiceFile = null
+        }
+    }
+
+    val startVoiceRecording: () -> Boolean = {
+        if (isVoiceRecording) {
+            true
+        } else if (
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.RECORD_AUDIO
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            recordAudioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            false
+        } else {
+            val dir = java.io.File(context.cacheDir, "voice_notes").apply { mkdirs() }
+            val outFile = java.io.File(dir, "vn_${System.currentTimeMillis()}.m4a")
+            var recorder: android.media.MediaRecorder? = null
+            try {
+                val r = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    android.media.MediaRecorder(context)
+                } else {
+                    @Suppress("DEPRECATION")
+                    android.media.MediaRecorder()
+                }
+                recorder = r
+                r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+                r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+                r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+                r.setAudioEncodingBitRate(64_000)
+                r.setAudioSamplingRate(44_100)
+                r.setOutputFile(outFile.absolutePath)
+                r.prepare()
+                r.start()
+                voiceRecorder = r
+                voiceFile = outFile
+                voiceWaveSamples.clear()
+                voiceStartElapsedMs = android.os.SystemClock.elapsedRealtime()
+                voiceDurationMs = 0L
+                isVoiceLocked = false
+                isVoiceRecording = true
+                true
+            } catch (e: Exception) {
+                runCatching { recorder?.release() }
+                outFile.delete()
+                showIosToast("Gagal mulai merekam: ${e.message ?: "error"}", true)
+                false
+            }
+        }
+    }
+
+    val finishVoiceRecording: (Boolean) -> Boolean = { send ->
+        val recorder = voiceRecorder
+        val file = voiceFile
+        val elapsed = (android.os.SystemClock.elapsedRealtime() - voiceStartElapsedMs).coerceAtLeast(voiceDurationMs)
+        voiceRecorder = null
+        voiceFile = null
+        isVoiceRecording = false
+        isVoiceLocked = false
+        voiceDurationMs = 0L
+        val stopOk = if (recorder != null) {
+            val ok = runCatching { recorder.stop() }.isSuccess
+            runCatching { recorder.release() }
+            ok
+        } else {
+            false
+        }
+        val rawWave = voiceWaveSamples.toList()
+        voiceWaveSamples.clear()
+        if (send && stopOk && elapsed >= 500L && file != null && file.exists() && file.length() > 0L) {
+            val wave = if (rawWave.size <= 48) {
+                rawWave
+            } else {
+                List(48) { idx ->
+                    val st = idx * rawWave.size / 48
+                    val en = ((idx + 1) * rawWave.size / 48).coerceAtLeast(st + 1)
+                    rawWave.subList(st, en.coerceAtMost(rawWave.size)).maxOrNull() ?: 0.3f
+                }
+            }
+            onSendVoiceNote?.invoke(file.absolutePath, elapsed, wave)
+            true
+        } else {
+            file?.delete()
+            if (send && elapsed < 500L) {
+                showIosToast("Tahan lebih lama untuk merekam pesan suara", false)
+            }
+            false
+        }
+    }
     val sendMediaUri: (android.net.Uri, String) -> Unit = { uri, mediaType ->
         val maxBytes = EncryptedMediaHelper.maxBytesForType(mediaType)
         val sizeBytes = runCatching {
@@ -255,11 +387,12 @@ fun ChatRoomContent(
             )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L } ?: -1L
         }.getOrDefault(-1L)
         if (sizeBytes > maxBytes) {
+            val limitLabel = EncryptedMediaHelper.formatFileSize(maxBytes)
             val msg = when (mediaType) {
-                "image" -> "Ukuran foto maksimal 300 MB"
-                "video" -> "Ukuran video maksimal 500 MB"
-                "audio" -> "Ukuran audio maksimal 1 GB"
-                else -> "Ukuran file maksimal 1 GB"
+                "image" -> "Ukuran foto maksimal $limitLabel"
+                "video" -> "Ukuran video maksimal $limitLabel"
+                "audio" -> "Ukuran audio maksimal $limitLabel"
+                else -> "Ukuran file maksimal $limitLabel"
             }
             showIosToast(msg, true)
         } else {
@@ -839,6 +972,21 @@ fun ChatRoomContent(
                 replyTo = replyToMsg,
                 onCancelReply = { onReply(null) },
                 onAttachClick = { showAttachmentSheet = true },
+                showVoiceButton = onSendVoiceNote != null,
+                isVoiceRecording = isVoiceRecording,
+                isVoiceLocked = isVoiceLocked,
+                voiceDurationMs = voiceDurationMs,
+                onVoiceStart = startVoiceRecording,
+                onVoiceFinish = { send ->
+                    if (finishVoiceRecording(send)) {
+                        scope.launch {
+                            listState.animateScrollToItem(
+                                ((uiState as? ChatRoomUiState.Success)?.messages?.size ?: 1)
+                            )
+                        }
+                    }
+                },
+                onVoiceLock = { isVoiceLocked = true },
                 config = editorConfig
             )
             }

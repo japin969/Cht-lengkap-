@@ -48,6 +48,9 @@ sealed class MediaUploadResult {
 object EncryptedMediaHelper {
 
     private const val TAG = "EncryptedMedia"
+    private const val CATBOX_UPLOAD_URL = "https://catbox.moe/user/api.php"
+    private const val LITTERBOX_UPLOAD_URL = "https://litterbox.catbox.moe/resources/internals/api.php"
+    private const val CATBOX_MAX_BYTES: Long = 195L * 1024L * 1024L
     private const val UPLOAD_URL = "https://unggah.web.id/api/unggah"
     private const val UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36"
     private const val BUFFER_SIZE = 64 * 1024
@@ -231,40 +234,9 @@ object EncryptedMediaHelper {
                 }
             }
 
-            onProgress?.invoke("Mengunggah", 0)
-            val progressBody = ProgressFileRequestBody(
-                file = encTmpFile,
-                contentType = "application/octet-stream".toMediaType(),
-                onProgress = { pct -> onProgress?.invoke("Mengunggah", pct) }
-            )
-            val body = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("file", "jayra_${System.currentTimeMillis()}.enc", progressBody)
-                .build()
-
-            val req = Request.Builder()
-                .url(UPLOAD_URL)
-                .post(body)
-                .header("Accept", "*/*")
-                .header("Origin", "https://unggah.web.id")
-                .header("Referer", "https://unggah.web.id/pengunggah")
-                .header("User-Agent", UA)
-                .build()
-
-            val directUrl = client.newCall(req).execute().use { res ->
-                if (res.code == 413) {
-                    return@withContext MediaUploadResult.Error("Server unggah.web.id menolak ukuran file (HTTP 413)")
-                }
-                if (res.code !in 200..299) {
-                    return@withContext MediaUploadResult.Error("Upload gagal (HTTP ${res.code})")
-                }
-                val raw = res.body?.string().orEmpty()
-                val parsedUrl = runCatching { JSONObject(raw).optString("url") }.getOrDefault("")
-                if (parsedUrl.isBlank()) {
-                    Log.e(TAG, "Respons server tanpa url: ${raw.take(200)}")
-                    return@withContext MediaUploadResult.Error("Respons server unggah.web.id tidak valid")
-                }
-                parsedUrl
+            val (directUrl, uploadErr) = uploadEncryptedFile(encTmpFile, onProgress)
+            if (directUrl.isNullOrBlank()) {
+                return@withContext MediaUploadResult.Error(uploadErr ?: "Upload gagal di semua server")
             }
 
             // Simpan salinan lokal ke cache secara atomic agar pengirim langsung bisa buka tanpa download ulang
@@ -465,6 +437,115 @@ object EncryptedMediaHelper {
             encTmpFile.delete()
             decTmpFile.delete()
         }
+    }
+
+    private fun uploadEncryptedFile(
+        encTmpFile: File,
+        onProgress: ((stage: String, percent: Int) -> Unit)?
+    ): Pair<String?, String?> {
+        val errors = mutableListOf<String>()
+        val fileLen = encTmpFile.length()
+        val binName = "jayra_${System.currentTimeMillis()}.bin"
+
+        fun makeProgressBody() = ProgressFileRequestBody(
+            file = encTmpFile,
+            contentType = "application/octet-stream".toMediaType(),
+            onProgress = { pct -> onProgress?.invoke("Mengunggah", pct) }
+        )
+
+        // 1) Catbox.moe (permanen, maks 200 MB) — pakai .bin untuk hindari filter ekstensi tak dikenal
+        if (fileLen <= CATBOX_MAX_BYTES) {
+            try {
+                onProgress?.invoke("Mengunggah", 0)
+                val body = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("reqtype", "fileupload")
+                    .addFormDataPart("fileToUpload", binName, makeProgressBody())
+                    .build()
+                val req = Request.Builder()
+                    .url(CATBOX_UPLOAD_URL)
+                    .post(body)
+                    .header("Accept", "text/plain,*/*")
+                    .header("User-Agent", UA)
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val raw = res.body?.string().orEmpty().trim()
+                    if (res.isSuccessful && raw.startsWith("https://") && isSafeHttpsUrl(raw)) {
+                        return raw to null
+                    }
+                    errors += "catbox HTTP ${res.code}: ${raw.take(60)}"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors += "catbox: ${e.message ?: "error"}"
+            }
+        }
+
+        // 2) Litterbox (sementara 72 jam, maks 1 GB)
+        try {
+            onProgress?.invoke("Mengunggah", 0)
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("reqtype", "fileupload")
+                .addFormDataPart("time", "72h")
+                .addFormDataPart("fileToUpload", binName, makeProgressBody())
+                .build()
+            val req = Request.Builder()
+                .url(LITTERBOX_UPLOAD_URL)
+                .post(body)
+                .header("Accept", "text/plain,*/*")
+                .header("User-Agent", UA)
+                .build()
+            client.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty().trim()
+                if (res.isSuccessful && raw.startsWith("https://") && isSafeHttpsUrl(raw)) {
+                    return raw to null
+                }
+                errors += "litterbox HTTP ${res.code}: ${raw.take(60)}"
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errors += "litterbox: ${e.message ?: "error"}"
+        }
+
+        // 3) Fallback legacy: unggah.web.id
+        try {
+            onProgress?.invoke("Mengunggah", 0)
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("file", "jayra_${System.currentTimeMillis()}.enc", makeProgressBody())
+                .build()
+            val req = Request.Builder()
+                .url(UPLOAD_URL)
+                .post(body)
+                .header("Accept", "*/*")
+                .header("Origin", "https://unggah.web.id")
+                .header("Referer", "https://unggah.web.id/pengunggah")
+                .header("User-Agent", UA)
+                .build()
+            client.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                if (res.isSuccessful) {
+                    val parsedUrl = runCatching { JSONObject(raw).optString("url") }.getOrDefault("")
+                    if (parsedUrl.isNotBlank() && isSafeHttpsUrl(parsedUrl)) {
+                        return parsedUrl to null
+                    }
+                    errors += "unggah: respons tanpa url valid"
+                } else {
+                    errors += "unggah HTTP ${res.code}"
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errors += "unggah: ${e.message ?: "error"}"
+        }
+
+        val summary = errors.joinToString(" | ")
+        Log.e(TAG, "Semua host upload gagal: $summary")
+        return null to "Upload gagal ($summary)"
     }
 
     private fun hasMagicHeader(file: File, magic: ByteArray): Boolean {

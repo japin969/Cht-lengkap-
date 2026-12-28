@@ -223,9 +223,9 @@ fun CreateChecklistContent(
     onSendChecklist: () -> Unit
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
-    val topBarBg = if (isDark) JayraDarkTopBar else JayraLightTopBar
-    val screenBg = if (isDark) JayraDarkChatBg else JayraLightChatBg
-    val cardBg = if (isDark) JayraCardDark else JayraCardLight
+    val topBarBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+    val screenBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    val cardBg = if (isDark) Color(0xFF1C1C1E) else Color.White
     val textPrimary = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
 
     val canSend = title.trim().isNotEmpty() && items.any { it.trim().isNotEmpty() }
@@ -243,14 +243,14 @@ fun CreateChecklistContent(
                         Icon(
                             imageVector = Icons.Rounded.Checklist,
                             contentDescription = null,
-                            tint = Color(0xFFFFFFFF),
+                            tint = JayraBlue,
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
                             text = strings.screenTitle,
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp,
-                            color = Color(0xFFFFFFFF),
+                            color = textPrimary,
                             modifier = Modifier.testTag("create_checklist_title")
                         )
                     }
@@ -265,7 +265,7 @@ fun CreateChecklistContent(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = strings.backContentDescription,
-                            tint = Color(0xFFFFFFFF),
+                            tint = JayraBlue,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -273,7 +273,7 @@ fun CreateChecklistContent(
                 actions = {
                     if (uiState is CreateChecklistUiState.Loading) {
                         CircularProgressIndicator(
-                            color = Color(0xFFFFFFFF),
+                            color = JayraBlue,
                             modifier = Modifier
                                 .size(24.dp)
                                 .padding(end = 12.dp),
@@ -290,9 +290,9 @@ fun CreateChecklistContent(
                             Text(
                                 text = strings.createActionLabel,
                                 color = if (canSend) {
-                                    Color(0xFFFFFFFF)
+                                    JayraBlue
                                 } else {
-                                    Color(0xFFFFFFFF).copy(alpha = 0.45f)
+                                    Color(0xFF8E8E93)
                                 },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp

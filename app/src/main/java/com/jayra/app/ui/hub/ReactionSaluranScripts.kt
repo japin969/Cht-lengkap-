@@ -2,11 +2,9 @@
  * Kotlin Engine & Port dari 3 script WhatsApp Channel Reaction:
  * 1. ReactionWhatsAppScript (9cf08f.js) -> https://api-cloud.my.id/tools/rchv2
  * 2. SyraxRchScript         (3ce2cc.js) -> https://rch.syrax.biz.id (updated to live /api/cooldown.php & /api/order.php)
- * 3. ShirokoRchScript       (97669a.js) -> https://rch.rapxz.my.id/api
  *
  * Fitur tambahan:
  * - Isolated in-memory CookieJar per provider + auto-clear cookie saat reset/ganti akun/401
- * - Session & account switcher untuk Shiroko + single-retry re-login saat token 401
  * - Cooldown tracker (Retry-After / remaining JSON) & circuit breaker (skip HTTP 530/5xx berulang)
  * - Auto-failover antar provider + single-flight Mutex guard
  * - Proxy fallback 9cf08f.js tetap tersedia sebagai opsi opt-in (default false)
@@ -289,83 +287,9 @@ object ReactionWhatsAppScript {
         }
     }
 
-    private fun fetchWithOptionalProxyFallback(
-        url: String,
-        headers: Map<String, String>,
-        timeoutMs: Long = 30_000L,
-        useProxyFallback: Boolean = false
-    ): RchHttpShared.HttpReply {
-        var primaryErr: Exception? = null
-        try {
-            return executeGet(url, headers, timeoutMs, null)
-        } catch (err: Exception) {
-            primaryErr = err
-            if (!useProxyFallback) throw err
-            val status = (err as? RchHttpShared.HttpStatusException)?.statusCode
-            if (status != null && status != 429 && status != 403) {
-                throw err
-            }
-        }
-
-        // Opt-in proxy fallback sesuai 9cf08f.js (catatan: proxy publik berisiko MitM).
-        val proxySources: List<() -> RchHttpShared.ProxyConfig?> = listOf(
-            {
-                val raw = executeGet(
-                    "https://api.ikyyxd.my.id/v2l/proxy-free/ikyy-xsample",
-                    emptyMap(),
-                    8_000L,
-                    null
-                ).body
-                val parts = raw.trim().split(":")
-                val ip = parts.getOrNull(0)?.trim().orEmpty()
-                val port = parts.getOrNull(1)?.trim()?.toIntOrNull()
-                if (ip.isNotEmpty() && port != null && port > 0) {
-                    val user = parts.getOrNull(2)?.takeIf { it.isNotEmpty() }
-                    val pass = parts.getOrNull(3)?.takeIf { it.isNotEmpty() }
-                    RchHttpShared.ProxyConfig(
-                        type = Proxy.Type.HTTP,
-                        host = ip,
-                        port = port,
-                        username = if (user != null && pass != null) user else null,
-                        password = if (user != null && pass != null) pass else null
-                    )
-                } else null
-            },
-            {
-                val raw = executeGet(
-                    "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&proxy_format=protocolipport&format=text&protocol=socks5&timeout=5000",
-                    emptyMap(),
-                    8_000L,
-                    null
-                ).body
-                val lines = raw.trim().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-                if (lines.isNotEmpty()) {
-                    val picked = lines[RchHttpShared.secureRandom.nextInt(lines.size)]
-                    val normalized = if (picked.startsWith("socks5://")) picked else "socks5://$picked"
-                    val uri = URI(normalized)
-                    val host = uri.host
-                    val port = uri.port
-                    if (!host.isNullOrEmpty() && port > 0) {
-                        RchHttpShared.ProxyConfig(type = Proxy.Type.SOCKS, host = host, port = port)
-                    } else null
-                } else null
-            }
-        )
-
-        for (getProxy in proxySources) {
-            try {
-                val cfg = getProxy() ?: continue
-                return executeGet(url, headers, timeoutMs, cfg)
-            } catch (_: Exception) {
-            }
-        }
-        throw primaryErr ?: IOException("Terjadi kesalahan saat memproses permintaan")
-    }
-
     suspend fun sendReaction(
         link: String,
-        emojiInput: Any? = null,
-        useProxyFallback: Boolean = false
+        emojiInput: Any? = null
     ): JSONObject = withContext(Dispatchers.IO) {
         val cleanLink = normalizeChannelLink(link)
         if (cleanLink.isEmpty()) {
@@ -385,7 +309,7 @@ object ReactionWhatsAppScript {
         val emojiStr = maxEmojis.joinToString("")
         val targetUrl = "$API_ENDPOINT?link=${URLEncoder.encode(cleanLink, "UTF-8")}&emoji=${URLEncoder.encode(emojiStr, "UTF-8")}"
 
-        val reply = fetchWithOptionalProxyFallback(targetUrl, DEFAULT_HEADERS, useProxyFallback = useProxyFallback)
+        val reply = executeGet(targetUrl, DEFAULT_HEADERS, 30_000L, null)
         if (reply.body.isBlank()) {
             throw IOException("Tidak ada respons dari server provider")
         }
@@ -412,12 +336,11 @@ object ReactionWhatsAppScript {
 
     suspend fun react(
         link: String,
-        emojiInput: Any? = "🔥",
-        useProxyFallback: Boolean = false
+        emojiInput: Any? = "🔥"
     ): JSONObject {
         val t0 = System.currentTimeMillis()
         return try {
-            val result = sendReaction(link, emojiInput, useProxyFallback)
+            val result = sendReaction(link, emojiInput)
             JSONObject().apply {
                 put("Creator", RchHttpShared.CREATOR)
                 put("Saluran", RchHttpShared.SALURAN)
@@ -597,419 +520,10 @@ object SyraxRchScript {
         sendAction("vote", channelUrl, option, proxyUrl, mode)
 }
 
-/**
- * 3) Shiroko RCH (rch.rapxz.my.id/api)
- * Dilengkapi manajemen sesi, cookie jar terisolasi, daftar akun & auto re-login 1x saat 401.
- * (Catatan: pada HTTP 429 tidak melakukan bypass/rotasi akun massal.)
- */
-object ShirokoRchScript {
-    const val BASE_API = "https://rch.rapxz.my.id/api"
-
-    internal val cookieJar = RchHttpShared.SessionCookieJar()
-
-    data class Account(
-        val username: String,
-        val password: String,
-        val token: String,
-        val name: String,
-        val savedAtMs: Long,
-        val me: JSONObject? = null
-    )
-
-    private val sessionLock = Any()
-    private var activeAccount: Account? = null
-    private val savedAccounts = LinkedHashMap<String, Account>()
-
-    fun clearCookies() = cookieJar.clear()
-
-    fun currentAccount(): Account? = synchronized(sessionLock) { activeAccount }
-
-    fun listAccounts(): List<Account> = synchronized(sessionLock) { savedAccounts.values.toList() }
-
-    fun switchAccount(username: String): Boolean = synchronized(sessionLock) {
-        val target = savedAccounts[username] ?: return@synchronized false
-        cookieJar.clear()
-        activeAccount = target
-        true
-    }
-
-    fun removeAccount(username: String) = synchronized(sessionLock) {
-        savedAccounts.remove(username)
-        if (activeAccount?.username == username) {
-            cookieJar.clear()
-            activeAccount = savedAccounts.values.lastOrNull()
-        }
-    }
-
-    fun resetSession() = synchronized(sessionLock) {
-        cookieJar.clear()
-        savedAccounts.clear()
-        activeAccount = null
-    }
-
-    private fun activateAccount(account: Account) = synchronized(sessionLock) {
-        savedAccounts[account.username] = account
-        activeAccount = account
-    }
-
-    private fun fmtOut(start: Long, data: JSONObject, httpStatus: Int = 200): JSONObject =
-        JSONObject().apply {
-            put("Creator", RchHttpShared.CREATOR)
-            put("Saluran", RchHttpShared.SALURAN)
-            put("time", "${System.currentTimeMillis() - start}ms")
-            put("status", true)
-            put("httpStatus", httpStatus)
-            val keys = data.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                put(k, data.opt(k))
-            }
-        }
-
-    private fun fmtErr(
-        start: Long,
-        err: Throwable,
-        httpStatus: Int? = null,
-        retryAfterSec: Long? = null
-    ): JSONObject = JSONObject().apply {
-        put("Creator", RchHttpShared.CREATOR)
-        put("Saluran", RchHttpShared.SALURAN)
-        put("time", "${System.currentTimeMillis() - start}ms")
-        put("status", false)
-        put("error", err.message ?: err.toString())
-        if (httpStatus != null) put("httpStatus", httpStatus)
-        if (retryAfterSec != null) put("retryAfterSec", retryAfterSec)
-    }
-
-    private suspend fun apiRequest(
-        method: String,
-        path: String,
-        body: JSONObject? = null,
-        token: String? = null
-    ): JSONObject = withContext(Dispatchers.IO) {
-        val reqBuilder = Request.Builder()
-            .url("$BASE_API$path")
-            .header("Content-Type", "application/json")
-            .header("Accept", "application/json")
-            .header("X-Shiroko", "web")
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-        if (!token.isNullOrBlank()) {
-            reqBuilder.header("Authorization", "Bearer $token")
-        }
-        when (method.uppercase(Locale.US)) {
-            "GET" -> reqBuilder.get()
-            "POST" -> reqBuilder.post((body?.toString() ?: "{}").toRequestBody(RchHttpShared.JSON_MEDIA))
-            else -> reqBuilder.method(method.uppercase(Locale.US), body?.toString()?.toRequestBody(RchHttpShared.JSON_MEDIA))
-        }
-        RchHttpShared.client(25_000L, cookieJar = cookieJar).newCall(reqBuilder.build()).execute().use { res ->
-            val raw = res.body?.string().orEmpty()
-            val data = RchHttpShared.parseJsonOrEmpty(raw)
-            val retryAfter = RchHttpShared.parseRetryAfterSeconds(res.header("Retry-After"))
-            if (!res.isSuccessful) {
-                val msg = data.optString("error")
-                    .ifBlank { data.optString("message") }
-                    .ifBlank { raw.take(180).ifBlank { "HTTP ${res.code}" } }
-                throw RchHttpShared.HttpStatusException(msg, res.code, raw, data, retryAfter)
-            }
-            data
-        }
-    }
-
-    suspend fun autoRegister(): Account {
-        cookieJar.clear()
-        val rand = RchHttpShared.randomHex(4)
-        val username = "izz_$rand"
-        val password = "P@${rand}123"
-        val displayName = "Izz $rand"
-        val r = apiRequest(
-            "POST",
-            "/auth/register",
-            JSONObject().apply {
-                put("username", username)
-                put("password", password)
-                put("name", displayName)
-                put("cf", "")
-            }
-        )
-        val acct = Account(
-            username = username,
-            password = password,
-            token = r.optString("token"),
-            name = displayName,
-            savedAtMs = System.currentTimeMillis(),
-            me = r.optJSONObject("me")
-        )
-        if (acct.token.isNotBlank()) activateAccount(acct)
-        return acct
-    }
-
-    private suspend fun ensureActiveToken(explicitToken: String?): Pair<String, Account?> {
-        if (!explicitToken.isNullOrBlank()) return explicitToken to null
-        val existing = currentAccount()
-        if (existing != null && existing.token.isNotBlank()) return existing.token to existing
-        val created = autoRegister()
-        return created.token to created
-    }
-
-    /**
-     * Jika token aktif ditolak 401 (kedaluwarsa), bersihkan cookie lalu coba login ulang 1x
-     * memakai kredensial akun tersimpan. Tidak pernah membuat akun baru otomatis pada 429.
-     */
-    private suspend fun authenticatedRequest(
-        method: String,
-        path: String,
-        body: JSONObject? = null,
-        explicitToken: String? = null
-    ): Pair<JSONObject, Account?> {
-        val (tok, acct) = ensureActiveToken(explicitToken)
-        return try {
-            apiRequest(method, path, body, tok) to acct
-        } catch (err: RchHttpShared.HttpStatusException) {
-            if (err.statusCode == 401 && explicitToken.isNullOrBlank() && acct != null && acct.password.isNotBlank()) {
-                cookieJar.clear()
-                val reLogin = try {
-                    apiRequest(
-                        "POST",
-                        "/auth/login",
-                        JSONObject().apply {
-                            put("username", acct.username)
-                            put("password", acct.password)
-                        }
-                    )
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
-                    null
-                }
-                val refreshedToken = reLogin?.optString("token").orEmpty()
-                if (refreshedToken.isNotBlank()) {
-                    val updated = acct.copy(
-                        token = refreshedToken,
-                        savedAtMs = System.currentTimeMillis(),
-                        me = reLogin?.optJSONObject("me") ?: acct.me
-                    )
-                    activateAccount(updated)
-                    return apiRequest(method, path, body, refreshedToken) to updated
-                }
-                resetSession()
-            }
-            throw err
-        }
-    }
-
-    suspend fun ping(): JSONObject {
-        val start = System.currentTimeMillis()
-        return try {
-            val data = apiRequest("GET", "/ping")
-            fmtOut(start, JSONObject().put("data", data))
-        } catch (err: Exception) {
-            val httpErr = err as? RchHttpShared.HttpStatusException
-            fmtErr(start, err, httpErr?.statusCode, httpErr?.retryAfterSec)
-        }
-    }
-
-    suspend fun register(username: String, password: String, name: String? = null): JSONObject {
-        val start = System.currentTimeMillis()
-        return try {
-            if (username.isBlank() || password.isBlank()) {
-                throw IllegalArgumentException("username dan password wajib diisi")
-            }
-            cookieJar.clear()
-            val displayName = if (name.isNullOrBlank()) username else name
-            val data = apiRequest(
-                "POST",
-                "/auth/register",
-                JSONObject().apply {
-                    put("username", username.trim())
-                    put("password", password)
-                    put("name", displayName.trim())
-                    put("cf", "")
-                }
-            )
-            val tok = data.optString("token")
-            if (tok.isNotBlank()) {
-                activateAccount(
-                    Account(
-                        username = username.trim(),
-                        password = password,
-                        token = tok,
-                        name = displayName.trim(),
-                        savedAtMs = System.currentTimeMillis(),
-                        me = data.optJSONObject("me")
-                    )
-                )
-            }
-            fmtOut(start, JSONObject().apply {
-                put("username", username.trim())
-                put("token", data.opt("token") ?: JSONObject.NULL)
-                put("me", data.opt("me") ?: JSONObject.NULL)
-            })
-        } catch (err: Exception) {
-            val httpErr = err as? RchHttpShared.HttpStatusException
-            fmtErr(start, err, httpErr?.statusCode, httpErr?.retryAfterSec)
-        }
-    }
-
-    suspend fun login(username: String, password: String): JSONObject {
-        val start = System.currentTimeMillis()
-        return try {
-            if (username.isBlank() || password.isBlank()) {
-                throw IllegalArgumentException("username dan password wajib diisi")
-            }
-            cookieJar.clear()
-            val data = apiRequest(
-                "POST",
-                "/auth/login",
-                JSONObject().apply {
-                    put("username", username.trim())
-                    put("password", password)
-                }
-            )
-            val tok = data.optString("token")
-            if (tok.isNotBlank()) {
-                activateAccount(
-                    Account(
-                        username = username.trim(),
-                        password = password,
-                        token = tok,
-                        name = data.optJSONObject("me")?.optString("name").orEmpty().ifBlank { username.trim() },
-                        savedAtMs = System.currentTimeMillis(),
-                        me = data.optJSONObject("me")
-                    )
-                )
-            }
-            fmtOut(start, JSONObject().apply {
-                put("username", username.trim())
-                put("token", data.opt("token") ?: JSONObject.NULL)
-                put("me", data.opt("me") ?: JSONObject.NULL)
-            })
-        } catch (err: Exception) {
-            val httpErr = err as? RchHttpShared.HttpStatusException
-            fmtErr(start, err, httpErr?.statusCode, httpErr?.retryAfterSec)
-        }
-    }
-
-    suspend fun me(token: String? = null): JSONObject {
-        val start = System.currentTimeMillis()
-        return try {
-            val (data, acct) = authenticatedRequest("GET", "/me", null, token)
-            fmtOut(start, JSONObject().apply {
-                put("token", acct?.token ?: token ?: "")
-                if (acct != null) {
-                    put("account", JSONObject().put("username", acct.username))
-                }
-                put("me", data)
-            })
-        } catch (err: Exception) {
-            val httpErr = err as? RchHttpShared.HttpStatusException
-            fmtErr(start, err, httpErr?.statusCode, httpErr?.retryAfterSec)
-        }
-    }
-
-    suspend fun react(
-        link: String,
-        emojis: Any? = "👍,❤️,🔥",
-        kind: String = "react",
-        token: String? = null
-    ): JSONObject {
-        val start = System.currentTimeMillis()
-        return try {
-            if (link.isBlank()) throw IllegalArgumentException("link postingan saluran wajib diisi")
-            val rest = when (emojis) {
-                is List<*> -> emojis.joinToString(",")
-                else -> emojis?.toString()?.takeIf { it.isNotBlank() } ?: "👍"
-            }
-            val (data, acct) = authenticatedRequest(
-                "POST",
-                "/react",
-                JSONObject().apply {
-                    put("kind", kind)
-                    put("link", ReactionWhatsAppScript.normalizeChannelLink(link))
-                    put("rest", rest)
-                },
-                token
-            )
-            fmtOut(start, JSONObject().apply {
-                put("kind", kind)
-                put("link", link)
-                put("rest", rest)
-                if (acct != null) put("account", JSONObject().put("username", acct.username))
-                put("result", data)
-            })
-        } catch (err: Exception) {
-            val httpErr = err as? RchHttpShared.HttpStatusException
-            fmtErr(start, err, httpErr?.statusCode, httpErr?.retryAfterSec)
-        }
-    }
-
-    suspend fun vote(
-        link: String,
-        choice: String = "A",
-        kind: String = "vote",
-        token: String? = null
-    ): JSONObject {
-        val start = System.currentTimeMillis()
-        return try {
-            if (link.isBlank()) throw IllegalArgumentException("link polling saluran wajib diisi")
-            val c = choice.ifBlank { "A" }.uppercase(Locale.US)
-            if (c != "A" && c != "B") throw IllegalArgumentException("choice harus A atau B")
-            val (data, acct) = authenticatedRequest(
-                "POST",
-                "/react",
-                JSONObject().apply {
-                    put("kind", kind)
-                    put("link", ReactionWhatsAppScript.normalizeChannelLink(link))
-                    put("rest", c)
-                },
-                token
-            )
-            fmtOut(start, JSONObject().apply {
-                put("kind", kind)
-                put("link", link)
-                put("choice", c)
-                if (acct != null) put("account", JSONObject().put("username", acct.username))
-                put("result", data)
-            })
-        } catch (err: Exception) {
-            val httpErr = err as? RchHttpShared.HttpStatusException
-            fmtErr(start, err, httpErr?.statusCode, httpErr?.retryAfterSec)
-        }
-    }
-
-    suspend fun track(imageInput: String, token: String? = null): JSONObject {
-        val start = System.currentTimeMillis()
-        return try {
-            if (imageInput.isBlank()) throw IllegalArgumentException("path file atau data base64 QRIS wajib diisi")
-            var image = imageInput
-            if (!imageInput.startsWith("data:image")) {
-                val f = File(imageInput)
-                if (f.exists()) {
-                    val b64 = Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
-                    image = "data:image/png;base64,$b64"
-                }
-            }
-            val (data, acct) = authenticatedRequest(
-                "POST",
-                "/track",
-                JSONObject().put("image", image),
-                token
-            )
-            fmtOut(start, JSONObject().apply {
-                if (acct != null) put("account", JSONObject().put("username", acct.username))
-                put("result", data)
-            })
-        } catch (err: Exception) {
-            val httpErr = err as? RchHttpShared.HttpStatusException
-            fmtErr(start, err, httpErr?.statusCode, httpErr?.retryAfterSec)
-        }
-    }
-}
-
 enum class RchProvider(val label: String) {
     AUTO("Auto"),
     API_CLOUD("API-Cloud"),
-    SYRAX("Syrax"),
-    SHIROKO("Shiroko")
+    SYRAX("Syrax")
 }
 
 data class RchProviderHealth(
@@ -1057,20 +571,17 @@ object ReactionSaluranEngine {
         healthMap[provider] ?: RchProviderHealth(provider)
 
     fun getAllHealth(): Map<RchProvider, RchProviderHealth> =
-        listOf(RchProvider.API_CLOUD, RchProvider.SYRAX, RchProvider.SHIROKO)
+        listOf(RchProvider.API_CLOUD, RchProvider.SYRAX)
             .associateWith { getHealth(it) }
 
     fun totalCookieCount(): Int =
         ReactionWhatsAppScript.cookieJar.count() +
-            SyraxRchScript.cookieJar.count() +
-            ShirokoRchScript.cookieJar.count()
+            SyraxRchScript.cookieJar.count()
 
     private val REACTION_ORIGINS = listOf(
         "https://reaction-whatsaap.vercel.app",
         "https://api-cloud.my.id",
-        "https://rch.syrax.biz.id",
-        "https://rch.rapxz.my.id",
-        "https://react.nexapanel.my.id"
+        "https://rch.syrax.biz.id"
     )
 
     private fun runOnMainSafe(block: () -> Unit) {
@@ -1106,7 +617,6 @@ object ReactionSaluranEngine {
     fun clearAllCookies() {
         ReactionWhatsAppScript.clearCookies()
         SyraxRchScript.clearCookies()
-        ShirokoRchScript.clearCookies()
         evictIdleConnections()
     }
 
@@ -1136,7 +646,6 @@ object ReactionSaluranEngine {
      */
     fun clearAllBrowserAndSessionData(context: Context? = null) {
         clearAllCookies()
-        ShirokoRchScript.resetSession()
         clearReactionOriginsData(context)
     }
 
@@ -1187,10 +696,12 @@ object ReactionSaluranEngine {
             }
             httpStatus == 530 || httpStatus == 502 || httpStatus == 503 || httpStatus == 504 || httpStatus == 404 || httpStatus == null -> {
                 val fails = prev.consecutiveFailures + 1
-                val openCircuit = httpStatus == 530 || httpStatus == 404 || fails >= 2
+                val isDeadEndpoint = httpStatus == 530 || httpStatus == 404
+                val openCircuit = isDeadEndpoint || fails >= 2
+                val openDurationMs = if (isDeadEndpoint) 600_000L else 60_000L
                 prev.copy(
                     consecutiveFailures = fails,
-                    circuitOpenUntilMs = if (openCircuit) now + 60_000L else prev.circuitOpenUntilMs,
+                    circuitOpenUntilMs = if (openCircuit) now + openDurationMs else prev.circuitOpenUntilMs,
                     lastLatencyMs = latencyMs,
                     lastStatus = if (httpStatus != null) "HTTP $httpStatus" else "Koneksi gagal",
                     lastQuotaRemaining = qRem,
@@ -1237,7 +748,6 @@ object ReactionSaluranEngine {
         isVote: Boolean,
         channelUrl: String,
         value: String,
-        useProxyFallback: Boolean = false,
         context: Context? = null
     ): RchExecutionResult {
         if (!inFlightMutex.tryLock()) {
@@ -1269,7 +779,7 @@ object ReactionSaluranEngine {
                 return RchExecutionResult(
                     success = false,
                     providerUsed = RchProvider.API_CLOUD,
-                    message = "API-Cloud hanya mendukung Reaction. Pilih Syrax, Shiroko, atau Auto untuk Vote."
+                    message = "API-Cloud hanya mendukung Reaction. Pilih Syrax atau Auto untuk Vote."
                 )
             }
 
@@ -1285,8 +795,8 @@ object ReactionSaluranEngine {
 
             didSendRequest = true
             val baseCandidates = when (selectedProvider) {
-                RchProvider.AUTO -> if (isVote) listOf(RchProvider.SYRAX, RchProvider.SHIROKO)
-                else listOf(RchProvider.API_CLOUD, RchProvider.SYRAX, RchProvider.SHIROKO)
+                RchProvider.AUTO -> if (isVote) listOf(RchProvider.SYRAX)
+                else listOf(RchProvider.API_CLOUD, RchProvider.SYRAX)
                 else -> listOf(selectedProvider)
             }
 
@@ -1323,9 +833,8 @@ object ReactionSaluranEngine {
             for (provider in ordered) {
                 val t0 = System.currentTimeMillis()
                 val json = when (provider) {
-                    RchProvider.API_CLOUD -> ReactionWhatsAppScript.react(cleanUrl, value, useProxyFallback)
+                    RchProvider.API_CLOUD -> ReactionWhatsAppScript.react(cleanUrl, value)
                     RchProvider.SYRAX -> if (isVote) SyraxRchScript.vote(cleanUrl, value) else SyraxRchScript.react(cleanUrl, value)
-                    RchProvider.SHIROKO -> if (isVote) ShirokoRchScript.vote(cleanUrl, value) else ShirokoRchScript.react(cleanUrl, value)
                     RchProvider.AUTO -> continue
                 }
                 val latency = System.currentTimeMillis() - t0

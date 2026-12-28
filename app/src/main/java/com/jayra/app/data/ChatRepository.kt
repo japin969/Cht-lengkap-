@@ -14,8 +14,12 @@ import com.jayra.app.model.MessageType
 import com.jayra.app.model.Reaction
 import com.jayra.app.model.User
 import com.jayra.app.JayraApp
+import android.net.Uri
+import com.jayra.app.security.EncryptedMediaHelper
 import com.jayra.app.security.EncryptionHelper
 import com.jayra.app.security.JayraSignalManager
+import com.jayra.app.security.MediaUploadResult
+import java.io.File
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -496,11 +500,28 @@ class ChatRepository(
                         val latestRoomMsg = runCatching {
                             messageDao.getRecentMessages(doc.id, 1).firstOrNull()
                         }.getOrNull()
+                        val latestMsgPreview = latestRoomMsg?.let { m ->
+                            val vd = m.voiceDurationMillis
+                            val raw = m.text
+                            when {
+                                vd != null -> buildVoiceNoteSummaryText(vd)
+                                raw.trimStart().startsWith("{") -> {
+                                    when (EncryptedMediaHelper.parseMediaPayload(raw)?.type) {
+                                        "image" -> "📷 Foto"
+                                        "video" -> "🎥 Video"
+                                        "audio" -> "🎤 Pesan suara"
+                                        "file" -> "📎 Berkas"
+                                        else -> raw
+                                    }
+                                }
+                                else -> raw
+                            }
+                        }.orEmpty()
                         val docPreview = data["lastMessage"] as? String
                         val isLockPlaceholder = docPreview == "🔒 Pesan terenkripsi"
                         val resolvedLastMessage = when {
-                            latestRoomMsg != null && latestRoomMsg.text.isNotBlank() && !latestRoomMsg.text.startsWith("[Pesan") ->
-                                latestRoomMsg.text
+                            latestMsgPreview.isNotBlank() && !latestMsgPreview.startsWith("[Pesan") ->
+                                latestMsgPreview
                             existing != null && existing.lastMessage.isNotBlank() && !existing.lastMessage.startsWith("[Pesan") && !existing.lastMessage.startsWith("🔒") ->
                                 existing.lastMessage
                             !isLockPlaceholder && !docPreview.isNullOrBlank() -> docPreview
@@ -529,7 +550,9 @@ class ChatRepository(
                             avatarUrl = avatar,
                             lastMessage = resolvedLastMessage,
                             lastMessageTime = resolvedTime,
-                            unreadCount = existing?.unreadCount ?: 0,
+                            unreadCount = existing?.unreadCount
+                                ?: ((data["unreadCounts"] as? Map<*, *>)?.get(uid) as? Number)?.toInt()?.coerceAtLeast(0)
+                                ?: 0,
                             isPinned = existing?.isPinned ?: false,
                             isMuted = existing?.isMuted ?: false,
                             isRead = existing?.isRead ?: !isIncoming,
@@ -1177,7 +1200,26 @@ class ChatRepository(
             val db = firestore
             if (db != null && auth?.currentUser != null) {
                 withContext(Dispatchers.IO) {
-                    val env = encryptEnvelopeForRemote(db, resolvedChatId, uid, receiverId, summaryText)
+                    val appCtx = JayraApp.appContextOrNull()
+                    val remoteText = if (appCtx != null) {
+                        val audioFile = File(filePath)
+                        require(audioFile.exists() && audioFile.length() > 44L) {
+                            "Berkas audio Voice Note tidak ditemukan atau rusak."
+                        }
+                        when (
+                            val uploadRes = EncryptedMediaHelper.encryptAndUploadAttachmentWithResult(
+                                context = appCtx,
+                                uri = Uri.fromFile(audioFile),
+                                type = "audio"
+                            )
+                        ) {
+                            is MediaUploadResult.Success -> uploadRes.payloadJson
+                            is MediaUploadResult.Error -> error("Upload Voice Note gagal: ${uploadRes.message}")
+                        }
+                    } else {
+                        summaryText
+                    }
+                    val env = encryptEnvelopeForRemote(db, resolvedChatId, uid, receiverId, remoteText)
                     persistVoiceNoteMessageRemote(
                         chatId = resolvedChatId,
                         message = sendingMsg,
@@ -1467,7 +1509,8 @@ class ChatRepository(
             parsed.copy(
                 text = finalText,
                 timestampMillis = preservedTime,
-                status = preservedStatus
+                status = preservedStatus,
+                voiceFilePath = existingLocal?.voiceFilePath?.takeIf { it.isNotBlank() } ?: parsed.voiceFilePath
             )
         }
         val byId = msgs.associateBy { it.id }
@@ -1716,7 +1759,7 @@ class ChatRepository(
             senderName = data["senderName"] as? String ?: "",
             receiverId = data["receiverId"] as? String ?: "",
             text = decrypted,
-            type = MessageType.TEXT,
+            type = if (data["voiceDurationMillis"] != null) MessageType.VOICE else MessageType.TEXT,
             timestamp = data["timestampFormatted"] as? String ?: SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ts)),
             timestampMillis = ts,
             status = MessageStatus.SENT,
@@ -1936,11 +1979,13 @@ class ChatRepository(
         if (db != null && uid.isNotBlank()) {
             withContext(Dispatchers.IO) {
                 try {
-                    db.collection("chats").document(resolvedChatId)
-                        .set(
-                            mapOf("unreadCounts" to mapOf(uid to 0)),
-                            com.google.firebase.firestore.SetOptions.merge()
-                        )
+                    Tasks.await(
+                        db.collection("chats").document(resolvedChatId)
+                            .set(
+                                mapOf("unreadCounts" to mapOf(uid to 0)),
+                                com.google.firebase.firestore.SetOptions.merge()
+                            )
+                    )
                 } catch (e: Exception) {
                     Log.w("ChatRepo", "markAsRead firestore sync gagal chat=$resolvedChatId: ${e.message}")
                 }

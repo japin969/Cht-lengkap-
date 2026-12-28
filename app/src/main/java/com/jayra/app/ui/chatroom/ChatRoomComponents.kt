@@ -295,12 +295,18 @@ fun MessageBubble(
                         ),
                         onToggleItem = onToggleChecklistItem
                     )
-                    isVoice -> VoiceNoteBubble(
-                        messageId = message.id,
-                        durationMillis = message.voiceDurationMillis ?: 5_000L,
-                        waveform = message.voiceWaveform,
-                        filePath = message.voiceFilePath
-                    )
+                    isVoice -> {
+                        val voicePayload = remember(message.text) {
+                            EncryptedMediaHelper.parseMediaPayload(message.text)
+                        }
+                        VoiceNoteBubble(
+                            messageId = message.id,
+                            durationMillis = message.voiceDurationMillis ?: 5_000L,
+                            waveform = message.voiceWaveform,
+                            filePath = message.voiceFilePath,
+                            mediaPayload = voicePayload
+                        )
+                    }
                     isPoll -> {
                         val lines = message.text.lines()
                         val header = lines.firstOrNull() ?: ""
@@ -375,12 +381,13 @@ fun MessageBubble(
                     IosText(message.timestamp, fontSize = 13.sp, color = secondary)
                     if (isOutgoing) {
                         Spacer(Modifier.width(4.dp))
-                        val pendingTint = Color.White.copy(alpha = 0.68f)
+                        val pendingTint = secondary
+                        val readTint = if (isDark) Color(0xFF53BDEB) else Color(0xFF34B7F1)
                         when (message.status) {
-                            MessageStatus.SENDING -> IosIcon(painterResource(R.drawable.ic_pending_clock), "Pending", tint = pendingTint, modifier = Modifier.size(14.dp))
-                            MessageStatus.SENT -> IosIcon(painterResource(R.drawable.ic_check), "Sent", tint = pendingTint, modifier = Modifier.size(14.dp))
-                            MessageStatus.DELIVERED -> IosIcon(painterResource(R.drawable.ic_double_check), "Delivered", tint = pendingTint, modifier = Modifier.size(14.dp))
-                            MessageStatus.READ -> IosIcon(painterResource(R.drawable.ic_double_check), "Read", tint = Color(0xFF5CE1E6), modifier = Modifier.size(14.dp))
+                            MessageStatus.SENDING -> IosIcon(painterResource(R.drawable.ic_pending_clock), "Pending", tint = pendingTint, modifier = Modifier.size(13.dp))
+                            MessageStatus.SENT -> IosIcon(painterResource(R.drawable.ic_check), "Sent", tint = pendingTint, modifier = Modifier.size(15.dp))
+                            MessageStatus.DELIVERED -> IosIcon(painterResource(R.drawable.ic_double_check), "Delivered", tint = pendingTint, modifier = Modifier.size(16.dp))
+                            MessageStatus.READ -> IosIcon(painterResource(R.drawable.ic_double_check), "Read", tint = readTint, modifier = Modifier.size(16.dp))
                             MessageStatus.FAILED,
                             MessageStatus.FAILED_ENCRYPTION,
                             MessageStatus.FAILED_NETWORK -> IosText(
@@ -531,6 +538,13 @@ fun ChatInputBar(
     replyTo: Message?,
     onCancelReply: () -> Unit,
     onAttachClick: () -> Unit = {},
+    showVoiceButton: Boolean = false,
+    isVoiceRecording: Boolean = false,
+    isVoiceLocked: Boolean = false,
+    voiceDurationMs: Long = 0L,
+    onVoiceStart: () -> Boolean = { false },
+    onVoiceFinish: (Boolean) -> Unit = {},
+    onVoiceLock: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
     modifier: Modifier = Modifier
 ) {
@@ -612,6 +626,13 @@ fun ChatInputBar(
             onFormatSelected = onApplyFormat,
             onSend = onSend,
             onAttachClick = onAttachClick,
+            showVoiceButton = showVoiceButton,
+            isVoiceRecording = isVoiceRecording,
+            isVoiceLocked = isVoiceLocked,
+            voiceDurationMs = voiceDurationMs,
+            onVoiceStart = onVoiceStart,
+            onVoiceFinish = onVoiceFinish,
+            onVoiceLock = onVoiceLock,
             config = config
         )
     }

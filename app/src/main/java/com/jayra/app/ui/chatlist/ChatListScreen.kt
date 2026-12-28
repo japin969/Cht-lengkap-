@@ -209,8 +209,8 @@ fun ChatListScreen(
     }
 
     val visibleChats = (uiState as? ChatListUiState.Success)?.chats ?: emptyList()
-    val totalUnread = remember(visibleChats) { visibleChats.sumOf { it.unreadCount } }
-    val archivedUnread = remember(archivedChats) { archivedChats.sumOf { it.unreadCount } }
+    val totalUnread = remember(visibleChats) { visibleChats.count { it.unreadCount > 0 } }
+    val archivedUnread = remember(archivedChats) { archivedChats.count { it.unreadCount > 0 } }
     val archivedPreview = remember(archivedChats) {
         archivedChats.take(3).joinToString(", ") { it.name.substringBefore(" ") }
     }

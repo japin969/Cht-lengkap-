@@ -4,14 +4,18 @@
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="?attr/colorControlNormal">
-    <group
-        android:translateX="-8"
-        android:translateY="0">
-        <path
-            android:fillColor="#000000"
-            android:pathData="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z" />
-    </group>
     <path
-        android:fillColor="#000000"
-        android:pathData="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z" />
+        android:fillColor="#00000000"
+        android:pathData="M2.0,12.75 L6.75,17.5 L15.5,7.0"
+        android:strokeWidth="1.85"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8.25,12.75 L13.0,17.5 L22.0,7.0"
+        android:strokeWidth="1.85"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

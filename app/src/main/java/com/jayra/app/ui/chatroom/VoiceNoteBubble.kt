@@ -30,7 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,12 +44,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jayra.app.model.VoiceTrimmerStrings
+import com.jayra.app.security.EncryptedMediaHelper
+import com.jayra.app.security.EncryptedMediaPayload
 import com.jayra.app.ui.ios.IosColors
 import com.jayra.app.ui.ios.IosIcon
 import com.jayra.app.ui.ios.IosSymbols
@@ -63,6 +68,7 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun VoiceNoteBubble(
@@ -70,6 +76,7 @@ fun VoiceNoteBubble(
     durationMillis: Long,
     waveform: List<Float>,
     filePath: String? = null,
+    mediaPayload: EncryptedMediaPayload? = null,
     strings: VoiceTrimmerStrings = VoiceTrimmerStrings(),
     modifier: Modifier = Modifier
 ) {
@@ -91,7 +98,49 @@ fun VoiceNoteBubble(
     var elapsedMillis by remember(messageId) { mutableLongStateOf(0L) }
     var playbackSpeed by remember(messageId) { mutableFloatStateOf(1f) }
     var canvasWidthPx by remember { mutableFloatStateOf(1f) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var resolvedFilePath by remember(messageId, filePath) { mutableStateOf(filePath) }
+    var isDownloading by remember(messageId) { mutableStateOf(false) }
+    var playbackError by remember(messageId) { mutableStateOf<String?>(null) }
     var mediaPlayerRef by remember(messageId) { mutableStateOf<MediaPlayer?>(null) }
+
+    fun startLocalPlayback(localFile: File) {
+        runCatching {
+            if (mediaPlayerRef == null) {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    setVolume(1f, 1f)
+                    setDataSource(localFile.absolutePath)
+                    prepare()
+                    setOnCompletionListener {
+                        isPlaying = false
+                        progressFraction = 0f
+                        elapsedMillis = 0L
+                    }
+                }
+                mediaPlayerRef = mp
+            }
+            val mp = mediaPlayerRef
+            if (mp != null && progressFraction > 0f && progressFraction < 0.99f) {
+                mp.seekTo((progressFraction * mp.duration).toInt())
+            }
+            applySpeed(mp, playbackSpeed)
+            mp?.start()
+            playbackError = null
+            isPlaying = true
+        }.onFailure {
+            runCatching { mediaPlayerRef?.release() }
+            mediaPlayerRef = null
+            playbackError = "Audio gagal diputar"
+            isPlaying = false
+        }
+    }
 
     fun applySpeed(player: MediaPlayer?, speed: Float) {
         if (player == null) return
@@ -130,37 +179,25 @@ fun VoiceNoteBubble(
         if (isPlaying) applySpeed(mediaPlayerRef, playbackSpeed)
     }
 
-    LaunchedEffect(isPlaying, filePath, safeDuration, playbackSpeed) {
+    LaunchedEffect(isPlaying, resolvedFilePath, safeDuration, playbackSpeed) {
         if (!isPlaying) return@LaunchedEffect
-        val player = mediaPlayerRef
-        if (player != null) {
-            while (isPlaying) {
-                val active = runCatching { player.isPlaying }.getOrDefault(false)
-                if (!active) {
-                    isPlaying = false
-                    progressFraction = 0f
-                    elapsedMillis = 0L
-                    break
-                }
-                val pos = runCatching { player.currentPosition.toLong() }.getOrDefault(0L)
-                val dur = runCatching { player.duration.toLong().coerceAtLeast(safeDuration) }.getOrDefault(safeDuration)
-                elapsedMillis = pos.coerceAtMost(dur)
-                progressFraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-                delay(40L)
-            }
-        } else {
-            var currentMs = (progressFraction * safeDuration).toLong()
-            while (isPlaying && currentMs < safeDuration) {
-                delay(40L)
-                currentMs = (currentMs + (40L * playbackSpeed).toLong()).coerceAtMost(safeDuration)
-                elapsedMillis = currentMs
-                progressFraction = (currentMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-            }
-            if (currentMs >= safeDuration) {
+        val player = mediaPlayerRef ?: run {
+            isPlaying = false
+            return@LaunchedEffect
+        }
+        while (isPlaying) {
+            val active = runCatching { player.isPlaying }.getOrDefault(false)
+            if (!active) {
                 isPlaying = false
                 progressFraction = 0f
                 elapsedMillis = 0L
+                break
             }
+            val pos = runCatching { player.currentPosition.toLong() }.getOrDefault(0L)
+            val dur = runCatching { player.duration.toLong().coerceAtLeast(safeDuration) }.getOrDefault(safeDuration)
+            elapsedMillis = pos.coerceAtMost(dur)
+            progressFraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            delay(40L)
         }
     }
 
@@ -190,54 +227,51 @@ fun VoiceNoteBubble(
                 .clip(CircleShape)
                 .background(buttonBg)
                 .iosBounceClickable(scaleDown = 0.89f) {
+                    if (isDownloading) return@iosBounceClickable
                     if (isPlaying) {
                         runCatching { mediaPlayerRef?.pause() }
                         isPlaying = false
                     } else {
-                        val localFile = filePath?.let { File(it) }
+                        val localFile = resolvedFilePath?.let { File(it) }
                         if (localFile != null && localFile.exists() && localFile.length() > 44L) {
-                            runCatching {
-                                if (mediaPlayerRef == null) {
-                                    val mp = MediaPlayer().apply {
-                                        setAudioAttributes(
-                                            AudioAttributes.Builder()
-                                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                                .build()
-                                        )
-                                        setVolume(1f, 1f)
-                                        setDataSource(localFile.absolutePath)
-                                        prepare()
-                                        setOnCompletionListener {
-                                            isPlaying = false
-                                            progressFraction = 0f
-                                            elapsedMillis = 0L
-                                        }
-                                    }
-                                    mediaPlayerRef = mp
+                            startLocalPlayback(localFile)
+                        } else if (mediaPayload != null) {
+                            isDownloading = true
+                            playbackError = null
+                            scope.launch {
+                                val decFile = runCatching {
+                                    EncryptedMediaHelper.downloadAndDecrypt(context, mediaPayload)
+                                }.getOrNull()
+                                isDownloading = false
+                                if (decFile != null && decFile.exists() && decFile.length() > 44L) {
+                                    resolvedFilePath = decFile.absolutePath
+                                    startLocalPlayback(decFile)
+                                } else {
+                                    playbackError = "Gagal mengunduh"
                                 }
-                                val mp = mediaPlayerRef
-                                if (mp != null && progressFraction > 0f && progressFraction < 0.99f) {
-                                    mp.seekTo((progressFraction * mp.duration).toInt())
-                                }
-                                applySpeed(mp, playbackSpeed)
-                                mp?.start()
-                            }.onFailure {
-                                mediaPlayerRef = null
                             }
+                        } else {
+                            playbackError = "Audio tidak tersedia"
                         }
-                        isPlaying = true
                     }
                 }
                 .testTag("voice_note_play_button_$messageId"),
             contentAlignment = Alignment.Center
         ) {
-            IosIcon(
-                imageVector = if (isPlaying) IosSymbols.PauseFill else IosSymbols.PlayFill,
-                contentDescription = if (isPlaying) strings.previewPauseLabel else strings.previewPlayLabel,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
+            if (isDownloading) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                IosIcon(
+                    imageVector = if (isPlaying) IosSymbols.PauseFill else IosSymbols.PlayFill,
+                    contentDescription = if (isPlaying) strings.previewPauseLabel else strings.previewPlayLabel,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(10.dp))
@@ -333,10 +367,15 @@ fun VoiceNoteBubble(
                             tabular = true
                         )
                     }
+                    val errText = playbackError
                     IosText(
-                        text = strings.voiceBubbleLabel,
+                        text = when {
+                            errText != null -> errText
+                            isDownloading -> "Mengunduh…"
+                            else -> strings.voiceBubbleLabel
+                        },
                         fontSize = 11.sp,
-                        color = IosColors.secondaryLabel
+                        color = if (errText != null) Color(0xFFFF3B30) else IosColors.secondaryLabel
                     )
                 }
             }

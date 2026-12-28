@@ -91,7 +91,6 @@ fun ReactionSaluranScreen(
     var linkInput by remember { mutableStateOf("") }
     var emojiInput by remember { mutableStateOf("🔥") }
     var voteOptionInput by remember { mutableStateOf("1") }
-    var useProxyFallback by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var lastResult by remember { mutableStateOf<RchExecutionResult?>(null) }
     var showRawJson by remember { mutableStateOf(false) }
@@ -101,22 +100,12 @@ fun ReactionSaluranScreen(
 
     var cookieCount by remember { mutableIntStateOf(ReactionSaluranEngine.totalCookieCount()) }
     var healthSnapshot by remember { mutableStateOf(ReactionSaluranEngine.getAllHealth()) }
-    var activeShiroko by remember { mutableStateOf(ShirokoRchScript.currentAccount()) }
-    var savedShirokoList by remember { mutableStateOf(ShirokoRchScript.listAccounts()) }
     var tickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    var showAuthDialog by remember { mutableStateOf(false) }
-    var authIsRegister by remember { mutableStateOf(false) }
-    var authUser by remember { mutableStateOf("") }
-    var authPass by remember { mutableStateOf("") }
-    var authName by remember { mutableStateOf("") }
-    var authBusy by remember { mutableStateOf(false) }
 
     fun syncMeta() {
         cookieCount = ReactionSaluranEngine.totalCookieCount()
         healthSnapshot = ReactionSaluranEngine.getAllHealth()
-        activeShiroko = ShirokoRchScript.currentAccount()
-        savedShirokoList = ShirokoRchScript.listAccounts()
         tickMs = System.currentTimeMillis()
     }
 
@@ -237,7 +226,6 @@ fun ReactionSaluranScreen(
                         .clickable {
                             ReactionSaluranEngine.clearAllBrowserAndSessionData(context.applicationContext)
                             ReactionSaluranEngine.resetCircuitBreakers()
-                            ShirokoRchScript.resetSession()
                             lastResult = null
                             showRawJson = false
                             syncMeta()
@@ -514,7 +502,7 @@ fun ReactionSaluranScreen(
                         }
                     } else {
                         BasicText(
-                            text = "Opsi Vote (Syrax: nomor opsi • Shiroko: A / B)",
+                            text = "Opsi Vote (Syrax: nomor opsi)",
                             style = TextStyle(
                                 fontFamily = IosSfPro,
                                 color = labelPrimary,
@@ -540,50 +528,6 @@ fun ReactionSaluranScreen(
                         }
                     }
 
-                    IosHairline(isDark, startPadding = 0.dp)
-
-                    // Opt-in toggle proxy fallback
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { useProxyFallback = !useProxyFallback }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            BasicText(
-                                text = "Fallback Proxy (9cf08f.js)",
-                                style = TextStyle(
-                                    fontFamily = IosSfPro,
-                                    color = labelPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            )
-                            BasicText(
-                                text = "Opsional. Proxy publik berisiko MitM & lebih lambat.",
-                                style = TextStyle(fontFamily = IosSfPro, color = labelSecondary, fontSize = 11.sp)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(46.dp)
-                                .height(27.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (useProxyFallback) green else (if (isDark) Color(0xFF39393D) else Color(0xFFE5E5EA)))
-                                .padding(2.dp),
-                            contentAlignment = if (useProxyFallback) Alignment.CenterEnd else Alignment.CenterStart
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(23.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White)
-                            )
-                        }
-                    }
                 }
 
                 // Primary submit button
@@ -604,7 +548,6 @@ fun ReactionSaluranScreen(
                                     isVote = isVote,
                                     channelUrl = linkInput,
                                     value = if (isVote) voteOptionInput else emojiInput,
-                                    useProxyFallback = useProxyFallback,
                                     context = context.applicationContext
                                 )
                                 lastResult = res
@@ -636,104 +579,6 @@ fun ReactionSaluranScreen(
                     }
                 }
 
-                // Session & Account panel (Shiroko)
-                if (selectedProvider == RchProvider.SHIROKO || selectedProvider == RchProvider.AUTO) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(cardBg)
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            BasicText(
-                                text = "Sesi & Akun Shiroko",
-                                style = TextStyle(fontFamily = IosSfPro, color = labelPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            )
-                            BasicText(
-                                text = activeShiroko?.username ?: "Belum aktif",
-                                style = TextStyle(
-                                    fontFamily = IosSfPro,
-                                    color = if (activeShiroko != null) green else labelSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SessionChip("Login / Daftar", blue, fieldBg) {
-                                authIsRegister = false
-                                showAuthDialog = true
-                            }
-                            SessionChip("Auto Akun Baru", green, fieldBg) {
-                                scope.launch {
-                                    isLoading = true
-                                    val ok = runCatching { ShirokoRchScript.autoRegister() }.isSuccess
-                                    isLoading = false
-                                    syncMeta()
-                                    showToast(if (ok) "Akun baru aktif & cookie direset" else "Gagal membuat akun (cek status Shiroko)", !ok)
-                                }
-                            }
-                            SessionChip("Hapus Cookie & Histori", red, fieldBg) {
-                                ReactionSaluranEngine.clearAllBrowserAndSessionData(context.applicationContext)
-                                lastResult = null
-                                showRawJson = false
-                                syncMeta()
-                                showToast("Cookie, WebStorage & histori dibersihkan")
-                            }
-                        }
-
-                        if (savedShirokoList.size > 1) {
-                            BasicText(
-                                text = "Ganti Akun Tersimpan:",
-                                style = TextStyle(fontFamily = IosSfPro, color = labelSecondary, fontSize = 12.sp)
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                savedShirokoList.forEach { acct ->
-                                    val isCur = acct.username == activeShiroko?.username
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (isCur) blue else fieldBg)
-                                            .clickable {
-                                                if (ShirokoRchScript.switchAccount(acct.username)) {
-                                                    syncMeta()
-                                                    showToast("Beralih ke ${acct.username} (cookie dibersihkan)")
-                                                }
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        BasicText(
-                                            text = acct.username,
-                                            style = TextStyle(
-                                                fontFamily = IosSfPro,
-                                                color = if (isCur) Color.White else labelPrimary,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
 
                 // Result & Trace Card
                 val res = lastResult
@@ -815,168 +660,6 @@ fun ReactionSaluranScreen(
             }
         }
 
-        // Pure Compose Auth Dialog for Shiroko
-        if (showAuthDialog) {
-            Dialog(
-                onDismissRequest = { if (!authBusy) showAuthDialog = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(cardBg)
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        BasicText(
-                            text = if (authIsRegister) "Daftar Akun Shiroko" else "Login Akun Shiroko",
-                            style = TextStyle(fontFamily = IosSfPro, color = labelPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(fieldBg)
-                                .padding(3.dp)
-                        ) {
-                            listOf(false to "Login", true to "Daftar").forEach { (reg, title) ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(32.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (authIsRegister == reg) cardBg else Color.Transparent)
-                                        .clickable { authIsRegister = reg },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    BasicText(
-                                        text = title,
-                                        style = TextStyle(
-                                            fontFamily = IosSfPro,
-                                            color = if (authIsRegister == reg) labelPrimary else labelSecondary,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(fieldBg)
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            if (authUser.isEmpty()) BasicText("Username", style = TextStyle(fontFamily = IosSfPro, color = labelSecondary, fontSize = 14.sp))
-                            BasicTextField(
-                                value = authUser,
-                                onValueChange = { authUser = it },
-                                singleLine = true,
-                                textStyle = TextStyle(fontFamily = IosSfPro, color = labelPrimary, fontSize = 14.sp),
-                                cursorBrush = SolidColor(blue),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        if (authIsRegister) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(fieldBg)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                if (authName.isEmpty()) BasicText("Nama tampilan", style = TextStyle(fontFamily = IosSfPro, color = labelSecondary, fontSize = 14.sp))
-                                BasicTextField(
-                                    value = authName,
-                                    onValueChange = { authName = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontFamily = IosSfPro, color = labelPrimary, fontSize = 14.sp),
-                                    cursorBrush = SolidColor(blue),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(fieldBg)
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            if (authPass.isEmpty()) BasicText("Password", style = TextStyle(fontFamily = IosSfPro, color = labelSecondary, fontSize = 14.sp))
-                            BasicTextField(
-                                value = authPass,
-                                onValueChange = { authPass = it },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                textStyle = TextStyle(fontFamily = IosSfPro, color = labelPrimary, fontSize = 14.sp),
-                                cursorBrush = SolidColor(blue),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(fieldBg)
-                                    .clickable(enabled = !authBusy) { showAuthDialog = false },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                BasicText("Batal", style = TextStyle(fontFamily = IosSfPro, color = labelPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(blue)
-                                    .clickable(enabled = !authBusy) {
-                                        scope.launch {
-                                            authBusy = true
-                                            val out = if (authIsRegister) {
-                                                ShirokoRchScript.register(authUser, authPass, authName)
-                                            } else {
-                                                ShirokoRchScript.login(authUser, authPass)
-                                            }
-                                            authBusy = false
-                                            val ok = out.optBoolean("status", false)
-                                            syncMeta()
-                                            if (ok) {
-                                                showAuthDialog = false
-                                                authPass = ""
-                                                showToast("Berhasil masuk sebagai ${authUser.trim()}")
-                                            } else {
-                                                showToast(out.optString("error").ifBlank { "Autentikasi gagal" }, true)
-                                            }
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (authBusy) IosActivityIndicator(color = Color.White, modifier = Modifier.size(16.dp))
-                                else BasicText(
-                                    if (authIsRegister) "Daftar" else "Masuk",
-                                    style = TextStyle(fontFamily = IosSfPro, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
 
         IosToastBanner(
             message = toastMessage,

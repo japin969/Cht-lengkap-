@@ -1,5 +1,6 @@
 package com.jayra.app.ui.chatroom
 
+import com.jayra.app.security.EncryptedMediaHelper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -85,9 +86,9 @@ fun IosAttachmentSheet(
         onVoiceNote, onPoll, onChecklist, onContact
     ) {
         listOf(
-            IosAttachItem(IosAttachIcon.MEDIA, Color(0xFF0A84FF), "Foto & Video", "Maks 300 MB foto • 500 MB video", onPickMedia),
-            IosAttachItem(IosAttachIcon.DOCUMENT, Color(0xFF5E5CE6), "Dokumen", "PDF, ZIP, APK, dll. • Maks 1 GB", onPickDocument),
-            IosAttachItem(IosAttachIcon.AUDIO, Color(0xFFFF375F), "Audio & Musik", "MP3, M4A, WAV • Maks 1 GB", onPickAudio),
+            IosAttachItem(IosAttachIcon.MEDIA, Color(0xFF0A84FF), "Foto & Video", "Maks " + EncryptedMediaHelper.formatFileSize(EncryptedMediaHelper.maxBytesForType("image")) + " foto • " + EncryptedMediaHelper.formatFileSize(EncryptedMediaHelper.maxBytesForType("video")) + " video", onPickMedia),
+            IosAttachItem(IosAttachIcon.DOCUMENT, Color(0xFF5E5CE6), "Dokumen", "PDF, ZIP, APK, dll. • Maks " + EncryptedMediaHelper.formatFileSize(EncryptedMediaHelper.maxBytesForType("file")), onPickDocument),
+            IosAttachItem(IosAttachIcon.AUDIO, Color(0xFFFF375F), "Audio & Musik", "MP3, M4A, WAV • Maks " + EncryptedMediaHelper.formatFileSize(EncryptedMediaHelper.maxBytesForType("audio")), onPickAudio),
             IosAttachItem(IosAttachIcon.VOICE, Color(0xFFFF9F0A), "Pesan Suara (VN)", null, onVoiceNote),
             IosAttachItem(IosAttachIcon.POLL, Color(0xFF32ADE6), "Poling", null, onPoll),
             IosAttachItem(IosAttachIcon.CHECKLIST, Color(0xFFBF5AF2), "Tugas", null, onChecklist),
