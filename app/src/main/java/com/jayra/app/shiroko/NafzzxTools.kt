@@ -6,9 +6,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 const val NAFZZX_BASE_URL = "https://nafzzxdevv.surnxuesk.biz.id"
 const val NAFZZX_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
@@ -55,7 +56,7 @@ class NafzzxTools(
 
     fun generateRandomCredentials(): NafzzxCredentials {
         val randStr = randomBase36(7)                                    // Math.random().toString(36).substring(2, 9)
-        val randNum = (100 + ThreadLocalRandom.current().nextInt(900)).toString() // Math.floor(100 + Math.random() * 900) -> 100..999
+        val randNum = (100 + Random.nextInt(900)).toString() // Math.floor(100 + Math.random() * 900) -> 100..999
         val username = ("vamz_${randStr}_$randNum".lowercase().replace(Regex("[^a-z0-9_]"), "")).take(20)
         val password = "pass_${randomBase36(10)}"                        // Math.random().toString(36).substring(2, 12) -> 10 chars
         return NafzzxCredentials(username, password)
@@ -64,7 +65,7 @@ class NafzzxTools(
     private fun randomBase36(length: Int): String {
         val chars = "0123456789abcdefghijklmnopqrstuvwxyz"
         return buildString {
-            for (i in 0 until length) append(chars[ThreadLocalRandom.current().nextInt(chars.length)])
+            for (i in 0 until length) append(chars[Random.nextInt(chars.length)])
         }
     }
 
@@ -73,7 +74,7 @@ class NafzzxTools(
             val builder = Request.Builder().url(url)
             when (method) {
                 "GET" -> builder.get()
-                "POST" -> builder.post(if (body == null) null else body.toString().toRequestBody(NAFZZX_JSON_MEDIA))
+                "POST" -> builder.post(body!!.toString().toRequestBody(NAFZZX_JSON_MEDIA))
                 else -> throw IllegalArgumentException("unsupported method $method")
             }
             extraHeaders.forEach { (k, v) -> builder.addHeader(k, v) }
@@ -126,7 +127,7 @@ class NafzzxTools(
             throw NafzzxException("Parameter url dan option wajib diisi!")
         }
         val auth = ensureApiKey(customApiKey)
-        val params = HttpUrl.parse("$baseUrl/api/vote")!!.newBuilder()
+        val params = ("$baseUrl/api/vote").toHttpUrl()!!.newBuilder()
             .addQueryParameter("key", auth.apiKey)
             .addQueryParameter("url", url.trim())
             .addQueryParameter("pesan", option.trim())
@@ -140,9 +141,9 @@ class NafzzxTools(
             message = data.optString("message", "").takeIf { it.isNotBlank() }
                 ?: if (status) "Vote berhasil dikirim" else "Gagal mengirim vote",
             data = mapOf(
-                "target_url" to url,
-                "selected_option" to option,
-                "limit" to data.opt("limit") ?: (auth.account?.limit ?: null)
+                "target_url" to url as Any?,
+                "selected_option" to option as Any?,
+                "limit" to (data.opt("limit") ?: (auth.account?.limit ?: null)) as Any?
             ),
             account = auth.account?.let { mapOf("username" to it.username, "apiKey" to it.apiKey) }
         )
@@ -153,7 +154,7 @@ class NafzzxTools(
             throw NafzzxException("Parameter url dan emoji wajib diisi!")
         }
         val auth = ensureApiKey(customApiKey)
-        val params = HttpUrl.parse("$baseUrl/api/rch")!!.newBuilder()
+        val params = ("$baseUrl/api/rch").toHttpUrl()!!.newBuilder()
             .addQueryParameter("key", auth.apiKey)
             .addQueryParameter("url", url.trim())
             .addQueryParameter("reaction", emoji.trim())
@@ -167,9 +168,9 @@ class NafzzxTools(
             message = data.optString("message", "").takeIf { it.isNotBlank() }
                 ?: if (status) "Reaction berhasil dikirim" else "Gagal mengirim reaction",
             data = mapOf(
-                "target_url" to url,
-                "reaction_emoji" to emoji,
-                "limit" to data.opt("limit") ?: (auth.account?.limit ?: null)
+                "target_url" to url as Any?,
+                "reaction_emoji" to emoji as Any?,
+                "limit" to (data.opt("limit") ?: (auth.account?.limit ?: null)) as Any?
             ),
             account = auth.account?.let { mapOf("username" to it.username, "apiKey" to it.apiKey) }
         )
@@ -188,10 +189,10 @@ class NafzzxTools(
             message = data.optString("message", "").takeIf { it.isNotBlank() }
                 ?: if (success) "Berhasil generate akun AM" else "Gagal generate akun AM",
             data = mapOf(
-                "email" to data.optString("email", null),
-                "inboxLink" to data.optString("inboxLink", null),
-                "customOrderId" to customOrderId,
-                "limit" to data.opt("limit") ?: (auth.account?.limit ?: null)
+                "email" to data.optString("email", null) as Any?,
+                "inboxLink" to data.optString("inboxLink", null) as Any?,
+                "customOrderId" to customOrderId as Any?,
+                "limit" to (data.opt("limit") ?: (auth.account?.limit ?: null)) as Any?
             ),
             account = auth.account?.let { mapOf("username" to it.username, "apiKey" to it.apiKey) }
         )

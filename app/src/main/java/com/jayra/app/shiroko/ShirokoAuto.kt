@@ -10,12 +10,14 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
+import kotlin.collections.firstIndexOrNull
 
 const val SHIROKO_BASE_DEFAULT = "https://rch.rapxz.my.id"
 const val SHIROKO_POOL_FILE_NAME = ".shiroko_pool.json"
@@ -91,6 +93,16 @@ class ShirokoAuto(
         return arr
     }
 
+    private fun JSONObject.toMap(): Map<String, Any?> {
+        val map = mutableMapOf<String, Any?>()
+        val keys = keys()
+        while (keys.hasNext()) {
+            val k = keys.nextString()
+            map[k] = this.opt(k)
+        }
+        return map
+    }
+
     suspend fun loadPool(): MutableList<ShirokoAccount> = poolMutex.withLock {
         try {
             val text = poolFile.readText()
@@ -113,7 +125,7 @@ class ShirokoAuto(
         poolFile.setWritable(true, false)
     }
 
-    private suspend fun call(method: String, endpoint: String, body: Map<String, Any>?, token: String?): Map<String, Any?> =
+    private suspend fun call(method: String, endpoint: String, body: Map<String, Any?>?, token: String?): Map<String, Any?> =
         withContext(Dispatchers.IO) {
             val url = "$api$endpoint"
             val builder = Request.Builder().url(url)
@@ -201,7 +213,7 @@ class ShirokoAuto(
             "createdAt" to System.currentTimeMillis()
         )
         pool.add(acc)
-        if (pool.size > maxPool) pool.removeRange(0, pool.size - maxPool)
+        if (pool.size > maxPool) pool.subList(0, pool.size - maxPool).clear()
         savePool(pool)
         println("  + akun baru: @$username")
         return acc
@@ -212,7 +224,7 @@ class ShirokoAuto(
         while (true) {
             for (acc in pool.toList()) {
                 val me = refresh(acc) ?: continue
-                val react = (me["react"] as? Map<*, *>) ?: emptyMap<*, *>()
+                val react = (me["react"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()
                 val unlimited = react["unlimited"] == true
                 val left = (react["left"] as? Number)?.toInt() ?: 0
                 if (unlimited || left >= cost) {
@@ -240,7 +252,7 @@ class ShirokoAuto(
      */
     suspend fun run(kind: String, link: String, rest: String?): Map<String, Any?> {
         val c = cost[kind] ?: throw ShirokoException("kind harus: ${cost.keys.joinToString(", ")}")
-        if (kind.startsWith("vote") && !Regex("^[ab]$", RegexOption.IGNORECASE).matches(rest ?: "")) {
+        if (kind.startsWith("vote") && !Regex("^[ab]$", ignoreCase = true).matches(rest ?: "")) {
             throw ShirokoException("vote butuh a atau b")
         }
         val effectiveRest = rest ?: ""
@@ -270,7 +282,7 @@ class ShirokoAuto(
                         println("   ${if (ok) "✔" else "✖"} $text${if (err != null) " — $err" else ""}")
                     }
                 }
-                val react = (r["react"] as? Map<*, *>) ?: emptyMap<*, *>()
+                val react = (r["react"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()
                 val unlimited = react["unlimited"] == true
                 val left = react["left"]?.toString()
                 val max = react["max"]?.toString()
@@ -292,8 +304,8 @@ class ShirokoAuto(
                     }
                     403 -> {
                         println("  ! @${acc["username"]} diblokir, buang dari pool")
-                        val i = pool.firstIndex { it === acc }
-                        if (i >= 0) pool.removeAt(i)
+                        val i = pool.firstIndexOrNull { it === acc }
+                        if (i != -1) pool.removeAt(i)
                         savePool(pool)
                         continue
                     }
