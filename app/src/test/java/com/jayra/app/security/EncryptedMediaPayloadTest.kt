@@ -37,7 +37,7 @@ class EncryptedMediaPayloadTest {
     @Test
     fun `parses video envelope with default mp4 mime`() {
         val payload = EncryptedMediaHelper.parseMediaPayload(
-            payloadJson(key32, iv12, "https://tmpfiles.org/dl/abc/v.enc", type = "video")
+            payloadJson(key32, iv12, "https://tmpfiles.org/dl/abc/v.enc", type = "video", mime = "")
         )
         assertTrue(payload != null)
         assertEquals("video", payload!!.type)
