@@ -96,25 +96,57 @@ object EncryptedMediaHelper {
         return if (f.exists() && f.length() > 0L) f else null
     }
 
+    private fun jsonStringField(json: String, field: String): String? {
+        val m = Regex(""""$field"\s*:\s*"((?:\\.|[^"\\])*)"""").find(json) ?: return null
+        return m.groupValues[1]
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
+            .replace("\\/", "/")
+    }
+
+    private fun jsonLongField(json: String, field: String): Long? {
+        val m = Regex(""""$field"\s*:\s*(-?\d+)""").find(json) ?: return null
+        return m.groupValues[1].toLongOrNull()
+    }
+
+    private fun decodeBase64Strict(b64: String): ByteArray? = try {
+        java.util.Base64.getDecoder().decode(b64)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
     fun parseMediaPayload(text: String): EncryptedMediaPayload? {
         val t = text.trim()
-        if (!t.startsWith("{\"jayra_media\"") && !t.contains("\"jayra_media\"")) return null
+        if (!t.startsWith("{") || !t.endsWith("}") || !t.contains("\"jayra_media\"")) return null
         return try {
-            val obj = JSONObject(t)
-            if (obj.optInt("jayra_media", 0) != 1) return null
-            val url = obj.optString("url")
-            val key = obj.optString("key")
-            val iv = obj.optString("iv")
+            val marker = jsonLongField(t, "jayra_media") ?: return null
+            if (marker != 1L) return null
+            val url = jsonStringField(t, "url") ?: return null
+            val key = jsonStringField(t, "key") ?: return null
+            val iv = jsonStringField(t, "iv") ?: return null
             if (url.isBlank() || key.isBlank() || iv.isBlank()) return null
+
+            val keyBytes = decodeBase64Strict(key) ?: return null
+            val ivBytes = decodeBase64Strict(iv) ?: return null
+            if (keyBytes.size != 32 || ivBytes.size != 12) return null
+
+            val type = jsonStringField(t, "type")?.takeIf { it.isNotBlank() } ?: "image"
+            val defaultMime = when (type) {
+                "video" -> "video/mp4"
+                "image" -> "image/jpeg"
+                else -> "application/octet-stream"
+            }
+            val mime = jsonStringField(t, "mime")?.takeIf { it.isNotBlank() } ?: defaultMime
+
             EncryptedMediaPayload(
-                type = obj.optString("type", "image"),
+                type = type,
                 url = url,
                 keyBase64 = key,
                 ivBase64 = iv,
-                mime = obj.optString("mime", "application/octet-stream"),
-                fileName = obj.optString("fileName", ""),
-                sizeBytes = obj.optLong("size", 0L),
-                encVersion = obj.optInt("v", 1)
+                mime = mime,
+                fileName = jsonStringField(t, "fileName") ?: "",
+                sizeBytes = jsonLongField(t, "size") ?: 0L,
+                encVersion = jsonLongField(t, "v")?.toInt() ?: 1
             )
         } catch (_: Exception) {
             null
