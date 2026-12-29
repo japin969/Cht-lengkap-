@@ -345,7 +345,7 @@ fun MessageBubble(
                                 }.getOrNull().orEmpty()
                             }
                             val pollVotesState = remember(message.chatId, message.id) {
-                                androidx.compose.runtime.mutableStateOf>>(emptyMap())
+                                androidx.compose.runtime.mutableStateOf<Map<String, List<Int>>>(emptyMap())
                             }
                             androidx.compose.runtime.DisposableEffect(message.chatId, message.id) {
                                 if (message.chatId.isBlank() || message.id.isBlank()) {
@@ -375,7 +375,7 @@ fun MessageBubble(
                             val allowMultiple = !quiz
                             val votesMap = pollVotesState.value
                             val allVotes = remember(votesMap) {
-                                votesMap.flatMap { (voterUid, idxs) ->
+                                votesMap.entries.flatMap { (voterUid, idxs) ->
                                     idxs.map { idx -> com.jayra.app.model.Vote(userId = voterUid, optionIndex = idx) }
                                 }
                             }
