@@ -158,9 +158,9 @@ class NafzzxToolsTest {
             assertEquals("POST", req.method)
             assertEquals("/api/am/generate", req.path)
             assertEquals("application/json", req.getHeader("Content-Type"))
-            val body = JSONObject(req.body?.readUtf8() ?: "")
-            assertEquals("key-am", body.getString("key"))
-            assertEquals("Order-1", body.getString("customOrderId"))
+            val rawBody = req.body?.readUtf8() ?: ""
+            assertTrue(rawBody.contains("\"key\":\"key-am\""))
+            assertTrue(rawBody.contains("\"customOrderId\":\"Order-1\""))
             assertEquals(true, result.status)
             assertEquals("am_account_generate", result.action)
             assertEquals("a@b.c", result.data["email"])
