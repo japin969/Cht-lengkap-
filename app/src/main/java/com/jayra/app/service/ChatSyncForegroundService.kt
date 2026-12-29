@@ -75,18 +75,6 @@ class ChatSyncForegroundService : android.app.Service() {
         }
     }
 
-    val serviceChannel = NotificationChannel(
-                ChatSyncForegroundService.SERVICE_CHANNEL_ID_LOW,
-                "Sinkronisasi latar",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Koneksi realtime dan sinkronisasi pesan."
-                setShowBadge(false)
-            }
-            manager.createNotificationChannel(serviceChannel)
-        }
-    }
-
     private fun startForegroundCompat() {
         val notification = buildNotification()
         val foregroundType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

@@ -2,7 +2,8 @@ package com.jayra.app.util
 
 import android.content.Context
 import android.util.Log
-import com.jayra.app.data.ChatRepository
+import com.jayra.app.di.AppModule
+import com.jayra.app.security.EncryptedMediaHelper
 import com.jayra.app.security.JayraSignalManager
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -10,6 +11,7 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.TimeUnit
 
 /**
@@ -57,11 +59,12 @@ object NotificationContentDecryptor {
         // 1) Local cache: the message may already have been decrypted by a
         //    background sync before the process was killed.
         val cached = try {
-            ChatRepository.currentForUid(appContext, uid)?.getMessagesByRemoteId(messageId)
+            val chatId = chatIdFor(appContext, uid, senderUid, messageId)
+            AppModule.chatRepository.fetchMessageById(chatId, messageId)
         } catch (e: Exception) {
             Log.d(TAG, "Cache lookup gagal: ${e.message}")
             null
-        }?.firstOrNull()
+        }
         val fromCache = cached?.let {
             if (it.text.isNotBlank() && !it.text.startsWith("[Pesan")) {
                 DecryptedMessage(
@@ -120,12 +123,8 @@ object NotificationContentDecryptor {
     }
 
     private fun chatIdFor(appContext: Context, myUid: String, senderUid: String, messageId: String): String {
-        // Chat ids in this app are canonical (`dm_<sorted uids>`); the message
-        // document itself is authoritative, so ask the repository to resolve it
-        // when possible, and fall back to the deterministic DM id.
-        val repo = runCatching { ChatRepository.currentForUid(appContext, myUid) }.getOrNull()
-        val resolved = repo?.resolveChatIdForMessage(myUid, senderUid, messageId)
-        if (!resolved.isNullOrBlank()) return resolved
+        // Chat ids in this app are canonical (`dm_<sorted uids>`); fall back to
+        // the deterministic DM id when no explicit mapping is available.
         return listOf(myUid, senderUid).sorted().joinToString("_", prefix = "dm_")
     }
 

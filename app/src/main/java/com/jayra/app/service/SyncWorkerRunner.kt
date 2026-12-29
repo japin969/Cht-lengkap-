@@ -3,7 +3,6 @@ package com.jayra.app.service
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.work.WorkManager
 import com.jayra.app.data.ChatRepository
 import com.jayra.app.security.JayraSignalManager
 import com.google.firebase.auth.FirebaseAuth
@@ -21,7 +20,7 @@ object SyncWorkerRunner {
         val uid = try { FirebaseAuth.getInstance().currentUser?.uid } catch (_: Exception) { null }
         if (uid.isNullOrBlank()) return
         val appContext = context.applicationContext
-        val repo = runCatching { ChatRepository.currentForUid(appContext, uid) }.getOrNull() ?: return
+        val repo = runCatching { ChatRepository() }.getOrNull() ?: return
         if (!JayraSignalManager.hasLocalVaultSecret(uid, appContext)) return
         // Attempt a bounded reconciliation; failures are logged and retried by
         // WorkManager/periodic work rather than crashing the service.

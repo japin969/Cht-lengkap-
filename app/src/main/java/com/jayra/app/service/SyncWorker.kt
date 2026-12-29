@@ -3,6 +3,7 @@ package com.jayra.app.service
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
+import androidx.work.ListenableWorker.Result
 import androidx.work.WorkerParameters
 import com.jayra.app.data.ChatRepository
 import com.jayra.app.security.JayraSignalManager
@@ -23,7 +24,7 @@ class SyncWorker(
         if (uid.isNullOrBlank()) return Result.success()
         val appContext = applicationContext
         if (!JayraSignalManager.hasLocalVaultSecret(uid, appContext)) return Result.success()
-        val repo = runCatching { ChatRepository.currentForUid(appContext, uid) }.getOrNull() ?: return Result.success()
+        val repo = runCatching { ChatRepository() }.getOrNull() ?: return Result.success()
         return runCatching { repo.resyncAfterVaultUnlock() }
             .fold(
                 onSuccess = {

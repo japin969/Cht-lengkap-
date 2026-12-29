@@ -168,6 +168,7 @@ dependencies {
   implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  implementation(libs.work.runtime)
   implementation(libs.retrofit)
   implementation(libs.timber)
   testImplementation(libs.androidx.compose.ui.test.junit4)
