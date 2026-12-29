@@ -29,7 +29,7 @@ class ShirokoAutoTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.filesDir.resolve(".shiroko_pool.json").deleteFile()
+        context.filesDir.resolve(".shiroko_pool.json").delete()
         server = MockWebServer()
         server.start()
     }
@@ -43,9 +43,9 @@ class ShirokoAutoTest {
         val s = newShiroko()
         for (i in 1..20) {
             val u = s.genUsername()
-            assertTrue("username=$u", u.startsWith("sw"))
-            assertTrue("username=$u len", u.length in 6..20)
-            assertTrue("username=$u charset", Regex("^sw[0-9a-z]+$").matches(u))
+            assertTrue(u.startsWith("sw"), "username=$u")
+            assertTrue(u.length in 6..20, "username=$u len")
+            assertTrue(Regex("^sw[0-9a-z]+$").matches(u), "username=$u charset")
         }
     }
 
@@ -73,14 +73,14 @@ class ShirokoAutoTest {
     fun runValidatesKind() = runBlocking {
         val s = newShiroko()
         val e = assertFailsWith<ShirokoException> { s.run("bogus", "http://x", "") }
-        assertTrue(e.message!! contains "kind harus:")
+        assertTrue(e.message!!.contains("kind harus:"))
     }
 
     @Test
     fun runValidatesVoteRest() = runBlocking {
         val s = newShiroko()
         val e = assertFailsWith<ShirokoException> { s.run("vote", "http://x", "c") }
-        assertTrue(e.message!! contains "vote butuh a atau b")
+        assertTrue(e.message!!.contains("vote butuh a atau b"))
     }
 
     @Test
@@ -95,10 +95,10 @@ class ShirokoAutoTest {
         val req = server.takeRequest()!!
         assertEquals("POST", req.method)
         assertEquals("/auth/login", req.path)
-        assertEquals("application/json", req.header("Content-Type"))
-        assertEquals("web", req.header("X-Shiroko"))
-        assertEquals("application/json", req.header("Accept"))
-        assertNull(req.header("Authorization"))
+        assertEquals("application/json", req.getHeader("Content-Type"))
+        assertEquals("web", req.getHeader("X-Shiroko"))
+        assertEquals("application/json", req.getHeader("Accept"))
+        assertNull(req.getHeader("Authorization"))
         val body = org.json.JSONObject(req.body!!.readUtf8())
         assertEquals("u1", body.getString("username"))
         assertEquals("p1", body.getString("password"))
@@ -118,7 +118,7 @@ class ShirokoAutoTest {
         val req = server.takeRequest()!!
         assertEquals("GET", req.method)
         assertEquals("/me", req.path)
-        assertEquals("Bearer abcd-token", req.header("Authorization"))
+        assertEquals("Bearer abcd-token", req.getHeader("Authorization"))
         assertNotNull(me)
     }
 
@@ -207,7 +207,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun parallelReactionFasterThanSequentialAndComplete() = runBlocking {
+    fun parallelReactionFasterThanSequentialAndComplete() = runBlocking<Unit> {
         val body = """{"token":"t","me":{"username":"u","react":{"left":1,"unlimited":false,"max":5}},
             "sent":1,"total":1,"results":[{"ok":true,"text":"done"}]}"""
         server.dispatcher = object : Dispatcher() {
@@ -233,7 +233,7 @@ class ShirokoAutoTest {
         assertTrue(parallel.all { it.data != null })
 
         // Sequential baseline on a fresh instance with a fresh pool.
-        context.filesDir.resolve(".shiroko_pool.json").deleteFile()
+        context.filesDir.resolve(".shiroko_pool.json").delete()
         val s2 = newShiroko()
         val runner2 = ChannelReactionRunner(s2)
         val seqStart = System.currentTimeMillis()
@@ -242,7 +242,7 @@ class ShirokoAutoTest {
         assertEquals(3, sequential.size)
         assertTrue(sequential.all { it.ok })
         assertTrue(sequentialMs > 500)
-        assertTrue("parallel ($parallelMs ms) should be faster than sequential ($sequentialMs ms)",
-            parallelMs < sequentialMs * 0.8)
+        assertTrue(parallelMs < sequentialMs * 0.8,
+            "parallel ($parallelMs ms) should be faster than sequential ($sequentialMs ms)")
     }
 }

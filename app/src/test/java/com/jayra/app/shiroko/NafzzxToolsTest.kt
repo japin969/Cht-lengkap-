@@ -12,7 +12,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.json.JSONObject
 import kotlin.test.assertFailsWith
-import kotlin.test.assertMatches
 import kotlinx.coroutines.runBlocking
 
 const val NAFZZX_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
@@ -24,9 +23,9 @@ class NafzzxToolsTest {
         val tools = NafzzxTools("https://example.com", OkHttpClient())
         for (i in 1..50) {
             val c = tools.generateRandomCredentials()
-            assertMatches(Regex("^vamz_[a-z0-9_]{7}_\\d{3}$"), c.username)
+            assertTrue(Regex("^vamz_[a-z0-9_]{7}_\\d{3}$").matches(c.username))
             assertTrue(c.username.length <= 20)
-            assertMatches(Regex("^pass_[a-z0-9]{10}$"), c.password)
+            assertTrue(Regex("^pass_[a-z0-9]{10}$").matches(c.password))
             assertEquals(15, c.password.length)
             assertNotEquals("run $i", c.username, tools.generateRandomCredentials().username)
         }
@@ -45,8 +44,8 @@ class NafzzxToolsTest {
             val req = server.takeRequest()!!
             assertEquals("POST", req.method)
             assertEquals("/auth/register", req.path)
-            assertEquals("application/json", req.header("Content-Type"))
-            assertEquals(NAFZZX_UA, req.header("User-Agent"))
+            assertEquals("application/json", req.getHeader("Content-Type"))
+            assertEquals(NAFZZX_UA, req.getHeader("User-Agent"))
             val body = JSONObject(req.body?.readUtf8() ?: "")
             assertEquals("user1", body.getString("username"))
             assertEquals("pass1", body.getString("password"))
@@ -68,7 +67,7 @@ class NafzzxToolsTest {
         val tools = NafzzxTools(server.url("/").toString().removeSuffix("/"), OkHttpClient())
         try {
             val e = assertFailsWith<NafzzxException> { tools.register("u", "p") }
-            assertTrue(e.message.contains("username sudah dipakai"))
+            assertTrue(e.message.orEmpty().contains("username sudah dipakai"))
         } finally {
             server.shutdown()
         }
@@ -86,13 +85,13 @@ class NafzzxToolsTest {
             val result = tools.vote("https://whatsapp.com/channel/123/1", "Opsi 1", "my-api-key")
             val req = server.takeRequest()!!
             assertEquals("GET", req.method)
-            assertTrue(req.path.startsWith("/api/vote?"))
-            assertEquals(NAFZZX_UA, req.header("User-Agent"))
-            assertNull(req.header("Content-Type"))
+            assertTrue(req.path.orEmpty().startsWith("/api/vote?"))
+            assertEquals(NAFZZX_UA, req.getHeader("User-Agent"))
+            assertNull(req.getHeader("Content-Type"))
             // query params
-            assertTrue(req.path.contains("key=my-api-key"))
-            assertTrue(req.path.contains("url="))
-            assertTrue(req.path.contains("pesan=Opsi+1") || req.path.contains("pesan=Opsi%201"))
+            assertTrue(req.path.orEmpty().contains("key=my-api-key"))
+            assertTrue(req.path.orEmpty().contains("url="))
+            assertTrue(req.path.orEmpty().contains("pesan=Opsi+1") || req.path.orEmpty().contains("pesan=Opsi%201"))
             assertEquals(true, result.status)
             assertEquals("channel_polling_vote", result.action)
             assertEquals("Vote berhasil", result.message)
@@ -114,7 +113,7 @@ class NafzzxToolsTest {
     }
 
     @Test
-    fun `react uses /api/rch and returns channel_message_reaction`() = runBlocking {
+    fun `react uses api rch and returns channel_message_reaction`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(MockResponse()
             .setResponseCode(200)
@@ -125,10 +124,10 @@ class NafzzxToolsTest {
             val result = tools.react("https://whatsapp.com/channel/123/1", "🔥", "key-x")
             val req = server.takeRequest()!!
             assertEquals("GET", req.method)
-            assertTrue(req.path.startsWith("/api/rch?"))
-            assertTrue(req.path.contains("key=key-x"))
-            assertTrue(req.path.contains("reaction="))
-            assertEquals(NAFZZX_UA, req.header("User-Agent"))
+            assertTrue(req.path.orEmpty().startsWith("/api/rch?"))
+            assertTrue(req.path.orEmpty().contains("key=key-x"))
+            assertTrue(req.path.orEmpty().contains("reaction="))
+            assertEquals(NAFZZX_UA, req.getHeader("User-Agent"))
             assertEquals(true, result.status)
             assertEquals("channel_message_reaction", result.action)
             assertEquals("Reaction OK", result.message)
@@ -159,7 +158,7 @@ class NafzzxToolsTest {
             val req = server.takeRequest()!!
             assertEquals("POST", req.method)
             assertEquals("/api/am/generate", req.path)
-            assertEquals("application/json", req.header("Content-Type"))
+            assertEquals("application/json", req.getHeader("Content-Type"))
             val body = JSONObject(req.body?.readUtf8() ?: "")
             assertEquals("key-am", body.getString("key"))
             assertEquals("Order-1", body.getString("customOrderId"))
