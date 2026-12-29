@@ -1,13 +1,15 @@
 /**
- * Kotlin Engine & Port dari 3 script WhatsApp Channel Reaction:
+ * Kotlin Engine & Port dari script WhatsApp Channel Reaction:
  * 1. ReactionWhatsAppScript (9cf08f.js) -> https://api-cloud.my.id/tools/rchv2
- * 2. SyraxRchScript         (3ce2cc.js) -> https://rch.syrax.biz.id (updated to live /api/cooldown.php & /api/order.php)
+ * 2. SyraxRchScript         (3ce2cc.js) -> https://rch.syrax.biz.id (/api/cooldown.php & /api/order.php)
+ * 3. NafzzxTools            (shiroko/NafzzxTools.kt) -> https://nafzzxdevv.surnxuesk.biz.id
+ * 4. ShirokoAuto            (shiroko/ShirokoAuto.kt) -> https://rch.rapxz.my.id/api
  *
- * Fitur tambahan:
- * - Isolated in-memory CookieJar per provider + auto-clear cookie saat reset/ganti akun/401
- * - Cooldown tracker (Retry-After / remaining JSON) & circuit breaker (skip HTTP 530/5xx berulang)
- * - Auto-failover antar provider + single-flight Mutex guard
- * - Proxy fallback 9cf08f.js tetap tersedia sebagai opsi opt-in (default false)
+ * Fitur:
+ * - Eksekusi paralel 1-klik lintas provider yang sehat (async + Channel/callback progresif)
+ * - Auto-skip circuit breaker (DNS/530/404/1010 -> 10m; 429 -> sesuai server) agar tidak nembak web mati
+ * - Isolated in-memory CookieJar per provider (tanpa wipe CookieManager/WebStorage global WebView)
+ * - OkHttpClient injection untuk timeout ketat & header browser Shiroko (logika NafzzxTools & ShirokoAuto utuh)
  *
  * Creator: IzzXd
  * Saluran: https://whatsapp.com/channel/0029VbDyL6d9RZAh3JjEM325
@@ -15,15 +17,15 @@
  */
 package com.jayra.app.ui.hub
 
-import android.util.Base64
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.webkit.CookieManager
-import android.webkit.WebStorage
-import android.webkit.WebViewDatabase
+import com.jayra.app.shiroko.NafzzxTools
+import com.jayra.app.shiroko.ShirokoAuto
+import com.jayra.app.shiroko.ShirokoException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
@@ -36,18 +38,20 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.regex.Pattern
 
 internal object RchHttpShared {
@@ -170,6 +174,28 @@ internal object RchHttpShared {
     fun parseJsonOrEmpty(raw: String): JSONObject =
         runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
 
+    fun classifyNetworkError(err: Throwable): String? = when (err) {
+        is UnknownHostException -> "dns"
+        is SocketTimeoutException -> "timeout"
+        is ConnectException -> "connect"
+        else -> {
+            val m = err.message.orEmpty().lowercase(Locale.US)
+            when {
+                "unable to resolve host" in m || "no address associated" in m || "nxdomain" in m -> "dns"
+                "timed out" in m || "timeout" in m -> "timeout"
+                "failed to connect" in m || "connection refused" in m -> "connect"
+                else -> null
+            }
+        }
+    }
+
+    fun friendlyNetworkMessage(kind: String?, fallback: String): String = when (kind) {
+        "dns" -> "Domain tidak ditemukan (DNS offline)"
+        "timeout" -> "Server tidak merespons (timeout)"
+        "connect" -> "Gagal terhubung ke server"
+        else -> fallback
+    }
+
     fun parseRetryAfterSeconds(headerVal: String?): Long? {
         val raw = headerVal?.trim().orEmpty()
         if (raw.isEmpty()) return null
@@ -216,9 +242,9 @@ object ReactionWhatsAppScript {
 
     val QUICK_EMOJIS = listOf(
         "🔥", "😎", "❤️", "😂", "👍", "🙏",
-        "😍", "🎉", "💯", "👏", "🤩", "✨",
-        "💪", "🥳", "😮", "😢", "🤣", "😘",
-        "🥰", "💕", "🤯", "😱", "💥", "⚡"
+        "😍", "🎉", "💯", "👏", "🥰", "✨",
+        "💪", "🙌", "😮", "😢", "🤣", "😘",
+        "🥳", "💕", "🤩", "😱", "💥", "⚡"
     )
 
     private val DEFAULT_HEADERS = mapOf(
@@ -231,6 +257,8 @@ object ReactionWhatsAppScript {
     private val CHANNEL_LINK_REGEX = Regex("whatsapp\\.com/channel/[a-zA-Z0-9_-]+/\\d+")
 
     fun clearCookies() = cookieJar.clear()
+
+    fun hasPostLink(link: String): Boolean = CHANNEL_LINK_REGEX.containsMatchIn(link)
 
     fun extractEmojis(text: String?): List<String> {
         if (text.isNullOrEmpty()) return emptyList()
@@ -295,7 +323,7 @@ object ReactionWhatsAppScript {
         if (cleanLink.isEmpty()) {
             throw IllegalArgumentException("Link channel WhatsApp wajib diisi")
         }
-        if (!CHANNEL_LINK_REGEX.containsMatchIn(cleanLink)) {
+        if (!hasPostLink(cleanLink)) {
             throw IllegalArgumentException("Format link channel tidak valid. Contoh: https://whatsapp.com/channel/0029VbDyL6d9RZAh3JjEM325/1")
         }
 
@@ -309,7 +337,7 @@ object ReactionWhatsAppScript {
         val emojiStr = maxEmojis.joinToString("")
         val targetUrl = "$API_ENDPOINT?link=${URLEncoder.encode(cleanLink, "UTF-8")}&emoji=${URLEncoder.encode(emojiStr, "UTF-8")}"
 
-        val reply = executeGet(targetUrl, DEFAULT_HEADERS, 30_000L, null)
+        val reply = executeGet(targetUrl, DEFAULT_HEADERS, 20_000L, null)
         if (reply.body.isBlank()) {
             throw IOException("Tidak ada respons dari server provider")
         }
@@ -349,14 +377,19 @@ object ReactionWhatsAppScript {
                 put("httpStatus", result.optInt("httpStatus", 200))
                 put("result", result)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (err: Exception) {
             val httpErr = err as? RchHttpShared.HttpStatusException
+            val errKind = RchHttpShared.classifyNetworkError(err)
+            val msg = RchHttpShared.friendlyNetworkMessage(errKind, err.message ?: err.toString())
             JSONObject().apply {
                 put("Creator", RchHttpShared.CREATOR)
                 put("Saluran", RchHttpShared.SALURAN)
                 put("time", "${System.currentTimeMillis() - t0}ms")
                 put("status", false)
-                put("error", err.message ?: err.toString())
+                put("error", msg)
+                if (errKind != null) put("errorKind", errKind)
                 if (httpErr != null) {
                     put("httpStatus", httpErr.statusCode)
                     if (httpErr.retryAfterSec != null) put("retryAfterSec", httpErr.retryAfterSec)
@@ -385,7 +418,7 @@ object ReactionWhatsAppScript {
 
 /**
  * 2) Syrax WhatsApp Channel React & Vote (rch.syrax.biz.id)
- * Diperbarui ke endpoint live hasil pengujian: GET /api/cooldown.php & POST /api/order.php
+ * Endpoint live: GET /api/cooldown.php & POST /api/order.php
  */
 object SyraxRchScript {
     const val BASE_URL = "https://rch.syrax.biz.id"
@@ -414,14 +447,19 @@ object SyraxRchScript {
         err: Throwable,
         httpStatus: Int? = null,
         retryAfterSec: Long? = null
-    ): JSONObject = JSONObject().apply {
-        put("Creator", RchHttpShared.CREATOR)
-        put("Saluran", RchHttpShared.SALURAN)
-        put("time", "${System.currentTimeMillis() - startTime}ms")
-        put("status", false)
-        put("error", err.message ?: err.toString())
-        if (httpStatus != null) put("httpStatus", httpStatus)
-        if (retryAfterSec != null) put("retryAfterSec", retryAfterSec)
+    ): JSONObject {
+        val errKind = RchHttpShared.classifyNetworkError(err)
+        val msg = RchHttpShared.friendlyNetworkMessage(errKind, err.message ?: err.toString())
+        return JSONObject().apply {
+            put("Creator", RchHttpShared.CREATOR)
+            put("Saluran", RchHttpShared.SALURAN)
+            put("time", "${System.currentTimeMillis() - startTime}ms")
+            put("status", false)
+            put("error", msg)
+            if (errKind != null) put("errorKind", errKind)
+            if (httpStatus != null) put("httpStatus", httpStatus)
+            if (retryAfterSec != null) put("retryAfterSec", retryAfterSec)
+        }
     }
 
     suspend fun cooldown(proxyUrl: String? = null): JSONObject = withContext(Dispatchers.IO) {
@@ -434,7 +472,7 @@ object SyraxRchScript {
                 .header("User-Agent", UA)
                 .header("Referer", "$BASE_URL/")
                 .build()
-            RchHttpShared.client(15_000L, RchHttpShared.parseProxyUrl(proxyUrl), cookieJar).newCall(req).execute().use { res ->
+            RchHttpShared.client(12_000L, RchHttpShared.parseProxyUrl(proxyUrl), cookieJar).newCall(req).execute().use { res ->
                 val raw = res.body?.string().orEmpty()
                 val json = RchHttpShared.parseJsonOrEmpty(raw)
                 if (!res.isSuccessful) {
@@ -448,6 +486,8 @@ object SyraxRchScript {
                 if (json.length() > 0) formatSuccess(startTime, json, res.code)
                 else formatSuccess(startTime, JSONObject().put("result", raw), res.code)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (err: Exception) {
             formatError(startTime, err)
         }
@@ -483,13 +523,12 @@ object SyraxRchScript {
             val req = Request.Builder()
                 .url("$BASE_URL/api/order.php")
                 .post(bodyJson.toString().toRequestBody(RchHttpShared.JSON_MEDIA))
-                .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .header("Origin", BASE_URL)
                 .header("Referer", "$BASE_URL/")
                 .header("User-Agent", UA)
                 .build()
-            RchHttpShared.client(20_000L, RchHttpShared.parseProxyUrl(proxyUrl), cookieJar).newCall(req).execute().use { res ->
+            RchHttpShared.client(18_000L, RchHttpShared.parseProxyUrl(proxyUrl), cookieJar).newCall(req).execute().use { res ->
                 val raw = res.body?.string().orEmpty()
                 val data = RchHttpShared.parseJsonOrEmpty(raw)
                 val remaining = data.optLong("remaining", 0L).takeIf { it > 0L }
@@ -500,7 +539,7 @@ object SyraxRchScript {
                     val msg = data.optString("error")
                         .ifBlank { data.optString("message") }
                         .ifBlank {
-                            if (res.code == 429 && remaining != null) "Cooldown aktif (${remaining}d)"
+                            if (res.code == 429 && remaining != null) "Cooldown aktif (${ReactionSaluranEngine.formatShortDuration(remaining)})"
                             else "HTTP ${res.code}"
                         }
                     return@withContext formatError(startTime, IOException(msg), res.code, remaining)
@@ -508,6 +547,8 @@ object SyraxRchScript {
                 if (data.length() > 0) formatSuccess(startTime, data, res.code)
                 else formatSuccess(startTime, JSONObject().put("result", raw), res.code)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (err: Exception) {
             formatError(startTime, err)
         }
@@ -523,7 +564,9 @@ object SyraxRchScript {
 enum class RchProvider(val label: String) {
     AUTO("Auto"),
     API_CLOUD("API-Cloud"),
-    SYRAX("Syrax")
+    SYRAX("Syrax"),
+    NAFZZX("Nafzzx"),
+    SHIROKO("Shiroko")
 }
 
 data class RchProviderHealth(
@@ -538,6 +581,22 @@ data class RchProviderHealth(
     val lastQuotaReset: String? = null
 )
 
+data class RchProviderRunResult(
+    val provider: RchProvider,
+    val success: Boolean,
+    val message: String,
+    val httpStatus: Int? = null,
+    val latencyMs: Long = 0L,
+    val quotaRemaining: Int? = null,
+    val quotaLimit: Int? = null,
+    val rawJson: String = ""
+)
+
+data class RchSkippedProvider(
+    val provider: RchProvider,
+    val reason: String
+)
+
 data class RchExecutionResult(
     val success: Boolean,
     val providerUsed: RchProvider?,
@@ -548,15 +607,77 @@ data class RchExecutionResult(
     val quotaLimit: Int? = null,
     val latencyMs: Long = 0L,
     val attempts: List<String> = emptyList(),
-    val rawJson: String = ""
+    val rawJson: String = "",
+    val providerResults: List<RchProviderRunResult> = emptyList(),
+    val skippedProviders: List<RchSkippedProvider> = emptyList()
 )
 
 object ReactionSaluranEngine {
     const val MIN_REQUEST_INTERVAL_MS = 10_000L
+    private const val DEAD_HOST_SKIP_MS = 600_000L     // 10 menit untuk DNS / 530 / 404 / 1010
+    private const val TRANSIENT_SKIP_MS = 120_000L     // 2 menit setelah 2x timeout / 502-504
 
+    private val healthLock = Any()
     private val healthMap = ConcurrentHashMap<RchProvider, RchProviderHealth>()
     private val inFlightMutex = Mutex()
     private val nextAllowedRequestAtMs = AtomicLong(0L)
+
+    // Client terinjeksi: timeout ketat & header browser agar Shiroko tidak kena Cloudflare 1010
+    // tanpa mengubah 1 baris pun logika NafzzxTools.kt / ShirokoAuto.kt.
+    private val nafzzxClient: OkHttpClient by lazy {
+        RchHttpShared.baseClient.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val shirokoClient: OkHttpClient by lazy {
+        RchHttpShared.baseClient.newBuilder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val orig = chain.request()
+                val b = orig.newBuilder()
+                if (orig.header("User-Agent") == null) {
+                    b.header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                    )
+                }
+                if (orig.header("Accept-Language") == null) {
+                    b.header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+                }
+                if (orig.header("Origin") == null) {
+                    b.header("Origin", "https://rch.rapxz.my.id")
+                }
+                if (orig.header("Referer") == null) {
+                    b.header("Referer", "https://rch.rapxz.my.id/")
+                }
+                chain.proceed(b.build())
+            }
+            .build()
+    }
+
+    private val nafzzxTools: NafzzxTools by lazy { NafzzxTools(client = nafzzxClient) }
+    private val shirokoLock = Any()
+    @Volatile
+    private var shirokoInstance: ShirokoAuto? = null
+
+    private fun getShiroko(context: Context): ShirokoAuto {
+        val appCtx = context.applicationContext
+        return shirokoInstance ?: synchronized(shirokoLock) {
+            shirokoInstance ?: ShirokoAuto(context = appCtx, client = shirokoClient).also { shirokoInstance = it }
+        }
+    }
+
+    internal fun formatShortDuration(sec: Long): String = when {
+        sec <= 0L -> "0d"
+        sec >= 3600L -> "${sec / 3600L}j ${(sec % 3600L) / 60L}m"
+        sec >= 60L -> "${sec / 60L}m ${sec % 60L}d"
+        else -> "${sec}d"
+    }
 
     fun localCooldownRemainingSec(nowMs: Long = System.currentTimeMillis()): Long {
         val diff = nextAllowedRequestAtMs.get() - nowMs
@@ -571,44 +692,45 @@ object ReactionSaluranEngine {
         healthMap[provider] ?: RchProviderHealth(provider)
 
     fun getAllHealth(): Map<RchProvider, RchProviderHealth> =
-        listOf(RchProvider.API_CLOUD, RchProvider.SYRAX)
+        listOf(RchProvider.API_CLOUD, RchProvider.SYRAX, RchProvider.NAFZZX, RchProvider.SHIROKO)
             .associateWith { getHealth(it) }
+
+    fun candidateProviders(isVote: Boolean): List<RchProvider> = if (isVote) {
+        listOf(RchProvider.SYRAX, RchProvider.NAFZZX, RchProvider.SHIROKO)
+    } else {
+        listOf(RchProvider.API_CLOUD, RchProvider.SYRAX, RchProvider.NAFZZX, RchProvider.SHIROKO)
+    }
+
+    private fun skipReason(provider: RchProvider, nowMs: Long): String? {
+        val h = getHealth(provider)
+        if (h.circuitOpenUntilMs > nowMs) {
+            val remSec = ((h.circuitOpenUntilMs - nowMs) + 999L) / 1000L
+            return "${h.lastStatus} • cek ulang ${formatShortDuration(remSec)}"
+        }
+        if (h.cooldownUntilMs > nowMs) {
+            val remSec = ((h.cooldownUntilMs - nowMs) + 999L) / 1000L
+            return "Cooldown ${formatShortDuration(remSec)}"
+        }
+        return null
+    }
+
+    fun providerAvailability(
+        isVote: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<List<RchProvider>, List<RchSkippedProvider>> {
+        val active = mutableListOf<RchProvider>()
+        val skipped = mutableListOf<RchSkippedProvider>()
+        for (p in candidateProviders(isVote)) {
+            val reason = skipReason(p, nowMs)
+            if (reason != null) skipped += RchSkippedProvider(p, reason)
+            else active += p
+        }
+        return active to skipped
+    }
 
     fun totalCookieCount(): Int =
         ReactionWhatsAppScript.cookieJar.count() +
             SyraxRchScript.cookieJar.count()
-
-    private val REACTION_ORIGINS = listOf(
-        "https://reaction-whatsaap.vercel.app",
-        "https://api-cloud.my.id",
-        "https://rch.syrax.biz.id"
-    )
-
-    private fun runOnMainSafe(block: () -> Unit) {
-        try {
-            val mainLooper = Looper.getMainLooper()
-            if (mainLooper == null || Looper.myLooper() == mainLooper) {
-                block()
-            } else {
-                Handler(mainLooper).post {
-                    try {
-                        block()
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun clearWebViewFormAndAuth(context: Context) {
-        runCatching {
-            val db = WebViewDatabase.getInstance(context)
-            db.clearFormData()
-            db.clearHttpAuthUsernamePassword()
-        }
-    }
 
     fun evictIdleConnections() {
         runCatching { RchHttpShared.baseClient.connectionPool.evictAll() }
@@ -621,38 +743,47 @@ object ReactionSaluranEngine {
     }
 
     /**
-     * Pembersihan otomatis di belakang layar (tanpa klik UI & tidak bergantung Context):
-     * seluruh cookie WebView, WebStorage (localStorage/IndexedDB/WebSQL),
-     * serta form/auth history WebViewDatabase bila Context tersedia.
+     * Dipertahankan agar pemanggil lama tetap kompatibel.
+     * Sengaja tidak menghapus CookieManager/WebStorage global karena
+     * akan ikut menghapus sesi WebView di layar lain.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun clearReactionOriginsData(context: Context? = null) {
-        val appCtx = context?.applicationContext
-        runOnMainSafe {
-            runCatching {
-                val cm = CookieManager.getInstance()
-                cm.removeAllCookies(null)
-                cm.flush()
-            }
-            runCatching { WebStorage.getInstance().deleteAllData() }
-            if (appCtx != null) {
-                clearWebViewFormAndAuth(appCtx)
-            }
-        }
+        // No-op: cookie Reaction Saluran diisolasi di OkHttp SessionCookieJar.
     }
 
-    /**
-     * Pembersihan penuh (tombol Reset / Hapus Cookie & Histori):
-     * OkHttp jars, connection pool, semua cookie WebView, seluruh WebStorage, & WebViewDatabase.
-     */
     fun clearAllBrowserAndSessionData(context: Context? = null) {
         clearAllCookies()
         clearReactionOriginsData(context)
     }
 
     fun resetCircuitBreakers() {
-        healthMap.replaceAll { _, h ->
-            h.copy(consecutiveFailures = 0, circuitOpenUntilMs = 0L, lastStatus = "Siap")
+        synchronized(healthLock) {
+            healthMap.replaceAll { _, h ->
+                h.copy(
+                    consecutiveFailures = 0,
+                    circuitOpenUntilMs = 0L,
+                    cooldownUntilMs = 0L,
+                    lastStatus = "Siap"
+                )
+            }
         }
+    }
+
+    private fun extractQuota(json: JSONObject): Triple<Int?, Int?, String?> {
+        val quotaObj = json.optJSONObject("result")?.optJSONObject("quota")
+            ?: json.optJSONObject("quota")
+            ?: return Triple(null, null, null)
+        val rem = if (!quotaObj.isNull("remaining")) {
+            (quotaObj.opt("remaining") as? Number)?.toInt()
+        } else null
+        val lim = if (!quotaObj.isNull("limit")) {
+            (quotaObj.opt("limit") as? Number)?.toInt()
+        } else null
+        val reset = if (!quotaObj.isNull("reset")) {
+            quotaObj.optString("reset").takeIf { it.isNotBlank() }
+        } else null
+        return Triple(rem, lim, reset)
     }
 
     private fun updateHealthFromResponse(
@@ -661,63 +792,91 @@ object ReactionSaluranEngine {
         latencyMs: Long
     ) {
         val now = System.currentTimeMillis()
-        val prev = getHealth(provider)
         val ok = json.optBoolean("status", false)
         val httpStatus = json.optInt("httpStatus", 0).takeIf { it > 0 }
+        val errorKind = json.optString("errorKind")
+        val errText = json.optString("error").lowercase(Locale.US)
         val retryAfterSec = json.optLong("retryAfterSec", 0L).takeIf { it > 0L }
             ?: json.optLong("remaining", 0L).takeIf { it > 0L && httpStatus == 429 }
+        val (rawRem, rawLim, rawReset) = extractQuota(json)
+        val isCloudflareBan = httpStatus == 403 && ("1010" in errText || "cloudflare" in errText || "access denied" in errText)
+        val isDeadHost = errorKind == "dns" || httpStatus == 530 || httpStatus == 404 || isCloudflareBan
+        val isQuotaExhausted = !ok && (rawRem == 0 || "quota" in errText || "kuota" in errText || "limit harian" in errText)
 
-        val quotaObj = json.optJSONObject("result")?.optJSONObject("quota")
-            ?: json.optJSONObject("quota")
-        val qRem = quotaObj?.let { if (it.has("remaining")) it.optInt("remaining") else null } ?: prev.lastQuotaRemaining
-        val qLim = quotaObj?.let { if (it.has("limit")) it.optInt("limit") else null } ?: prev.lastQuotaLimit
-        val qReset = quotaObj?.optString("reset")?.takeIf { it.isNotBlank() } ?: prev.lastQuotaReset
+        synchronized(healthLock) {
+            val prev = getHealth(provider)
+            val qRem = rawRem ?: prev.lastQuotaRemaining
+            val qLim = rawLim ?: prev.lastQuotaLimit
+            val qReset = rawReset ?: prev.lastQuotaReset
 
-        val updated = when {
-            ok -> prev.copy(
-                consecutiveFailures = 0,
-                circuitOpenUntilMs = 0L,
-                lastLatencyMs = latencyMs,
-                lastStatus = "Aktif",
-                lastQuotaRemaining = qRem,
-                lastQuotaLimit = qLim,
-                lastQuotaReset = qReset
-            )
-            httpStatus == 429 -> {
-                val waitSec = retryAfterSec ?: 30L
-                prev.copy(
-                    cooldownUntilMs = now + waitSec * 1000L,
+            val updated = when {
+                ok -> prev.copy(
+                    consecutiveFailures = 0,
+                    circuitOpenUntilMs = 0L,
+                    cooldownUntilMs = 0L,
                     lastLatencyMs = latencyMs,
-                    lastStatus = "Cooldown ${waitSec}d",
+                    lastStatus = "Aktif",
+                    lastQuotaRemaining = qRem,
+                    lastQuotaLimit = qLim,
+                    lastQuotaReset = qReset
+                )
+                httpStatus == 429 || isQuotaExhausted -> {
+                    val waitSec = retryAfterSec ?: if (isQuotaExhausted) 600L else 30L
+                    prev.copy(
+                        cooldownUntilMs = now + waitSec * 1000L,
+                        lastLatencyMs = latencyMs,
+                        lastStatus = if (isQuotaExhausted) "Kuota habis" else "Cooldown ${formatShortDuration(waitSec)}",
+                        lastQuotaRemaining = qRem,
+                        lastQuotaLimit = qLim,
+                        lastQuotaReset = qReset
+                    )
+                }
+                isDeadHost -> {
+                    val label = when {
+                        errorKind == "dns" -> "DNS offline"
+                        httpStatus == 530 -> "Tunnel offline (530)"
+                        isCloudflareBan -> "Diblokir (403)"
+                        else -> "HTTP $httpStatus"
+                    }
+                    prev.copy(
+                        consecutiveFailures = prev.consecutiveFailures + 1,
+                        circuitOpenUntilMs = now + DEAD_HOST_SKIP_MS,
+                        lastLatencyMs = latencyMs,
+                        lastStatus = label,
+                        lastQuotaRemaining = qRem,
+                        lastQuotaLimit = qLim,
+                        lastQuotaReset = qReset
+                    )
+                }
+                httpStatus == 502 || httpStatus == 503 || httpStatus == 504 ||
+                    errorKind == "timeout" || errorKind == "connect" || httpStatus == null -> {
+                    val fails = prev.consecutiveFailures + 1
+                    val openCircuit = fails >= 2
+                    prev.copy(
+                        consecutiveFailures = fails,
+                        circuitOpenUntilMs = if (openCircuit) now + TRANSIENT_SKIP_MS else prev.circuitOpenUntilMs,
+                        lastLatencyMs = latencyMs,
+                        lastStatus = when {
+                            httpStatus != null -> "HTTP $httpStatus"
+                            errorKind == "timeout" -> "Timeout"
+                            errorKind == "connect" -> "Koneksi gagal"
+                            else -> "Gagal"
+                        },
+                        lastQuotaRemaining = qRem,
+                        lastQuotaLimit = qLim,
+                        lastQuotaReset = qReset
+                    )
+                }
+                else -> prev.copy(
+                    lastLatencyMs = latencyMs,
+                    lastStatus = "HTTP $httpStatus",
                     lastQuotaRemaining = qRem,
                     lastQuotaLimit = qLim,
                     lastQuotaReset = qReset
                 )
             }
-            httpStatus == 530 || httpStatus == 502 || httpStatus == 503 || httpStatus == 504 || httpStatus == 404 || httpStatus == null -> {
-                val fails = prev.consecutiveFailures + 1
-                val isDeadEndpoint = httpStatus == 530 || httpStatus == 404
-                val openCircuit = isDeadEndpoint || fails >= 2
-                val openDurationMs = if (isDeadEndpoint) 600_000L else 60_000L
-                prev.copy(
-                    consecutiveFailures = fails,
-                    circuitOpenUntilMs = if (openCircuit) now + openDurationMs else prev.circuitOpenUntilMs,
-                    lastLatencyMs = latencyMs,
-                    lastStatus = if (httpStatus != null) "HTTP $httpStatus" else "Koneksi gagal",
-                    lastQuotaRemaining = qRem,
-                    lastQuotaLimit = qLim,
-                    lastQuotaReset = qReset
-                )
-            }
-            else -> prev.copy(
-                lastLatencyMs = latencyMs,
-                lastStatus = "HTTP $httpStatus",
-                lastQuotaRemaining = qRem,
-                lastQuotaLimit = qLim,
-                lastQuotaReset = qReset
-            )
+            healthMap[provider] = updated
         }
-        healthMap[provider] = updated
     }
 
     suspend fun refreshSyraxCooldown(): Long {
@@ -727,12 +886,14 @@ object ReactionSaluranEngine {
             val latency = System.currentTimeMillis() - t0
             val rem = json.optLong("remaining", 0L).coerceAtLeast(0L)
             if (json.optBoolean("status", false) && rem > 0L) {
-                val prev = getHealth(RchProvider.SYRAX)
-                healthMap[RchProvider.SYRAX] = prev.copy(
-                    cooldownUntilMs = System.currentTimeMillis() + rem * 1000L,
-                    lastLatencyMs = latency,
-                    lastStatus = "Cooldown ${rem}d"
-                )
+                synchronized(healthLock) {
+                    val prev = getHealth(RchProvider.SYRAX)
+                    healthMap[RchProvider.SYRAX] = prev.copy(
+                        cooldownUntilMs = System.currentTimeMillis() + rem * 1000L,
+                        lastLatencyMs = latency,
+                        lastStatus = "Cooldown ${formatShortDuration(rem)}"
+                    )
+                }
             } else {
                 updateHealthFromResponse(RchProvider.SYRAX, json, latency)
             }
@@ -743,12 +904,189 @@ object ReactionSaluranEngine {
         }
     }
 
+    private fun anyToJson(value: Any?): Any = when (value) {
+        null, JSONObject.NULL -> JSONObject.NULL
+        is Map<*, *> -> JSONObject().also { obj ->
+            value.forEach { (k, v) -> if (k != null) obj.put(k.toString(), anyToJson(v)) }
+        }
+        is List<*> -> JSONArray().also { arr ->
+            value.forEach { arr.put(anyToJson(it)) }
+        }
+        is Boolean, is Number, is String -> value
+        else -> value.toString()
+    }
+
+    private suspend fun runNafzzx(isVote: Boolean, cleanUrl: String, value: String): JSONObject {
+        val t0 = System.currentTimeMillis()
+        return try {
+            val res = if (isVote) {
+                nafzzxTools.vote(cleanUrl, value.trim())
+            } else {
+                val emojis = ReactionWhatsAppScript.extractEmojis(value).joinToString("").ifBlank { value.trim() }
+                nafzzxTools.react(cleanUrl, emojis)
+            }
+            val limitVal = res.data["limit"]
+            val limitInt = (limitVal as? Number)?.toInt() ?: (limitVal as? String)?.toIntOrNull()
+            JSONObject().apply {
+                put("status", res.status)
+                if (res.status) put("httpStatus", 200)
+                put("message", res.message)
+                put("action", res.action)
+                put("time", "${System.currentTimeMillis() - t0}ms")
+                if (!res.status) put("error", res.message)
+                if (limitInt != null) {
+                    put("quota", JSONObject().put("remaining", limitInt))
+                }
+                res.account?.get("username")?.let { put("username", it.toString()) }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Exception) {
+            val errKind = RchHttpShared.classifyNetworkError(err)
+            val msg = RchHttpShared.friendlyNetworkMessage(errKind, err.message ?: err.javaClass.simpleName)
+            JSONObject().apply {
+                put("status", false)
+                put("error", msg)
+                if (errKind != null) put("errorKind", errKind)
+                put("time", "${System.currentTimeMillis() - t0}ms")
+            }
+        }
+    }
+
+    private suspend fun runShiroko(
+        isVote: Boolean,
+        cleanUrl: String,
+        value: String,
+        context: Context?
+    ): JSONObject {
+        val t0 = System.currentTimeMillis()
+        if (context == null) {
+            return JSONObject().apply {
+                put("status", false)
+                put("error", "Context aplikasi tidak tersedia untuk pool Shiroko")
+                put("time", "${System.currentTimeMillis() - t0}ms")
+            }
+        }
+        return try {
+            val shiroko = getShiroko(context)
+            val kind = if (isVote) "vote" else "react"
+            val trimmed = value.trim()
+            val rest = if (isVote) {
+                when (val raw = trimmed.lowercase(Locale.US)) {
+                    "1" -> "a"
+                    "2" -> "b"
+                    else -> raw
+                }
+            } else {
+                val emojis = ReactionWhatsAppScript.extractEmojis(value)
+                if (emojis.isNotEmpty()) emojis.joinToString(" ") else trimmed
+            }
+            val r = shiroko.run(kind, cleanUrl, rest)
+            val sent = (r["sent"] as? Number)?.toInt()
+            val total = (r["total"] as? Number)?.toInt()
+            val ok = if (sent != null) sent > 0 else true
+            val firstErr = (r["results"] as? List<*>)
+                ?.mapNotNull { it as? Map<*, *> }
+                ?.firstOrNull { it["ok"] != true }
+                ?.get("err")?.toString()
+                ?.takeIf { it.isNotBlank() }
+            val reactMap = r["react"] as? Map<*, *>
+            val unlimited = reactMap?.get("unlimited") == true
+            val leftInt = (reactMap?.get("left") as? Number)?.toInt()
+            val maxInt = (reactMap?.get("max") as? Number)?.toInt()
+            val mappedNote = if (isVote && trimmed in setOf("1", "2")) " [opsi $trimmed→$rest]" else ""
+            val msg = when {
+                ok && sent != null && total != null -> "Terkirim $sent/$total via Shiroko$mappedNote" +
+                    if (unlimited) " (unlimited)" else if (leftInt != null && maxInt != null) " (sisa $leftInt/$maxInt)" else ""
+                ok -> if (isVote) "Vote terkirim via Shiroko$mappedNote" else "Reaction terkirim via Shiroko"
+                else -> firstErr ?: "Shiroko gagal mengirim (${sent ?: 0}/${total ?: 0})"
+            }
+            JSONObject().apply {
+                put("status", ok)
+                put("httpStatus", 200)
+                put("message", msg)
+                if (!ok) put("error", msg)
+                put("time", "${System.currentTimeMillis() - t0}ms")
+                put("result", anyToJson(r))
+                if (!unlimited && leftInt != null) {
+                    val q = JSONObject().put("remaining", leftInt)
+                    if (maxInt != null) q.put("limit", maxInt)
+                    put("quota", q)
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: ShirokoException) {
+            JSONObject().apply {
+                put("status", false)
+                put("error", e.message ?: "Shiroko error")
+                if (e.status != null) put("httpStatus", e.status)
+                put("time", "${System.currentTimeMillis() - t0}ms")
+                if (e.data != null) put("data", anyToJson(e.data))
+            }
+        } catch (err: Exception) {
+            val errKind = RchHttpShared.classifyNetworkError(err)
+            val msg = RchHttpShared.friendlyNetworkMessage(errKind, err.message ?: err.javaClass.simpleName)
+            JSONObject().apply {
+                put("status", false)
+                put("error", msg)
+                if (errKind != null) put("errorKind", errKind)
+                put("time", "${System.currentTimeMillis() - t0}ms")
+            }
+        }
+    }
+
+    private suspend fun executeSingleProvider(
+        provider: RchProvider,
+        isVote: Boolean,
+        cleanUrl: String,
+        value: String,
+        context: Context?
+    ): RchProviderRunResult {
+        val t0 = System.currentTimeMillis()
+        val json = when (provider) {
+            RchProvider.API_CLOUD -> ReactionWhatsAppScript.react(cleanUrl, value)
+            RchProvider.SYRAX -> if (isVote) SyraxRchScript.vote(cleanUrl, value) else SyraxRchScript.react(cleanUrl, value)
+            RchProvider.NAFZZX -> runNafzzx(isVote, cleanUrl, value)
+            RchProvider.SHIROKO -> runShiroko(isVote, cleanUrl, value, context)
+            RchProvider.AUTO -> return RchProviderRunResult(
+                provider = RchProvider.AUTO,
+                success = false,
+                message = "Provider tidak valid"
+            )
+        }
+        val latency = System.currentTimeMillis() - t0
+        updateHealthFromResponse(provider, json, latency)
+        val ok = json.optBoolean("status", false)
+        val httpStatus = json.optInt("httpStatus", 0).takeIf { it > 0 }
+        val (qRem, qLim, _) = extractQuota(json)
+        val msg = if (ok) {
+            json.optString("message")
+                .ifBlank { if (isVote) "Vote terkirim via ${provider.label}" else "Reaction terkirim via ${provider.label}" }
+        } else {
+            json.optString("error")
+                .ifBlank { json.optString("message") }
+                .ifBlank { "Gagal memproses permintaan" }
+        }
+        return RchProviderRunResult(
+            provider = provider,
+            success = ok,
+            message = msg,
+            httpStatus = httpStatus,
+            latencyMs = latency,
+            quotaRemaining = qRem,
+            quotaLimit = qLim,
+            rawJson = json.toString(2)
+        )
+    }
+
     suspend fun execute(
-        selectedProvider: RchProvider,
+        selectedProvider: RchProvider = RchProvider.AUTO,
         isVote: Boolean,
         channelUrl: String,
         value: String,
-        context: Context? = null
+        context: Context? = null,
+        onProviderUpdate: ((RchProviderRunResult) -> Unit)? = null
     ): RchExecutionResult {
         if (!inFlightMutex.tryLock()) {
             return RchExecutionResult(
@@ -760,11 +1098,11 @@ object ReactionSaluranEngine {
         var didSendRequest = false
         try {
             val cleanUrl = ReactionWhatsAppScript.normalizeChannelLink(channelUrl)
-            if (cleanUrl.isBlank() || !cleanUrl.contains("whatsapp.com/channel/")) {
+            if (cleanUrl.isBlank() || !ReactionWhatsAppScript.hasPostLink(cleanUrl)) {
                 return RchExecutionResult(
                     success = false,
                     providerUsed = null,
-                    message = "Link postingan Saluran WhatsApp tidak valid"
+                    message = "Format link postingan tidak valid. Contoh: https://whatsapp.com/channel/.../123"
                 )
             }
             if (value.isBlank()) {
@@ -779,7 +1117,7 @@ object ReactionSaluranEngine {
                 return RchExecutionResult(
                     success = false,
                     providerUsed = RchProvider.API_CLOUD,
-                    message = "API-Cloud hanya mendukung Reaction. Pilih Syrax atau Auto untuk Vote."
+                    message = "API-Cloud hanya mendukung Reaction."
                 )
             }
 
@@ -793,97 +1131,105 @@ object ReactionSaluranEngine {
                 )
             }
 
-            didSendRequest = true
-            val baseCandidates = when (selectedProvider) {
-                RchProvider.AUTO -> if (isVote) listOf(RchProvider.SYRAX)
-                else listOf(RchProvider.API_CLOUD, RchProvider.SYRAX)
-                else -> listOf(selectedProvider)
-            }
-
-            val now = System.currentTimeMillis()
-            val attempts = mutableListOf<String>()
-            var lastJson = JSONObject()
-            var lastProvider: RchProvider? = null
-            var lastHttp: Int? = null
-            var bestCooldownSec = 0L
-            var lastMessage = "Semua provider sedang tidak tersedia"
-
-            val ordered = if (selectedProvider == RchProvider.AUTO) {
-                val ready = baseCandidates.filter { p ->
-                    val h = getHealth(p)
-                    h.circuitOpenUntilMs <= now && h.cooldownUntilMs <= now
-                }
-                if (ready.isNotEmpty()) {
-                    baseCandidates.filter { it !in ready }.forEach { p ->
-                        val h = getHealth(p)
-                        val waitSec = ((maxOf(h.circuitOpenUntilMs, h.cooldownUntilMs) - now) / 1000L).coerceAtLeast(1L)
-                        attempts.add("${p.label}: dilewati (${h.lastStatus}, ~${waitSec}d)")
-                    }
-                    ready
-                } else {
-                    baseCandidates.sortedBy {
-                        val h = getHealth(it)
-                        maxOf(h.circuitOpenUntilMs, h.cooldownUntilMs)
-                    }
-                }
+            val nowMs = System.currentTimeMillis()
+            val (activeTargets, skipped) = if (selectedProvider == RchProvider.AUTO) {
+                providerAvailability(isVote, nowMs)
             } else {
-                baseCandidates
+                listOf(selectedProvider) to emptyList()
             }
 
-            for (provider in ordered) {
-                val t0 = System.currentTimeMillis()
-                val json = when (provider) {
-                    RchProvider.API_CLOUD -> ReactionWhatsAppScript.react(cleanUrl, value)
-                    RchProvider.SYRAX -> if (isVote) SyraxRchScript.vote(cleanUrl, value) else SyraxRchScript.react(cleanUrl, value)
-                    RchProvider.AUTO -> continue
-                }
-                val latency = System.currentTimeMillis() - t0
-                updateHealthFromResponse(provider, json, latency)
-                val h = getHealth(provider)
-                lastJson = json
-                lastProvider = provider
-                lastHttp = json.optInt("httpStatus", 0).takeIf { it > 0 }
+            if (activeTargets.isEmpty()) {
+                val bestCd = skipped.maxOfOrNull {
+                    val h = getHealth(it.provider)
+                    ((maxOf(h.cooldownUntilMs, h.circuitOpenUntilMs) - nowMs) / 1000L).coerceAtLeast(0L)
+                } ?: 0L
+                return RchExecutionResult(
+                    success = false,
+                    providerUsed = null,
+                    message = "Belum ada provider siap (${skipped.joinToString(" • ") { "${it.provider.label}: ${it.reason}" }})",
+                    cooldownRemainingSec = bestCd,
+                    skippedProviders = skipped
+                )
+            }
 
-                if (json.optBoolean("status", false)) {
-                    attempts.add("${provider.label}: OK (${latency}ms)")
-                    val okMsg = json.optString("message")
-                        .ifBlank { if (isVote) "Vote terkirim via ${provider.label}" else "Reaction terkirim via ${provider.label}" }
-                    return RchExecutionResult(
-                        success = true,
-                        providerUsed = provider,
-                        message = okMsg,
-                        httpStatus = lastHttp,
-                        quotaRemaining = h.lastQuotaRemaining,
-                        quotaLimit = h.lastQuotaLimit,
-                        latencyMs = latency,
-                        attempts = attempts,
-                        rawJson = json.toString(2)
+            didSendRequest = true
+            val tBatchStart = System.currentTimeMillis()
+            val providerResults = coroutineScope {
+                activeTargets.map { provider ->
+                    async(Dispatchers.IO) {
+                        val r = executeSingleProvider(provider, isVote, cleanUrl, value, context)
+                        onProviderUpdate?.invoke(r)
+                        r
+                    }
+                }.awaitAll()
+            }
+            val totalLatencyMs = System.currentTimeMillis() - tBatchStart
+
+            val successList = providerResults.filter { it.success }
+            val anySuccess = successList.isNotEmpty()
+            val primary = successList.firstOrNull() ?: providerResults.firstOrNull()
+
+            val summaryMsg = when {
+                providerResults.size == 1 && primary != null && skipped.isEmpty() -> primary.message
+                anySuccess -> "${successList.size}/${providerResults.size} provider aktif berhasil (${successList.joinToString(", ") { it.provider.label }})"
+                else -> "Semua provider aktif gagal (${providerResults.size}/${providerResults.size}): ${primary?.message ?: "Tidak tersedia"}"
+            }
+
+            val attempts = buildList {
+                providerResults.forEach { r ->
+                    val tag = if (r.success) "OK" else r.message
+                    val http = r.httpStatus?.let { " [HTTP $it]" }.orEmpty()
+                    add("${r.provider.label}: $tag$http (${r.latencyMs}ms)")
+                }
+                skipped.forEach { s ->
+                    add("${s.provider.label}: dilewati (${s.reason})")
+                }
+            }
+
+            val combinedJson = JSONObject()
+            for (r in providerResults) {
+                val parsed = RchHttpShared.parseJsonOrEmpty(r.rawJson)
+                if (parsed.length() > 0) {
+                    combinedJson.put(r.provider.label, parsed)
+                } else {
+                    combinedJson.put(
+                        r.provider.label,
+                        JSONObject()
+                            .put("status", r.success)
+                            .put("message", r.message)
+                            .put("latencyMs", r.latencyMs)
+                            .apply { if (r.httpStatus != null) put("httpStatus", r.httpStatus) }
                     )
                 }
-
-                val errMsg = json.optString("error").ifBlank { "Gagal memproses permintaan" }
-                attempts.add("${provider.label}: $errMsg (${latency}ms)")
-                lastMessage = errMsg
-                val cdSec = ((h.cooldownUntilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-                if (cdSec > bestCooldownSec) bestCooldownSec = cdSec
+            }
+            if (skipped.isNotEmpty()) {
+                val skipObj = JSONObject()
+                skipped.forEach { skipObj.put(it.provider.label, it.reason) }
+                combinedJson.put("_dilewati", skipObj)
             }
 
-            val finalHealth = lastProvider?.let { getHealth(it) }
+            val bestCooldownSec = if (anySuccess) 0L else providerResults.maxOfOrNull { r ->
+                val h = getHealth(r.provider)
+                ((h.cooldownUntilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+            } ?: 0L
+
             return RchExecutionResult(
-                success = false,
-                providerUsed = lastProvider,
-                message = lastMessage,
-                httpStatus = lastHttp,
+                success = anySuccess,
+                providerUsed = primary?.provider,
+                message = summaryMsg,
+                httpStatus = primary?.httpStatus,
                 cooldownRemainingSec = bestCooldownSec,
-                quotaRemaining = finalHealth?.lastQuotaRemaining,
-                quotaLimit = finalHealth?.lastQuotaLimit,
+                quotaRemaining = primary?.quotaRemaining,
+                quotaLimit = primary?.quotaLimit,
+                latencyMs = totalLatencyMs,
                 attempts = attempts,
-                rawJson = if (lastJson.length() > 0) lastJson.toString(2) else ""
+                rawJson = if (combinedJson.length() > 0) combinedJson.toString(2) else "",
+                providerResults = providerResults,
+                skippedProviders = skipped
             )
         } finally {
             if (didSendRequest) {
                 clearAllCookies()
-                clearReactionOriginsData(context)
                 nextAllowedRequestAtMs.set(System.currentTimeMillis() + MIN_REQUEST_INTERVAL_MS)
             }
             inFlightMutex.unlock()

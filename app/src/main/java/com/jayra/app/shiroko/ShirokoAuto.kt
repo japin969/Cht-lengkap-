@@ -92,14 +92,29 @@ class ShirokoAuto(
         return arr
     }
 
-    private fun JSONObject.toMap(): Map<String, Any?> {
+    private fun unwrapJson(value: Any?): Any? = when (value) {
+        null, JSONObject.NULL -> null
+        is JSONObject -> value.toMap()
+        is JSONArray -> value.toList()
+        else -> value
+    }
+
+    private fun JSONObject.toMap(): MutableMap<String, Any?> {
         val map = mutableMapOf<String, Any?>()
         val keys = keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            map[k] = this.opt(k)
+            map[k] = unwrapJson(this.opt(k))
         }
         return map
+    }
+
+    private fun JSONArray.toList(): MutableList<Any?> {
+        val list = mutableListOf<Any?>()
+        for (i in 0 until length()) {
+            list.add(unwrapJson(this.opt(i)))
+        }
+        return list
     }
 
     suspend fun loadPool(): MutableList<ShirokoAccount> {

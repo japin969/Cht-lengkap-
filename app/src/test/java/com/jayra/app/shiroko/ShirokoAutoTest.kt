@@ -94,8 +94,8 @@ class ShirokoAutoTest {
         val result = s.loginAccount(acc)
         val req = server.takeRequest()!!
         assertEquals("POST", req.method)
-        assertEquals("/auth/login", req.path)
-        assertEquals("application/json", req.getHeader("Content-Type"))
+        assertEquals("/api/auth/login", req.path)
+        assertEquals("application/json; charset=utf-8", req.getHeader("Content-Type"))
         assertEquals("web", req.getHeader("X-Shiroko"))
         assertEquals("application/json", req.getHeader("Accept"))
         assertNull(req.getHeader("Authorization"))
@@ -117,7 +117,7 @@ class ShirokoAutoTest {
         val me = s.refresh(acc)
         val req = server.takeRequest()!!
         assertEquals("GET", req.method)
-        assertEquals("/me", req.path)
+        assertEquals("/api/me", req.path)
         assertEquals("Bearer abcd-token", req.getHeader("Authorization"))
         assertNotNull(me)
     }
@@ -208,15 +208,20 @@ class ShirokoAutoTest {
 
     @Test
     fun parallelReactionFasterThanSequentialAndComplete() = runBlocking<Unit> {
-        val body = """{"token":"t","me":{"username":"u","react":{"left":1,"unlimited":false,"max":5}},
-            "sent":1,"total":1,"results":[{"ok":true,"text":"done"}]}"""
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(req: RecordedRequest): MockResponse {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val respBody = when (request.path) {
+                    "/api/auth/register" -> """{"token":"t","me":{"username":"u","react":{"left":1,"unlimited":false,"max":5}}}"""
+                    "/api/me" -> """{"username":"u","react":{"left":1,"unlimited":false,"max":5}}"""
+                    "/api/react" -> """{"sent":1,"total":1,"results":[{"ok":true,"text":"done"}],"react":{"left":0,"unlimited":false,"max":5}}"""
+                    else -> """{"error":"unexpected path: ${request.path}"}"""
+                }
+                val code = if (request.path in setOf("/api/auth/register", "/api/me", "/api/react")) 200 else 404
                 return MockResponse()
-                    .setResponseCode(200)
+                    .setResponseCode(code)
                     .setHeader("Content-Type", "application/json")
                     .setBodyDelay(200, java.util.concurrent.TimeUnit.MILLISECONDS)
-                    .setBody(body)
+                    .setBody(respBody)
             }
         }
         val targets = listOf(
