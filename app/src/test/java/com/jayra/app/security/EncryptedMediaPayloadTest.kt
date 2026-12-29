@@ -1,6 +1,6 @@
 package com.jayra.app.security
 
-import android.util.Base64
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,8 +18,8 @@ class EncryptedMediaPayloadTest {
     private fun payloadJson(keyB64: String, ivB64: String, url: String, type: String = "image", mime: String = "image/jpeg") =
         "{\"jayra_media\":1,\"type\":\"$type\",\"url\":\"$url\",\"key\":\"$keyB64\",\"iv\":\"$ivB64\",\"mime\":\"$mime\"}"
 
-    private val key32 = Base64.encodeToString(ByteArray(32) { it.toByte() }, Base64.NO_WRAP)
-    private val iv12 = Base64.encodeToString(ByteArray(12) { it.toByte() }, Base64.NO_WRAP)
+    private val key32 = Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+    private val iv12 = Base64.getEncoder().encodeToString(ByteArray(12) { it.toByte() })
 
     @Test
     fun `parses valid media envelope`() {
@@ -56,10 +56,10 @@ class EncryptedMediaPayloadTest {
     fun `rejects wrong key and iv lengths`() {
         // IV must be 12 bytes (96-bit GCM nonce), key 32 bytes (AES-256).
         assertNull(EncryptedMediaHelper.parseMediaPayload(
-            payloadJson(key32, Base64.encodeToString(ByteArray(8), Base64.NO_WRAP), "u")
+            payloadJson(key32, Base64.getEncoder().encodeToString(ByteArray(8)), "u")
         ))
         assertNull(EncryptedMediaHelper.parseMediaPayload(
-            payloadJson(Base64.encodeToString(ByteArray(16), Base64.NO_WRAP), iv12, "u")
+            payloadJson(Base64.getEncoder().encodeToString(ByteArray(16)), iv12, "u")
         ))
         assertNull(EncryptedMediaHelper.parseMediaPayload(
             payloadJson("not-base64!!", iv12, "u")
