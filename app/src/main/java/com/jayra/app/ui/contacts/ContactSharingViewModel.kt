@@ -86,7 +86,8 @@ class ContactSharingViewModel(
 
         viewModelScope.launch {
             try {
-                val messageText = "👤 [Kontak] ${contact.name}\n${contact.phone}"
+                val messageText = "[Kontak] ${contact.name}
+${contact.phone}"
                 chatRepository.sendMessage(
                     chatId = chatId,
                     text = messageText

@@ -70,12 +70,13 @@ object YtMusicClient {
     )
 
     private val client: OkHttpClient by lazy {
-        NetworkClient.videoOkHttpClient.newBuilder()
+        OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -149,6 +150,8 @@ object YtMusicClient {
         return JSONObject().put("client", clientObj)
     }
 
+    @Volatile var lastFetchError: String? = null
+
     private fun postJsonWithCode(
         url: String,
         body: JSONObject,
@@ -167,12 +170,14 @@ object YtMusicClient {
             httpClient.newCall(reqBuilder.build()).execute().use { res ->
                 val txt = res.body?.string().orEmpty()
                 if (!res.isSuccessful || txt.isBlank()) {
+                    lastFetchError = "HTTP ${res.code}" + if (txt.isBlank()) " (kosong)" else ""
                     res.code to null
                 } else {
                     res.code to JSONObject(txt)
                 }
             }
         }.getOrElse { e ->
+            lastFetchError = "${e.javaClass.simpleName}: ${e.message?.take(80) ?: "error"}"
             logWarn("POST $url failed: ${e.message}")
             -1 to null
         }
@@ -372,6 +377,7 @@ object YtMusicClient {
     }
 
     suspend fun fetchQuickPicks(): List<Song> = withContext(Dispatchers.IO) {
+        lastFetchError = null
         ensureSession()
         val body = JSONObject()
             .put("context", webRemixContext())

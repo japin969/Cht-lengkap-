@@ -57,15 +57,21 @@ import io.github.alexzhirkevich.cupertino.icons.outlined.*
 fun PollBubble(
     poll: Poll,
     onVote: (Int) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currentUserId: String? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val isDark = IosColors.isDark
     val cardBg = if (isDark) Color(0xFF1C2733) else Color.White
     val progressTrack = if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFFE5E5EA)
 
-    var userVotedIndices by remember(poll.id) {
-        mutableStateOf(poll.votes.map { it.optionIndex }.toSet())
+    val myInitialVotes = if (currentUserId != null) {
+        poll.votes.filter { it.userId == currentUserId }.map { it.optionIndex }.toSet()
+    } else {
+        poll.votes.map { it.optionIndex }.toSet()
+    }
+    var userVotedIndices by remember(poll.id, poll.votes, currentUserId) {
+        mutableStateOf(myInitialVotes)
     }
     val hasVoted = userVotedIndices.isNotEmpty()
 

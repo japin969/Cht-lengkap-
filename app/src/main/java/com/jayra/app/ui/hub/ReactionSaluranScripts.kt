@@ -240,12 +240,7 @@ object ReactionWhatsAppScript {
 
     internal val cookieJar = RchHttpShared.SessionCookieJar()
 
-    val QUICK_EMOJIS = listOf(
-        "🔥", "😎", "❤️", "😂", "👍", "🙏",
-        "😍", "🎉", "💯", "👏", "🥰", "✨",
-        "💪", "🙌", "😮", "😢", "🤣", "😘",
-        "🥳", "💕", "🤩", "😱", "💥", "⚡"
-    )
+    val QUICK_EMOJIS: List<String> = emptyList()
 
     private val DEFAULT_HEADERS = mapOf(
         "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -331,7 +326,7 @@ object ReactionWhatsAppScript {
             is List<*> -> emojiInput.flatMap { extractEmojis(it?.toString()) }
             is String -> extractEmojis(emojiInput)
             else -> emptyList()
-        }.ifEmpty { listOf("🔥") }
+        }.ifEmpty { throw IllegalArgumentException("Emoji reaksi wajib diisi") }
 
         val maxEmojis = emojiList.take(15)
         val emojiStr = maxEmojis.joinToString("")
@@ -364,7 +359,7 @@ object ReactionWhatsAppScript {
 
     suspend fun react(
         link: String,
-        emojiInput: Any? = "🔥"
+        emojiInput: Any? = null
     ): JSONObject {
         val t0 = System.currentTimeMillis()
         return try {
@@ -413,7 +408,7 @@ object ReactionWhatsAppScript {
         }
     }
 
-    suspend fun extract(link: String, emojiInput: Any? = "🔥"): JSONObject = react(link, emojiInput)
+    suspend fun extract(link: String, emojiInput: Any? = null): JSONObject = react(link, emojiInput)
 }
 
 /**

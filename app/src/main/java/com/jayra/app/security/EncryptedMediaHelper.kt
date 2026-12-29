@@ -115,6 +115,16 @@ object EncryptedMediaHelper {
         null
     }
 
+    fun formatMediaPreview(text: String): String {
+        val payload = parseMediaPayload(text) ?: return text
+        return when (payload.type.lowercase(Locale.US)) {
+            "audio", "voice", "vn" -> "Pesan suara"
+            "image", "photo" -> "Foto"
+            "video" -> "Video"
+            else -> payload.fileName?.takeIf { it.isNotBlank() } ?: "Dokumen"
+        }
+    }
+
     fun parseMediaPayload(text: String): EncryptedMediaPayload? {
         val t = text.trim()
         if (!t.startsWith("{") || !t.endsWith("}") || !t.contains("\"jayra_media\"")) return null
@@ -485,64 +495,7 @@ object EncryptedMediaHelper {
             onProgress = { pct -> onProgress?.invoke("Mengunggah", pct) }
         )
 
-        // 1) Catbox.moe (permanen, maks 200 MB) — pakai .bin untuk hindari filter ekstensi tak dikenal
-        if (fileLen <= CATBOX_MAX_BYTES) {
-            try {
-                onProgress?.invoke("Mengunggah", 0)
-                val body = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("reqtype", "fileupload")
-                    .addFormDataPart("fileToUpload", binName, makeProgressBody())
-                    .build()
-                val req = Request.Builder()
-                    .url(CATBOX_UPLOAD_URL)
-                    .post(body)
-                    .header("Accept", "text/plain,*/*")
-                    .header("User-Agent", UA)
-                    .build()
-                client.newCall(req).execute().use { res ->
-                    val raw = res.body?.string().orEmpty().trim()
-                    if (res.isSuccessful && raw.startsWith("https://") && isSafeHttpsUrl(raw)) {
-                        return raw to null
-                    }
-                    errors += "catbox HTTP ${res.code}: ${raw.take(60)}"
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                errors += "catbox: ${e.message ?: "error"}"
-            }
-        }
-
-        // 2) Litterbox (sementara 72 jam, maks 1 GB)
-        try {
-            onProgress?.invoke("Mengunggah", 0)
-            val body = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("reqtype", "fileupload")
-                .addFormDataPart("time", "72h")
-                .addFormDataPart("fileToUpload", binName, makeProgressBody())
-                .build()
-            val req = Request.Builder()
-                .url(LITTERBOX_UPLOAD_URL)
-                .post(body)
-                .header("Accept", "text/plain,*/*")
-                .header("User-Agent", UA)
-                .build()
-            client.newCall(req).execute().use { res ->
-                val raw = res.body?.string().orEmpty().trim()
-                if (res.isSuccessful && raw.startsWith("https://") && isSafeHttpsUrl(raw)) {
-                    return raw to null
-                }
-                errors += "litterbox HTTP ${res.code}: ${raw.take(60)}"
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            errors += "litterbox: ${e.message ?: "error"}"
-        }
-
-        // 3) Fallback legacy: unggah.web.id
+        // 1) Prioritas utama: unggah.web.id (hindari CertPathValidatorException catbox)
         try {
             onProgress?.invoke("Mengunggah", 0)
             val body = MultipartBody.Builder()
@@ -573,6 +526,64 @@ object EncryptedMediaHelper {
             throw e
         } catch (e: Exception) {
             errors += "unggah: ${e.message ?: "error"}"
+        }
+
+
+        // 2) Fallback: Catbox.moe (permanen, maks 200 MB) — pakai .bin untuk hindari filter ekstensi tak dikenal
+        if (fileLen <= CATBOX_MAX_BYTES) {
+            try {
+                onProgress?.invoke("Mengunggah", 0)
+                val body = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("reqtype", "fileupload")
+                    .addFormDataPart("fileToUpload", binName, makeProgressBody())
+                    .build()
+                val req = Request.Builder()
+                    .url(CATBOX_UPLOAD_URL)
+                    .post(body)
+                    .header("Accept", "text/plain,*/*")
+                    .header("User-Agent", UA)
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val raw = res.body?.string().orEmpty().trim()
+                    if (res.isSuccessful && raw.startsWith("https://") && isSafeHttpsUrl(raw)) {
+                        return raw to null
+                    }
+                    errors += "catbox HTTP ${res.code}: ${raw.take(60)}"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors += "catbox: ${e.message ?: "error"}"
+            }
+        }
+
+        // 3) Fallback: Litterbox (sementara 72 jam, maks 1 GB)
+        try {
+            onProgress?.invoke("Mengunggah", 0)
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("reqtype", "fileupload")
+                .addFormDataPart("time", "72h")
+                .addFormDataPart("fileToUpload", binName, makeProgressBody())
+                .build()
+            val req = Request.Builder()
+                .url(LITTERBOX_UPLOAD_URL)
+                .post(body)
+                .header("Accept", "text/plain,*/*")
+                .header("User-Agent", UA)
+                .build()
+            client.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty().trim()
+                if (res.isSuccessful && raw.startsWith("https://") && isSafeHttpsUrl(raw)) {
+                    return raw to null
+                }
+                errors += "litterbox HTTP ${res.code}: ${raw.take(60)}"
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errors += "litterbox: ${e.message ?: "error"}"
         }
 
         val summary = errors.joinToString(" | ")

@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -620,10 +619,9 @@ fun VoiceTrimmerContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        CircularProgressIndicator(
+                        com.jayra.app.ui.ios.IosActivityIndicator(
                             color = JayraBlue,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                         if (uiState is VoiceTrimmerUiState.Saving) {
                             Spacer(modifier = Modifier.height(14.dp))

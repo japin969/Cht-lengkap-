@@ -177,7 +177,7 @@ class CreatePollViewModel(
                     correctOptionIndex = _correctOptionIndex.value
                 )
 
-                val pollBadge = if (poll.isQuiz) "🏆 Kuis" else "📊 Poling"
+                val pollBadge = if (poll.isQuiz) "Kuis" else "Poling"
                 val optionSummary = cleanedOptions.mapIndexed { idx, opt -> "${idx + 1}. ${opt.text}" }.joinToString("\n")
                 val messageText = "$pollBadge: ${poll.question}\n$optionSummary"
 

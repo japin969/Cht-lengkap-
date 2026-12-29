@@ -281,7 +281,12 @@ class MusicViewModel @JvmOverloads constructor(
             if (picks.isNotEmpty()) {
                 _quickPicks.value = picks
             } else if (_quickPicks.value.isEmpty()) {
-                _quickPicksError.value = "Tidak dapat memuat daftar musik. Periksa koneksi internet."
+                val detail = YtMusicClient.lastFetchError
+                _quickPicksError.value = if (!detail.isNullOrBlank()) {
+                    "Gagal memuat musik ($detail)"
+                } else {
+                    "Tidak dapat memuat daftar musik. Periksa koneksi internet."
+                }
             }
         }
     }

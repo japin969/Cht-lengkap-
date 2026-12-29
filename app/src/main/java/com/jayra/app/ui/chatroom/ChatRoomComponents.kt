@@ -261,11 +261,28 @@ fun MessageBubble(
                     Spacer(Modifier.height(4.dp))
                 }
 
+                val mediaPayload = remember(message.text) {
+                    EncryptedMediaHelper.parseMediaPayload(message.text)
+                }
+                val rawTrim = message.text.trimStart()
+                val afterFirstToken = if (rawTrim.isNotEmpty() && rawTrim[0].code > 127 && !rawTrim[0].isLetterOrDigit()) {
+                    rawTrim.substringAfter(" ", "")
+                } else {
+                    ""
+                }
                 val isChecklist = message.checklistItems.isNotEmpty()
-                val isVoice = message.voiceDurationMillis != null || message.text.startsWith("🎤 [Voice Note")
-                val isPoll = message.text.startsWith("📊 Poling:") || message.text.startsWith("🏆 Kuis:") || message.text.startsWith("\uFFFD Kuis:")
-                val isContact = message.text.startsWith("👤 [Kontak]")
-                val isDoc = message.text.startsWith("📄 [Dokumen]")
+                val isVoice = message.voiceDurationMillis != null ||
+                    mediaPayload?.type == "audio" ||
+                    rawTrim.startsWith("[Voice Note") ||
+                    afterFirstToken.startsWith("[Voice Note")
+                val isPoll = rawTrim.startsWith("Poling:") ||
+                    afterFirstToken.startsWith("Poling:") ||
+                    rawTrim.startsWith("Kuis:") ||
+                    afterFirstToken.startsWith("Kuis:")
+                val isContact = rawTrim.startsWith("[Kontak]") ||
+                    afterFirstToken.startsWith("[Kontak]")
+                val isDoc = rawTrim.startsWith("[Dokumen]") ||
+                    afterFirstToken.startsWith("[Dokumen]")
 
                 when {
                     !message.mediaUrl.isNullOrBlank() -> AsyncImage(
@@ -296,50 +313,207 @@ fun MessageBubble(
                         onToggleItem = onToggleChecklistItem
                     )
                     isVoice -> {
-                        val voicePayload = remember(message.text) {
-                            EncryptedMediaHelper.parseMediaPayload(message.text)
-                        }
                         VoiceNoteBubble(
                             messageId = message.id,
                             durationMillis = message.voiceDurationMillis ?: 5_000L,
                             waveform = message.voiceWaveform,
                             filePath = message.voiceFilePath,
-                            mediaPayload = voicePayload
+                            mediaPayload = mediaPayload
                         )
                     }
                     isPoll -> {
-                        val lines = message.text.lines()
-                        val header = lines.firstOrNull() ?: ""
-                        val quiz = header.startsWith("🏆 Kuis:") || header.startsWith("\uFFFD Kuis:")
+                        val lines = remember(message.text) { message.text.lines() }
+                        val header = lines.firstOrNull().orEmpty()
+                        val headerTrim = header.trimStart()
+                        val headerAfter = if (headerTrim.isNotEmpty() && headerTrim[0].code > 127 && !headerTrim[0].isLetterOrDigit()) {
+                            headerTrim.substringAfter(" ", "")
+                        } else {
+                            ""
+                        }
+                        val quiz = headerTrim.startsWith("Kuis:") || headerAfter.startsWith("Kuis:")
                         val q = header.substringAfter(": ").trim()
-                        val opts = lines.drop(1).filter { it.isNotBlank() }.map { l ->
-                            PollOption(text = l.replaceFirst(Regex("^\\d+\\.\\s*"), ""), voteCount = 0)
+                        val rawOpts = remember(message.text) {
+                            lines.drop(1).filter { it.isNotBlank() }.map { l ->
+                                l.replaceFirst(Regex("^\\d+\\.\\s*"), "")
+                            }
                         }
-                        if (opts.isNotEmpty()) PollBubble(poll = Poll(id = message.id, question = q.ifBlank { "Polling" }, options = opts, isQuiz = quiz, isAnonymous = !quiz))
-                        else IosText(message.text, fontSize = 17.sp, lineHeight = 22.sp, color = textColor)
+                        if (rawOpts.isNotEmpty()) {
+                            val pollCtx = androidx.compose.ui.platform.LocalContext.current
+                            val currentUid = remember {
+                                runCatching {
+                                    com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+                                }.getOrNull().orEmpty()
+                            }
+                            val pollVotesState = remember(message.chatId, message.id) {
+                                androidx.compose.runtime.mutableStateOf>>(emptyMap())
+                            }
+                            androidx.compose.runtime.DisposableEffect(message.chatId, message.id) {
+                                if (message.chatId.isBlank() || message.id.isBlank()) {
+                                    onDispose {}
+                                } else {
+                                    val reg = runCatching {
+                                        com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                                            .collection("chats").document(message.chatId)
+                                            .collection("messages").document(message.id)
+                                            .addSnapshotListener { snap, _ ->
+                                                val rawMap = snap?.get("pollVotes") as? Map<*, *> ?: return@addSnapshotListener
+                                                val parsed = buildMap<String, List<Int>> {
+                                                    rawMap.forEach { (k, v) ->
+                                                        val uidKey = k as? String ?: return@forEach
+                                                        val list = (v as? List<*>)?.mapNotNull { item ->
+                                                            (item as? Number)?.toInt()
+                                                        }?.filter { it in rawOpts.indices }?.distinct().orEmpty()
+                                                        if (list.isNotEmpty()) put(uidKey, list)
+                                                    }
+                                                }
+                                                pollVotesState.value = parsed
+                                            }
+                                    }.getOrNull()
+                                    onDispose { reg?.remove() }
+                                }
+                            }
+                            val allowMultiple = !quiz
+                            val votesMap = pollVotesState.value
+                            val allVotes = remember(votesMap) {
+                                votesMap.flatMap { (voterUid, idxs) ->
+                                    idxs.map { idx -> com.jayra.app.model.Vote(userId = voterUid, optionIndex = idx) }
+                                }
+                            }
+                            val opts = remember(rawOpts, allVotes) {
+                                rawOpts.mapIndexed { idx, txt ->
+                                    PollOption(text = txt, voteCount = allVotes.count { it.optionIndex == idx })
+                                }
+                            }
+                            PollBubble(
+                                poll = Poll(
+                                    id = message.id,
+                                    question = q.ifBlank { "Polling" },
+                                    options = opts,
+                                    isQuiz = quiz,
+                                    isAnonymous = !quiz,
+                                    allowMultiple = allowMultiple,
+                                    votes = allVotes
+                                ),
+                                currentUserId = currentUid.takeIf { it.isNotBlank() },
+                                onVote = { optionIndex ->
+                                    if (currentUid.isBlank() || message.chatId.isBlank() || message.id.isBlank()) {
+                                        android.widget.Toast.makeText(
+                                            pollCtx,
+                                            "Tidak dapat menyimpan suara saat ini",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        val prev = pollVotesState.value
+                                        val cur = prev[currentUid].orEmpty()
+                                        val next = if (allowMultiple) {
+                                            if (optionIndex in cur) cur - optionIndex else (cur + optionIndex).distinct().take(12)
+                                        } else {
+                                            listOf(optionIndex)
+                                        }
+                                        pollVotesState.value = if (next.isEmpty()) prev - currentUid else prev + (currentUid to next)
+                                        runCatching {
+                                            com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                                                .collection("chats").document(message.chatId)
+                                                .collection("messages").document(message.id)
+                                                .update(
+                                                    com.google.firebase.firestore.FieldPath.of("pollVotes", currentUid),
+                                                    next
+                                                )
+                                                .addOnFailureListener { err ->
+                                                    pollVotesState.value = prev
+                                                    android.widget.Toast.makeText(
+                                                        pollCtx,
+                                                        "Gagal menyimpan suara: ${err.message?.take(40) ?: "izin ditolak"}",
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                        }.onFailure { err ->
+                                            pollVotesState.value = prev
+                                            android.widget.Toast.makeText(
+                                                pollCtx,
+                                                "Gagal menyimpan suara: ${err.message?.take(40) ?: "error"}",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            )
+                        } else {
+                            IosText(message.text, fontSize = 17.sp, lineHeight = 22.sp, color = textColor)
+                        }
                     }
-                    isContact -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF007AFF)), contentAlignment = Alignment.Center) {
-                            com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.PERSON, Color.White, Modifier.size(20.dp))
-                        }
-                        Column {
-                            IosText("Kartu Kontak", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF007AFF))
-                            IosText(message.text.substringAfter("👤 [Kontak]").trim(), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor)
+                    isContact -> {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val rawContact = message.text.substringAfter("[Kontak]").trim()
+                        val contactLines = rawContact.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        val contactPhone = contactLines.getOrNull(1).orEmpty()
+                        Row(
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (contactPhone.isNotBlank()) {
+                                    val opened = runCatching {
+                                        val dialIntent = android.content.Intent(
+                                            android.content.Intent.ACTION_DIAL,
+                                            android.net.Uri.parse("tel:${android.net.Uri.encode(contactPhone)}")
+                                        ).apply {
+                                            if (ctx !is android.app.Activity) {
+                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                        }
+                                        ctx.startActivity(dialIntent)
+                                    }.isSuccess
+                                    if (!opened) {
+                                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Nomor kontak", contactPhone))
+                                        android.widget.Toast.makeText(ctx, "Nomor disalin", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                } else if (rawContact.isNotBlank()) {
+                                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Kontak", rawContact))
+                                    android.widget.Toast.makeText(ctx, "Info kontak disalin", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF007AFF)), contentAlignment = Alignment.Center) {
+                                com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.PERSON, Color.White, Modifier.size(20.dp))
+                            }
+                            Column {
+                                IosText("Kartu Kontak", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF007AFF))
+                                IosText(rawContact, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor)
+                            }
                         }
                     }
-                    isDoc -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF007AFF)), contentAlignment = Alignment.Center) {
-                            com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.SHARE, Color.White, Modifier.size(19.dp), strokeWidth = 1.7.dp)
-                        }
-                        Column {
-                            IosText(message.text.substringAfter("📄 [Dokumen]").trim(), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IosText("Dokumen", fontSize = 12.sp, color = secondary)
+                    isDoc -> {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val docName = message.text.substringAfter("[Dokumen]").trim()
+                        Row(
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (docName.isNotBlank()) {
+                                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Nama dokumen", docName))
+                                    android.widget.Toast.makeText(ctx, "Nama dokumen disalin", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF007AFF)), contentAlignment = Alignment.Center) {
+                                com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.SHARE, Color.White, Modifier.size(19.dp), strokeWidth = 1.7.dp)
+                            }
+                            Column {
+                                IosText(docName, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                IosText("Dokumen", fontSize = 12.sp, color = secondary)
+                            }
                         }
                     }
-                    EncryptedMediaHelper.parseMediaPayload(message.text) != null -> {
-                        val mediaPayload = remember(message.text) {
-                            EncryptedMediaHelper.parseMediaPayload(message.text)!!
-                        }
+                    mediaPayload != null -> {
                         EncryptedMediaBubble(payload = mediaPayload, isDark = isDark)
                     }
                     else -> IosText(
@@ -375,7 +549,7 @@ fun MessageBubble(
                 // #16 Time + #17/#18 status
                 Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (message.disappearingSeconds != null) {
-                        IosText("⏱", fontSize = 11.sp, color = secondary)
+                        IosIcon(painterResource(R.drawable.ic_pending_clock), "Timer", tint = secondary, modifier = Modifier.size(11.dp))
                         Spacer(Modifier.width(3.dp))
                     }
                     IosText(message.timestamp, fontSize = 13.sp, color = secondary)

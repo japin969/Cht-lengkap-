@@ -507,10 +507,10 @@ class ChatRepository(
                                 vd != null -> buildVoiceNoteSummaryText(vd)
                                 raw.trimStart().startsWith("{") -> {
                                     when (EncryptedMediaHelper.parseMediaPayload(raw)?.type) {
-                                        "image" -> "📷 Foto"
-                                        "video" -> "🎥 Video"
-                                        "audio" -> "🎤 Pesan suara"
-                                        "file" -> "📎 Berkas"
+                                        "image" -> "Foto"
+                                        "video" -> "Video"
+                                        "audio" -> "Pesan suara"
+                                        "file" -> "Dokumen"
                                         else -> raw
                                     }
                                 }
@@ -518,8 +518,8 @@ class ChatRepository(
                             }
                         }.orEmpty()
                         val docPreview = data["lastMessage"] as? String
-                        val isLockPlaceholder = docPreview == "🔒 Pesan terenkripsi"
-                        val resolvedLastMessage = when {
+                        val isLockPlaceholder = docPreview == "🔒 Pesan terenkripsi" || docPreview == "Pesan terenkripsi"
+                        val rawLastMessage = when {
                             latestMsgPreview.isNotBlank() && !latestMsgPreview.startsWith("[Pesan") ->
                                 latestMsgPreview
                             existing != null && existing.lastMessage.isNotBlank() && !existing.lastMessage.startsWith("[Pesan") && !existing.lastMessage.startsWith("🔒") ->
@@ -527,6 +527,7 @@ class ChatRepository(
                             !isLockPlaceholder && !docPreview.isNullOrBlank() -> docPreview
                             else -> existing?.lastMessage.orEmpty()
                         }
+                        val resolvedLastMessage = EncryptedMediaHelper.formatMediaPreview(rawLastMessage)
                         val resolvedTime = maxOf(
                             existing?.lastMessageTime ?: 0L,
                             latestRoomMsg?.timestamp ?: 0L,
@@ -861,7 +862,7 @@ class ChatRepository(
                 val chatMeta = buildMap<String, Any> {
                     put("participants", participants)
                     put("lastSenderId", uid)
-                    put("lastMessage", "🔒 Pesan terenkripsi")
+                    put("lastMessage", "Pesan terenkripsi")
                     put("lastMessageTime", now)
                     put("timestampMillis", now)
                     if (resolvedChatId.startsWith("dm_")) put("isGroup", false)
@@ -1380,7 +1381,7 @@ class ChatRepository(
         }
         withContext(Dispatchers.IO) {
             val chatRef = db.collection("chats").document(resolvedId)
-            Tasks.await(chatRef.set(mapOf("participants" to participants, "lastSenderId" to uid, "lastMessage" to "🔒 Pesan terenkripsi", "lastMessageTime" to message.timestampMillis, "timestampMillis" to message.timestampMillis, "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()), SetOptions.merge()))
+            Tasks.await(chatRef.set(mapOf("participants" to participants, "lastSenderId" to uid, "lastMessage" to "Pesan terenkripsi", "lastMessageTime" to message.timestampMillis, "timestampMillis" to message.timestampMillis, "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()), SetOptions.merge()))
             Tasks.await(chatRef.collection("messages").document(message.id).set(payload))
         }
     }
@@ -1424,7 +1425,7 @@ class ChatRepository(
         }
         withContext(Dispatchers.IO) {
             val chatRef = db.collection("chats").document(resolvedId)
-            Tasks.await(chatRef.set(mapOf("participants" to participants, "lastSenderId" to uid, "lastMessage" to "🔒 Pesan terenkripsi", "lastMessageTime" to message.timestampMillis, "timestampMillis" to message.timestampMillis, "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()), SetOptions.merge()))
+            Tasks.await(chatRef.set(mapOf("participants" to participants, "lastSenderId" to uid, "lastMessage" to "Pesan terenkripsi", "lastMessageTime" to message.timestampMillis, "timestampMillis" to message.timestampMillis, "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()), SetOptions.merge()))
             Tasks.await(chatRef.collection("messages").document(message.id).set(payload))
         }
     }
@@ -1489,7 +1490,11 @@ class ChatRepository(
         val msgs = docs.mapNotNull { doc ->
             val parsed = parseMessageDocument(chatId, doc) ?: return@mapNotNull null
             val existingLocal = messageDao.getMessageById(chatId, doc.id)
-            val isNewForeign = existingLocal == null && parsed.senderId != uid && parsed.senderId != "system"
+            val isAlreadyRead = parsed.status == MessageStatus.READ
+            val isNewForeign = existingLocal == null &&
+                parsed.senderId != uid &&
+                parsed.senderId != "system" &&
+                !isAlreadyRead
             if (isNewForeign) {
                 newIncomingIds += doc.id
             }
@@ -1520,7 +1525,29 @@ class ChatRepository(
                 if (target != null) m.copy(replyToText = target.text, replyToSender = target.senderName.ifBlank { "Reply" }) else m
             } else m
         }
-        val sortedMsgs = resolvedMsgs.sortedBy { it.timestampMillis }
+        val receiptsDb = firestore
+        val alreadyReadIds: Set<String> = if (newIncomingIds.isNotEmpty() && receiptsDb != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val snap = Tasks.await(
+                        receiptsDb.collection("chats").document(chatId)
+                            .collection("receipts").get()
+                    )
+                    snap.documents
+                        .filter { it.getString("readerId") == uid && it.getTimestamp("readAt") != null }
+                        .map { it.id }
+                        .toSet()
+                }.getOrDefault(emptySet())
+            }
+        } else {
+            emptySet()
+        }
+        if (alreadyReadIds.isNotEmpty()) {
+            newIncomingIds.removeAll(alreadyReadIds)
+        }
+        val sortedMsgs = resolvedMsgs
+            .map { m -> if (m.id in alreadyReadIds) m.copy(status = MessageStatus.READ) else m }
+            .sortedBy { it.timestampMillis }
         if (sortedMsgs.isNotEmpty()) {
             messageDao.insertMessages(sortedMsgs.map { toMessageEntity(it) })
         }
@@ -1981,10 +2008,7 @@ class ChatRepository(
                 try {
                     Tasks.await(
                         db.collection("chats").document(resolvedChatId)
-                            .set(
-                                mapOf("unreadCounts" to mapOf(uid to 0)),
-                                com.google.firebase.firestore.SetOptions.merge()
-                            )
+                            .update("unreadCounts.$uid", 0)
                     )
                 } catch (e: Exception) {
                     Log.w("ChatRepo", "markAsRead firestore sync gagal chat=$resolvedChatId: ${e.message}")

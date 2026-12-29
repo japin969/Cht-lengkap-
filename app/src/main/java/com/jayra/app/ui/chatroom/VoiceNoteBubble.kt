@@ -30,7 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.CircularProgressIndicator
+import android.util.Log
+import com.jayra.app.ui.ios.IosActivityIndicator
+import com.jayra.app.ui.ios.IosUiColors
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -68,7 +70,9 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun VoiceNoteBubble(
@@ -102,53 +106,73 @@ fun VoiceNoteBubble(
     val scope = rememberCoroutineScope()
     var resolvedFilePath by remember(messageId, filePath) { mutableStateOf(filePath) }
     var isDownloading by remember(messageId) { mutableStateOf(false) }
+    var isPreparing by remember(messageId) { mutableStateOf(false) }
     var playbackError by remember(messageId) { mutableStateOf<String?>(null) }
     var mediaPlayerRef by remember(messageId) { mutableStateOf<MediaPlayer?>(null) }
+    var lastAppliedSpeed by remember(messageId) { mutableFloatStateOf(1f) }
 
     fun applySpeed(player: MediaPlayer?, speed: Float) {
         if (player == null) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (speed == 1f && lastAppliedSpeed == 1f) return
             runCatching {
                 player.playbackParams = PlaybackParams().setSpeed(speed)
+                lastAppliedSpeed = speed
+            }.onFailure { err ->
+                Log.w("VoiceNoteBubble", "setPlaybackParams failed id=$messageId", err)
             }
         }
     }
 
-    fun startLocalPlayback(localFile: File) {
-        runCatching {
-            if (mediaPlayerRef == null) {
-                val mp = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    setVolume(1f, 1f)
-                    setDataSource(localFile.absolutePath)
-                    prepare()
-                    setOnCompletionListener {
-                        isPlaying = false
-                        progressFraction = 0f
-                        elapsedMillis = 0L
-                    }
-                }
-                mediaPlayerRef = mp
+    fun releasePlayer() {
+        runCatching { mediaPlayerRef?.stop() }
+        runCatching { mediaPlayerRef?.release() }
+        mediaPlayerRef = null
+        lastAppliedSpeed = 1f
+    }
+
+    suspend fun prepareAndStart(localFile: File): Result<Unit> = runCatching {
+        val mp = mediaPlayerRef ?: withContext(Dispatchers.IO) {
+            MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setVolume(1f, 1f)
+                setDataSource(localFile.absolutePath)
+                prepare()
             }
-            val mp = mediaPlayerRef
-            if (mp != null && progressFraction > 0f && progressFraction < 0.99f) {
-                mp.seekTo((progressFraction * mp.duration).toInt())
+        }.also { created ->
+            created.setOnCompletionListener {
+                isPlaying = false
+                progressFraction = 0f
+                elapsedMillis = 0L
             }
-            applySpeed(mp, playbackSpeed)
-            mp?.start()
-            playbackError = null
-            isPlaying = true
-        }.onFailure {
-            runCatching { mediaPlayerRef?.release() }
-            mediaPlayerRef = null
-            playbackError = "Audio gagal diputar"
-            isPlaying = false
+            created.setOnErrorListener { _, what, extra ->
+                Log.w("VoiceNoteBubble", "MediaPlayer error id=$messageId what=$what extra=$extra")
+                releasePlayer()
+                isPlaying = false
+                playbackError = "Gagal putar ($what/$extra)"
+                true
+            }
+            mediaPlayerRef = created
         }
+        val dur = runCatching { mp.duration }.getOrDefault(0)
+        if (dur > 0 && progressFraction > 0f && progressFraction < 0.99f) {
+            runCatching { mp.seekTo((progressFraction * dur).toInt().coerceIn(0, dur)) }
+        }
+        mp.start()
+        if (playbackSpeed != 1f || lastAppliedSpeed != playbackSpeed) {
+            applySpeed(mp, playbackSpeed)
+        }
+        playbackError = null
+        isPlaying = true
+    }.onFailure { err ->
+        Log.w("VoiceNoteBubble", "startLocalPlayback failed id=$messageId path=${localFile.absolutePath}", err)
+        releasePlayer()
+        isPlaying = false
     }
 
     fun seekToFraction(rawFraction: Float) {
@@ -176,23 +200,30 @@ fun VoiceNoteBubble(
     }
 
     LaunchedEffect(playbackSpeed, isPlaying) {
-        if (isPlaying) applySpeed(mediaPlayerRef, playbackSpeed)
+        if (isPlaying && playbackSpeed != lastAppliedSpeed) {
+            applySpeed(mediaPlayerRef, playbackSpeed)
+        }
     }
 
-    LaunchedEffect(isPlaying, resolvedFilePath, safeDuration, playbackSpeed) {
+    LaunchedEffect(isPlaying, resolvedFilePath, safeDuration) {
         if (!isPlaying) return@LaunchedEffect
         val player = mediaPlayerRef ?: run {
             isPlaying = false
             return@LaunchedEffect
         }
+        var idleTicks = 0
         while (isPlaying) {
             val active = runCatching { player.isPlaying }.getOrDefault(false)
             if (!active) {
-                isPlaying = false
-                progressFraction = 0f
-                elapsedMillis = 0L
-                break
+                idleTicks++
+                if (idleTicks >= 6) {
+                    isPlaying = false
+                    break
+                }
+                delay(40L)
+                continue
             }
+            idleTicks = 0
             val pos = runCatching { player.currentPosition.toLong() }.getOrDefault(0L)
             val dur = runCatching { player.duration.toLong().coerceAtLeast(safeDuration) }.getOrDefault(safeDuration)
             elapsedMillis = pos.coerceAtMost(dur)
@@ -227,41 +258,67 @@ fun VoiceNoteBubble(
                 .clip(CircleShape)
                 .background(buttonBg)
                 .iosBounceClickable(scaleDown = 0.89f) {
-                    if (isDownloading) return@iosBounceClickable
+                    if (isDownloading || isPreparing) return@iosBounceClickable
                     if (isPlaying) {
                         runCatching { mediaPlayerRef?.pause() }
                         isPlaying = false
                     } else {
-                        val localFile = resolvedFilePath?.let { File(it) }
-                        if (localFile != null && localFile.exists() && localFile.length() > 44L) {
-                            startLocalPlayback(localFile)
-                        } else if (mediaPayload != null) {
-                            isDownloading = true
+                        scope.launch {
                             playbackError = null
-                            scope.launch {
-                                val decFile = runCatching {
-                                    EncryptedMediaHelper.downloadAndDecrypt(context, mediaPayload)
-                                }.getOrNull()
-                                isDownloading = false
-                                if (decFile != null && decFile.exists() && decFile.length() > 44L) {
-                                    resolvedFilePath = decFile.absolutePath
-                                    startLocalPlayback(decFile)
+                            val existingFile = resolvedFilePath?.let { File(it) }
+                            if (existingFile != null && existingFile.exists() && existingFile.length() > 44L) {
+                                isPreparing = true
+                                val res = prepareAndStart(existingFile)
+                                isPreparing = false
+                                if (res.isSuccess) return@launch
+                                val isCached = runCatching {
+                                    existingFile.canonicalPath.startsWith(context.cacheDir.canonicalPath)
+                                }.getOrDefault(false)
+                                if (isCached && mediaPayload != null) {
+                                    runCatching { existingFile.delete() }
                                 } else {
-                                    playbackError = "Gagal mengunduh"
+                                    val reason = res.exceptionOrNull()?.javaClass?.simpleName?.take(18) ?: "error"
+                                    playbackError = "Gagal putar ($reason)"
+                                    return@launch
                                 }
                             }
-                        } else {
-                            playbackError = "Audio tidak tersedia"
+                            if (mediaPayload != null) {
+                                isDownloading = true
+                                val dlResult = runCatching {
+                                    EncryptedMediaHelper.downloadAndDecrypt(context, mediaPayload)
+                                }
+                                isDownloading = false
+                                val decFile = dlResult.getOrNull()
+                                if (decFile != null && decFile.exists() && decFile.length() > 44L) {
+                                    resolvedFilePath = decFile.absolutePath
+                                    isPreparing = true
+                                    val playRes = prepareAndStart(decFile)
+                                    isPreparing = false
+                                    if (playRes.isFailure) {
+                                        val reason = playRes.exceptionOrNull()?.javaClass?.simpleName?.take(18) ?: "error"
+                                        playbackError = "Gagal putar ($reason)"
+                                    }
+                                } else {
+                                    val err = dlResult.exceptionOrNull()
+                                    if (err != null) {
+                                        Log.w("VoiceNoteBubble", "download failed id=$messageId", err)
+                                        playbackError = "Unduh gagal (${err.javaClass.simpleName.take(16)})"
+                                    } else {
+                                        playbackError = "Unduh gagal (TLS/kosong)"
+                                    }
+                                }
+                            } else {
+                                playbackError = "Audio tidak tersedia"
+                            }
                         }
                     }
                 }
                 .testTag("voice_note_play_button_$messageId"),
             contentAlignment = Alignment.Center
         ) {
-            if (isDownloading) {
-                CircularProgressIndicator(
+            if (isDownloading || isPreparing) {
+                IosActivityIndicator(
                     color = Color.White,
-                    strokeWidth = 2.dp,
                     modifier = Modifier.size(18.dp)
                 )
             } else {
@@ -375,7 +432,7 @@ fun VoiceNoteBubble(
                             else -> strings.voiceBubbleLabel
                         },
                         fontSize = 11.sp,
-                        color = if (errText != null) Color(0xFFFF3B30) else IosColors.secondaryLabel
+                        color = if (errText != null) IosUiColors.red(isDark) else IosColors.secondaryLabel
                     )
                 }
             }

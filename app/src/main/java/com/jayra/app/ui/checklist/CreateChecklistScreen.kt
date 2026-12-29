@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -272,12 +271,11 @@ fun CreateChecklistContent(
                 },
                 actions = {
                     if (uiState is CreateChecklistUiState.Loading) {
-                        CircularProgressIndicator(
+                        com.jayra.app.ui.ios.IosActivityIndicator(
                             color = JayraBlue,
                             modifier = Modifier
-                                .size(24.dp)
-                                .padding(end = 12.dp),
-                            strokeWidth = 2.dp
+                                .padding(end = 12.dp)
+                                .size(20.dp)
                         )
                     } else {
                         TextButton(
