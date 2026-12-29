@@ -10,11 +10,16 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
 
 const val NAFZZX_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class NafzzxToolsTest {
 
     @Test
