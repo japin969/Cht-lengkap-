@@ -6,6 +6,9 @@ import android.util.Log
 import com.jayra.app.data.ChatRepository
 import com.jayra.app.security.JayraSignalManager
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Runs reconciliation work (pull new messages, retry queued sends, refresh
@@ -24,13 +27,10 @@ object SyncWorkerRunner {
         if (!JayraSignalManager.hasLocalVaultSecret(uid, appContext)) return
         // Attempt a bounded reconciliation; failures are logged and retried by
         // WorkManager/periodic work rather than crashing the service.
-        runCatching {
-            // resetForAccountSwitch()/listener setup is already active; this
-            // mirrors the "reconnect after background" behaviour: re-arm the
-            // realtime listeners and drain the offline queue.
-            repo.resyncAfterVaultUnlock()
-        }.onFailure {
-            Log.w(TAG, "Reconcile gagal: ${it.message}")
+        // resyncAfterVaultUnlock() is suspend, so run it off the caller thread.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { repo.resyncAfterVaultUnlock() }
+                .onFailure { Log.w(TAG, "Reconcile gagal: ${it.message}") }
         }
     }
 }
