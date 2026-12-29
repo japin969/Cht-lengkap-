@@ -10,7 +10,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.json.JSONObject
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
 
@@ -46,9 +45,9 @@ class NafzzxToolsTest {
             assertEquals("/auth/register", req.path)
             assertEquals("application/json", req.getHeader("Content-Type"))
             assertEquals(NAFZZX_UA, req.getHeader("User-Agent"))
-            val body = JSONObject(req.body?.readUtf8() ?: "")
-            assertEquals("user1", body.getString("username"))
-            assertEquals("pass1", body.getString("password"))
+            val rawBody = req.body?.readUtf8() ?: ""
+            assertTrue(rawBody.contains("\"username\":\"user1\""))
+            assertTrue(rawBody.contains("\"password\":\"pass1\""))
             assertEquals("vamz_abc_123", acc.username)
             assertEquals("ak-123", acc.apiKey)
             assertEquals(5, acc.limit)
