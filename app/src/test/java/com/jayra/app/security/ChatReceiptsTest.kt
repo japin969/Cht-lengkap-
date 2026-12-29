@@ -381,6 +381,10 @@ class ChatReceiptsTest {
             every { addSnapshotListener(any<com.google.firebase.firestore.EventListener<com.google.firebase.firestore.QuerySnapshot>>()) } returns
                 mockk<com.google.firebase.firestore.ListenerRegistration>(relaxed = true)
         }
+        val emptyReceiptsSnapshot = mockk<com.google.firebase.firestore.QuerySnapshot> {
+            every { documents } returns emptyList()
+        }
+        every { receiptsColl.get() } returns Tasks.forResult(emptyReceiptsSnapshot)
         val chatDocLive = mockk<DocumentReference>(relaxed = true) {
             every { collection("messages") } returns messagesColl
             every { collection("receipts") } returns receiptsColl
