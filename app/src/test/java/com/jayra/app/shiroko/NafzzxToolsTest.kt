@@ -48,7 +48,7 @@ class NafzzxToolsTest {
             val req = server.takeRequest()!!
             assertEquals("POST", req.method)
             assertEquals("/auth/register", req.path)
-            assertEquals("application/json", req.getHeader("Content-Type"))
+            assertEquals("application/json; charset=utf-8", req.getHeader("Content-Type"))
             assertEquals(NAFZZX_UA, req.getHeader("User-Agent"))
             val rawBody = req.body?.readUtf8() ?: ""
             assertTrue(rawBody.contains("\"username\":\"user1\""))
@@ -162,7 +162,7 @@ class NafzzxToolsTest {
             val req = server.takeRequest()!!
             assertEquals("POST", req.method)
             assertEquals("/api/am/generate", req.path)
-            assertEquals("application/json", req.getHeader("Content-Type"))
+            assertEquals("application/json; charset=utf-8", req.getHeader("Content-Type"))
             val rawBody = req.body?.readUtf8() ?: ""
             assertTrue(rawBody.contains("\"key\":\"key-am\""))
             assertTrue(rawBody.contains("\"customOrderId\":\"Order-1\""))
