@@ -17,7 +17,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.test.runBlocking
+import kotlinx.coroutines.runBlocking
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -90,9 +90,9 @@ class ShirokoAutoTest {
             .setHeader("Content-Type", "application/json")
             .setBody("""{"token":"tok-1","me":{"username":"u1","react":{"left":3,"unlimited":false,"max":5}}}"""))
         val s = newShiroko()
-        val acc = mutableMapOf("username" to "u1", "password" to "p1")
+        val acc = mutableMapOf<String, Any?>("username" to "u1", "password" to "p1")
         val result = s.loginAccount(acc)
-        val req = server.takeRequest()
+        val req = server.takeRequest()!!
         assertEquals("POST", req.method)
         assertEquals("/auth/login", req.path)
         assertEquals("application/json", req.header("Content-Type"))
@@ -113,9 +113,9 @@ class ShirokoAutoTest {
             .setHeader("Content-Type", "application/json")
             .setBody("""{"username":"u1","react":{"left":1,"unlimited":false,"max":5}}"""))
         val s = newShiroko()
-        val acc = mutableMapOf("username" to "u1", "password" to "p1", "token" to "abcd-token")
+        val acc = mutableMapOf<String, Any?>("username" to "u1", "password" to "p1", "token" to "abcd-token")
         val me = s.refresh(acc)
-        val req = server.takeRequest()
+        val req = server.takeRequest()!!
         assertEquals("GET", req.method)
         assertEquals("/me", req.path)
         assertEquals("Bearer abcd-token", req.header("Authorization"))
@@ -129,7 +129,7 @@ class ShirokoAutoTest {
             .setHeader("Content-Type", "application/json")
             .setBody("""{"error":"account blocked","react":{"left":0,"unlimited":false,"max":5}}"""))
         val s = newShiroko()
-        val acc = mutableMapOf("username" to "u1", "password" to "p1")
+        val acc = mutableMapOf<String, Any?>("username" to "u1", "password" to "p1")
         val e = assertFailsWith<ShirokoException> { s.loginAccount(acc) }
         assertEquals(403, e.status)
         assertEquals("account blocked", e.data!!["error"])
@@ -142,7 +142,7 @@ class ShirokoAutoTest {
             .setHeader("Content-Type", "text/plain")
             .setBody("internal error"))
         val s = newShiroko()
-        val acc = mutableMapOf("username" to "u1", "password" to "p1")
+        val acc = mutableMapOf<String, Any?>("username" to "u1", "password" to "p1")
         val e = assertFailsWith<ShirokoException> { s.loginAccount(acc) }
         assertEquals(500, e.status)
         assertEquals("internal error", e.data!!["raw"])
@@ -156,7 +156,7 @@ class ShirokoAutoTest {
             .setHeader("Content-Type", "application/json")
             .setBody("""{"token":"tok","me":{"username":"u1","react":{"left":1,"unlimited":false,"max":5}}}"""))
         val s = newShiroko()
-        val acc = mutableMapOf("username" to "u1", "password" to "p1")
+        val acc = mutableMapOf<String, Any?>("username" to "u1", "password" to "p1")
         val result = s.loginAccount(acc)
         assertEquals(2, server.requestCount)
         assertEquals("tok", result["token"])
@@ -170,7 +170,7 @@ class ShirokoAutoTest {
             .setHeader("Content-Type", "application/json")
             .setBody("""{"token":"tok2","me":{"username":"u1","react":{"left":1,"unlimited":false,"max":5}}}"""))
         val s = newShiroko()
-        val acc = mutableMapOf("username" to "u1", "password" to "p1", "token" to "old-token")
+        val acc = mutableMapOf<String, Any?>("username" to "u1", "password" to "p1", "token" to "old-token")
         val me = s.refresh(acc)
         assertEquals(2, server.requestCount)
         assertEquals("tok2", acc["token"])
@@ -181,7 +181,7 @@ class ShirokoAutoTest {
     fun refreshLogin403ReturnsNull() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(403).setBody("forbidden"))
         val s = newShiroko()
-        val acc = mutableMapOf("username" to "u1", "password" to "p1")
+        val acc = mutableMapOf<String, Any?>("username" to "u1", "password" to "p1")
         val me = s.refresh(acc)
         assertNull(me)
     }
@@ -200,7 +200,7 @@ class ShirokoAutoTest {
         assertNotNull(username)
         assertTrue(username!!.startsWith("sw"))
         assertEquals("t", acc["token"])
-        val req = server.takeRequest()
+        val req = server.takeRequest()!!
         val body = org.json.JSONObject(req.body!!.readUtf8())
         assertEquals(username, body.getString("username"))
         assertEquals("", body.getString("cf"))

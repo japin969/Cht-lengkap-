@@ -13,7 +13,7 @@ import org.junit.Test
 import org.json.JSONObject
 import kotlin.test.assertFailsWith
 import kotlin.test.assertMatches
-import kotlin.test.runBlocking
+import kotlinx.coroutines.runBlocking
 
 const val NAFZZX_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
@@ -42,7 +42,7 @@ class NafzzxToolsTest {
         val tools = NafzzxTools(server.url("/").toString().removeSuffix("/"), OkHttpClient())
         try {
             val acc = tools.register("user1", "pass1")
-            val req = server.takeRequest()
+            val req = server.takeRequest()!!
             assertEquals("POST", req.method)
             assertEquals("/auth/register", req.path)
             assertEquals("application/json", req.header("Content-Type"))
@@ -84,7 +84,7 @@ class NafzzxToolsTest {
         val tools = NafzzxTools(server.url("/").toString().removeSuffix("/"), OkHttpClient())
         try {
             val result = tools.vote("https://whatsapp.com/channel/123/1", "Opsi 1", "my-api-key")
-            val req = server.takeRequest()
+            val req = server.takeRequest()!!
             assertEquals("GET", req.method)
             assertTrue(req.path.startsWith("/api/vote?"))
             assertEquals(NAFZZX_UA, req.header("User-Agent"))
@@ -123,7 +123,7 @@ class NafzzxToolsTest {
         val tools = NafzzxTools(server.url("/").toString().removeSuffix("/"), OkHttpClient())
         try {
             val result = tools.react("https://whatsapp.com/channel/123/1", "🔥", "key-x")
-            val req = server.takeRequest()
+            val req = server.takeRequest()!!
             assertEquals("GET", req.method)
             assertTrue(req.path.startsWith("/api/rch?"))
             assertTrue(req.path.contains("key=key-x"))
@@ -156,7 +156,7 @@ class NafzzxToolsTest {
         val tools = NafzzxTools(server.url("/").toString().removeSuffix("/"), OkHttpClient())
         try {
             val result = tools.amGen("Order-1", "key-am")
-            val req = server.takeRequest()
+            val req = server.takeRequest()!!
             assertEquals("POST", req.method)
             assertEquals("/api/am/generate", req.path)
             assertEquals("application/json", req.header("Content-Type"))
