@@ -19,7 +19,7 @@ const val NAFZZX_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537
 class NafzzxToolsTest {
 
     @Test
-    fun `generateRandomCredentials matches JS format`() = runBlocking {
+    fun `generateRandomCredentials matches JS format`() = runBlocking<Unit> {
         val tools = NafzzxTools("https://example.com", OkHttpClient())
         for (i in 1..50) {
             val c = tools.generateRandomCredentials()
@@ -32,7 +32,7 @@ class NafzzxToolsTest {
     }
 
     @Test
-    fun `register sends POST with JSON body and UA, returns account`() = runBlocking {
+    fun `register sends POST with JSON body and UA, returns account`() = runBlocking<Unit> {
         val server = MockWebServer()
         server.enqueue(MockResponse()
             .setResponseCode(200)
@@ -58,7 +58,7 @@ class NafzzxToolsTest {
     }
 
     @Test
-    fun `register throws on failure`() = runBlocking {
+    fun `register throws on failure`() = runBlocking<Unit> {
         val server = MockWebServer()
         server.enqueue(MockResponse()
             .setResponseCode(400)
@@ -74,7 +74,7 @@ class NafzzxToolsTest {
     }
 
     @Test
-    fun `vote builds query params and returns channel_polling_vote`() = runBlocking {
+    fun `vote builds query params and returns channel_polling_vote`() = runBlocking<Unit> {
         val server = MockWebServer()
         server.enqueue(MockResponse()
             .setResponseCode(200)
@@ -105,7 +105,7 @@ class NafzzxToolsTest {
     }
 
     @Test
-    fun `vote validates required params`() = runBlocking {
+    fun `vote validates required params`() = runBlocking<Unit> {
         val tools = NafzzxTools("https://example.com", OkHttpClient())
         assertFailsWith<NafzzxException> { tools.vote("", "a") }
         assertFailsWith<NafzzxException> { tools.vote("http://x", "") }
@@ -113,7 +113,7 @@ class NafzzxToolsTest {
     }
 
     @Test
-    fun `react uses api rch and returns channel_message_reaction`() = runBlocking {
+    fun `react uses api rch and returns channel_message_reaction`() = runBlocking<Unit> {
         val server = MockWebServer()
         server.enqueue(MockResponse()
             .setResponseCode(200)
@@ -139,14 +139,14 @@ class NafzzxToolsTest {
     }
 
     @Test
-    fun `react validates required params`() = runBlocking {
+    fun `react validates required params`() = runBlocking<Unit> {
         val tools = NafzzxTools("https://example.com", OkHttpClient())
         assertFailsWith<NafzzxException> { tools.react("", "🔥") }
         assertFailsWith<NafzzxException> { tools.react("http://x", "") }
     }
 
     @Test
-    fun `amGen posts key and customOrderId`() = runBlocking {
+    fun `amGen posts key and customOrderId`() = runBlocking<Unit> {
         val server = MockWebServer()
         server.enqueue(MockResponse()
             .setResponseCode(200)
@@ -172,7 +172,7 @@ class NafzzxToolsTest {
     }
 
     @Test
-    fun `ensureApiKey uses provided key without registering`() = runBlocking {
+    fun `ensureApiKey uses provided key without registering`() = runBlocking<Unit> {
         val server = MockWebServer()
         val tools = NafzzxTools(server.url("/").toString().removeSuffix("/"), OkHttpClient())
         val auth = tools.ensureApiKey("existing-key")

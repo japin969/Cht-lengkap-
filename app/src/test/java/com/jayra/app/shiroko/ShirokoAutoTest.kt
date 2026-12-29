@@ -39,7 +39,7 @@ class ShirokoAutoTest {
     private fun newShiroko() = ShirokoAuto(context, baseUrl())
 
     @Test
-    fun genUsernameFormat() = runBlocking {
+    fun genUsernameFormat() = runBlocking<Unit> {
         val s = newShiroko()
         for (i in 1..20) {
             val u = s.genUsername()
@@ -50,7 +50,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun genPasswordFormat() = runBlocking {
+    fun genPasswordFormat() = runBlocking<Unit> {
         val s = newShiroko()
         for (i in 1..20) {
             val p = s.genPassword()
@@ -60,7 +60,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun costLookup() = runBlocking {
+    fun costLookup() = runBlocking<Unit> {
         assertEquals(1, SHIROKO_COST["react"])
         assertEquals(1, SHIROKO_COST["react2"])
         assertEquals(1, SHIROKO_COST["vote"])
@@ -70,21 +70,21 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun runValidatesKind() = runBlocking {
+    fun runValidatesKind() = runBlocking<Unit> {
         val s = newShiroko()
         val e = assertFailsWith<ShirokoException> { s.run("bogus", "http://x", "") }
         assertTrue(e.message!!.contains("kind harus:"))
     }
 
     @Test
-    fun runValidatesVoteRest() = runBlocking {
+    fun runValidatesVoteRest() = runBlocking<Unit> {
         val s = newShiroko()
         val e = assertFailsWith<ShirokoException> { s.run("vote", "http://x", "c") }
         assertTrue(e.message!!.contains("vote butuh a atau b"))
     }
 
     @Test
-    fun loginAccountPostsBodyAndHeaders() = runBlocking {
+    fun loginAccountPostsBodyAndHeaders() = runBlocking<Unit> {
         server.enqueue(MockResponse()
             .setResponseCode(200)
             .setHeader("Content-Type", "application/json")
@@ -107,7 +107,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun callAddsAuthorizationWhenTokenPresent() = runBlocking {
+    fun callAddsAuthorizationWhenTokenPresent() = runBlocking<Unit> {
         server.enqueue(MockResponse()
             .setResponseCode(200)
             .setHeader("Content-Type", "application/json")
@@ -123,7 +123,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun nonOkThrowsWithStatusAndData() = runBlocking {
+    fun nonOkThrowsWithStatusAndData() = runBlocking<Unit> {
         server.enqueue(MockResponse()
             .setResponseCode(403)
             .setHeader("Content-Type", "application/json")
@@ -136,7 +136,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun nonJsonBodyBecomesRaw() = runBlocking {
+    fun nonJsonBodyBecomesRaw() = runBlocking<Unit> {
         server.enqueue(MockResponse()
             .setResponseCode(500)
             .setHeader("Content-Type", "text/plain")
@@ -149,7 +149,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun retry429Once() = runBlocking {
+    fun retry429Once() = runBlocking<Unit> {
         server.enqueue(MockResponse().setResponseCode(429).setBody("rate limited"))
         server.enqueue(MockResponse()
             .setResponseCode(200)
@@ -163,7 +163,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun refresh401ThenLogin() = runBlocking {
+    fun refresh401ThenLogin() = runBlocking<Unit> {
         server.enqueue(MockResponse().setResponseCode(401).setBody("unauthorized"))
         server.enqueue(MockResponse()
             .setResponseCode(200)
@@ -178,7 +178,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun refreshLogin403ReturnsNull() = runBlocking {
+    fun refreshLogin403ReturnsNull() = runBlocking<Unit> {
         server.enqueue(MockResponse().setResponseCode(403).setBody("forbidden"))
         val s = newShiroko()
         val acc = mutableMapOf<String, Any?>("username" to "u1", "password" to "p1")
@@ -187,7 +187,7 @@ class ShirokoAutoTest {
     }
 
     @Test
-    fun createAccountRegistersAndTrims() = runBlocking {
+    fun createAccountRegistersAndTrims() = runBlocking<Unit> {
         server.enqueue(MockResponse()
             .setResponseCode(200)
             .setHeader("Content-Type", "application/json")
