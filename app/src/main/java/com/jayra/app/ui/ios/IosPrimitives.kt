@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -618,7 +619,7 @@ fun IosPullDownMenu(
     val density = LocalDensity.current
     val offsetYPx = with(density) { offsetY.roundToPx() }
     val isDarkMenu = IosColors.isDark
-    val menuBg = if (isDarkMenu) Color(0xFF1C1C1E).copy(alpha = 0.95f) else Color(0xFFFFFFFF).copy(alpha = 0.95f)
+    val menuBg = if (isDarkMenu) Color(0xFF1C1C1E).copy(alpha = 0.92f) else Color(0xFFFFFFFF).copy(alpha = 0.94f)
     val menuBorder = if (isDarkMenu) Color(0xFF3A3A3C) else Color(0xFFC6C6C8)
     val dividerColor = if (isDarkMenu) Color(0xFF3A3A3C) else Color(0xFFC6C6C8)
     val origin = if (alignment == Alignment.TopStart || alignment == Alignment.BottomStart) {
@@ -649,6 +650,7 @@ fun IosPullDownMenu(
             Column(
                 modifier = Modifier
                     .width(menuWidth)
+                    .shadow(14.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.45f))
                     .clip(RoundedCornerShape(18.dp))
                     .background(menuBg)
                     .border(0.5.dp, menuBorder, RoundedCornerShape(18.dp))
@@ -689,7 +691,7 @@ fun IosPullDownMenu(
                         IosText(
                             text = item.label,
                             color = contentColor,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -698,14 +700,26 @@ fun IosPullDownMenu(
                     }
                     if (index < items.lastIndex) {
                         val nextIsDestructive = !item.isDestructive && items[index + 1].isDestructive
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(0.5.dp)
-                                .background(dividerColor)
-                        )
                         if (nextIsDestructive) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .background(if (isDarkMenu) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.04f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(0.5.dp)
+                                    .background(dividerColor)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(0.5.dp)
+                                    .background(dividerColor)
+                            )
                         }
                     }
                 }
@@ -1809,6 +1823,53 @@ object IosSymbols {
             curveTo(18.4f, 3.6f, 21.2f, 6.4f, 19.4f, 8.2f)
             lineTo(16.4f, 11.2f)
             curveTo(14.8f, 12.8f, 12.6f, 12.2f, 12.0f, 11.6f)
+        }
+    }
+
+    val Search: ImageVector by lazy {
+        strokeVec("IosSearch", 1.8f) {
+            circlePath(10.6f, 10.6f, 6.2f)
+            moveTo(15.2f, 15.2f)
+            lineTo(20.0f, 20.0f)
+        }
+    }
+
+    val Photo: ImageVector by lazy {
+        strokeVec("IosPhoto", 1.7f) {
+            moveTo(4.0f, 5.5f)
+            lineTo(20.0f, 5.5f)
+            quadTo(21.0f, 5.5f, 21.0f, 6.5f)
+            lineTo(21.0f, 17.5f)
+            quadTo(21.0f, 18.5f, 20.0f, 18.5f)
+            lineTo(4.0f, 18.5f)
+            quadTo(3.0f, 18.5f, 3.0f, 17.5f)
+            lineTo(3.0f, 6.5f)
+            quadTo(3.0f, 5.5f, 4.0f, 5.5f)
+            close()
+            circlePath(8.3f, 10.0f, 1.4f)
+            moveTo(4.5f, 16.5f)
+            lineTo(9.2f, 12.4f)
+            lineTo(12.4f, 15.0f)
+            lineTo(15.4f, 12.4f)
+            lineTo(19.5f, 16.2f)
+        }
+    }
+
+    val Document: ImageVector by lazy {
+        strokeVec("IosDocument", 1.7f) {
+            moveTo(6.0f, 3.5f)
+            lineTo(14.0f, 3.5f)
+            lineTo(18.5f, 8.0f)
+            lineTo(18.5f, 20.5f)
+            lineTo(6.0f, 20.5f)
+            close()
+            moveTo(14.0f, 3.5f)
+            lineTo(14.0f, 8.0f)
+            lineTo(18.5f, 8.0f)
+            moveTo(9.0f, 12.5f)
+            lineTo(15.5f, 12.5f)
+            moveTo(9.0f, 16.0f)
+            lineTo(14.0f, 16.0f)
         }
     }
 }

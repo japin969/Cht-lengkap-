@@ -23,6 +23,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,6 +100,9 @@ import com.jayra.app.util.MarkdownParser
 import com.jayra.app.security.EncryptedMediaHelper
 import com.jayra.app.security.EncryptedMediaPayload
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import com.jayra.app.util.EmojiParser
@@ -153,11 +158,13 @@ fun MessageBubble(
     onReactionLongClick: (String) -> Unit = {},
     onFailedStatusClick: () -> Unit = {},
     onResendClick: () -> Unit = {},
-    onSystemMessageClick: () -> Unit = {}
+    onSystemMessageClick: () -> Unit = {},
+    isSearchHighlighted: Boolean = false,
+    isPinHighlighted: Boolean = false,
+    onShowToast: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     var showMenu by remember { mutableStateOf(false) }
-    var showReactionPanel by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var appeared by remember(message.id) { mutableStateOf(false) }
     LaunchedEffect(message.id) { appeared = true }
@@ -262,13 +269,21 @@ fun MessageBubble(
                 .shadow(0.5.dp, bubbleShape)
                 .clip(bubbleShape)
                 .background(if (bubblePressed) bubbleBg.copy(alpha = 0.86f) else bubbleBg)
+                .then(
+                    if (isSearchHighlighted || isPinHighlighted) {
+                        Modifier.border(
+                            2.dp,
+                            if (isSearchHighlighted) Color(0xFFFFD60A) else Color(0xFF0A84FF).copy(alpha = 0.9f),
+                            bubbleShape
+                        )
+                    } else Modifier
+                )
                 .combinedClickable(
                     interactionSource = bubbleInteraction,
                     indication = null,
                     onClick = {},
                     onLongClick = {
                         bubbleView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        showReactionPanel = true
                         showMenu = true
                     }
                 )
@@ -280,11 +295,26 @@ fun MessageBubble(
                     IosText(message.senderName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = senderColor, modifier = Modifier.padding(bottom = 2.dp))
                 }
 
-                // #20 Forwarded
-                if (!message.forwardedFrom.isNullOrBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 3.dp)) {
-                        com.jayra.app.ui.ios.IosGlyphIcon(com.jayra.app.ui.ios.IosGlyph.SHARE, secondary, Modifier.size(12.dp), strokeWidth = 1.4.dp)
-                        IosText("Diteruskan", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = secondary, maxLines = 1)
+                // #20 Forwarded (WhatsApp iOS style)
+                if (message.isForwarded) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    ) {
+                        IosIcon(
+                            imageVector = IosSymbols.Forward,
+                            contentDescription = "Diteruskan",
+                            tint = secondary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        IosText(
+                            "Diteruskan",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = secondary,
+                            maxLines = 1
+                        )
                     }
                 }
 
@@ -455,11 +485,7 @@ fun MessageBubble(
                                 currentUserId = currentUid.takeIf { it.isNotBlank() },
                                 onVote = { optionIndex ->
                                     if (currentUid.isBlank() || message.chatId.isBlank() || message.id.isBlank()) {
-                                        android.widget.Toast.makeText(
-                                            pollCtx,
-                                            "Tidak dapat menyimpan suara saat ini",
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
+                                        onShowToast("Tidak dapat menyimpan suara saat ini", true)
                                     } else {
                                         val prev = pollVotesState.value
                                         val cur = prev[currentUid].orEmpty()
@@ -479,19 +505,11 @@ fun MessageBubble(
                                                 )
                                                 .addOnFailureListener { err ->
                                                     pollVotesState.value = prev
-                                                    android.widget.Toast.makeText(
-                                                        pollCtx,
-                                                        "Gagal menyimpan suara: ${err.message?.take(40) ?: "izin ditolak"}",
-                                                        android.widget.Toast.LENGTH_SHORT
-                                                    ).show()
+                                                    onShowToast("Gagal menyimpan suara: ${err.message?.take(40) ?: "izin ditolak"}", true)
                                                 }
                                         }.onFailure { err ->
                                             pollVotesState.value = prev
-                                            android.widget.Toast.makeText(
-                                                pollCtx,
-                                                "Gagal menyimpan suara: ${err.message?.take(40) ?: "error"}",
-                                                android.widget.Toast.LENGTH_SHORT
-                                            ).show()
+                                            onShowToast("Gagal menyimpan suara: ${err.message?.take(40) ?: "error"}", true)
                                         }
                                     }
                                 }
@@ -525,12 +543,12 @@ fun MessageBubble(
                                     if (!opened) {
                                         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("Nomor kontak", contactPhone))
-                                        android.widget.Toast.makeText(ctx, "Nomor disalin", android.widget.Toast.LENGTH_SHORT).show()
+                                        onShowToast("Nomor disalin", false)
                                     }
                                 } else if (rawContact.isNotBlank()) {
                                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("Kontak", rawContact))
-                                    android.widget.Toast.makeText(ctx, "Info kontak disalin", android.widget.Toast.LENGTH_SHORT).show()
+                                    onShowToast("Info kontak disalin", false)
                                 }
                             },
                             verticalAlignment = Alignment.CenterVertically,
@@ -556,7 +574,7 @@ fun MessageBubble(
                                 if (docName.isNotBlank()) {
                                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("Nama dokumen", docName))
-                                    android.widget.Toast.makeText(ctx, "Nama dokumen disalin", android.widget.Toast.LENGTH_SHORT).show()
+                                    onShowToast("Nama dokumen disalin", false)
                                 }
                             },
                             verticalAlignment = Alignment.CenterVertically,
@@ -663,6 +681,7 @@ fun MessageBubble(
                 }
             }
 
+            val pinActive = message.isPinActive()
             val bubbleMenuItems = buildList {
                 if (message.status == MessageStatus.FAILED ||
                     message.status == MessageStatus.FAILED_ENCRYPTION ||
@@ -676,24 +695,33 @@ fun MessageBubble(
                     add(IosMenuItem(label = "Salin", icon = IosSymbols.Copy, onClick = { onCopyClick(); showMenu = false }))
                 }
                 add(IosMenuItem(
-                    label = if (message.pinned) "Lepas Sematan" else "Sematkan",
-                    icon = if (message.pinned) IosSymbols.PinFill else IosSymbols.Pin,
+                    label = if (pinActive) "Lepas Sematan" else "Sematkan",
+                    icon = if (pinActive) IosSymbols.PinFill else IosSymbols.Pin,
                     onClick = { onPinClick(); showMenu = false }
                 ))
                 add(IosMenuItem(label = "Reaksi", icon = IosSymbols.Smiley, onClick = {
                     showMenu = false
-                    showReactionPanel = true
+                    showEmojiPicker = true
                 }))
                 if (isEditable) {
                     add(IosMenuItem(label = "Edit", icon = IosSymbols.Edit, onClick = { onEditClick(); showMenu = false }))
                 }
                 add(IosMenuItem(label = "Hapus", isDestructive = true, icon = IosSymbols.Trash, onClick = { onDeleteClick(); showMenu = false }))
             }
-            IosPullDownMenu(
+            IosMessageContextMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
                 items = bubbleMenuItems,
-                alignment = if (isOutgoing) Alignment.TopEnd else Alignment.TopStart
+                isDark = isDark,
+                isOutgoing = isOutgoing,
+                onPickReaction = { emoji ->
+                    onReactionClick(emoji)
+                    showMenu = false
+                },
+                onMoreEmoji = {
+                    showMenu = false
+                    showEmojiPicker = true
+                }
             )
     }
 
@@ -722,7 +750,7 @@ fun MessageBubble(
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IosText(r.emoji, fontSize = 15.sp)
+                            IosText(EmojiParser.parse(r.emoji), fontSize = 15.sp)
                             if (r.count > 1) {
                                 Spacer(modifier = Modifier.width(4.dp))
                                 IosText(
@@ -739,45 +767,6 @@ fun MessageBubble(
         }
     }
 
-        // Floating emoji capsule anchored above the bubble.
-        androidx.compose.animation.AnimatedVisibility(
-            visible = showReactionPanel,
-            enter = fadeIn(tween(120)) + androidx.compose.animation.scaleIn(
-                initialScale = 0.82f,
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f)
-            ),
-            exit = fadeOut(tween(100)) + androidx.compose.animation.scaleOut(
-                targetScale = 0.86f,
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
-                animationSpec = tween(100)
-            ),
-            modifier = Modifier
-                .align(if (isOutgoing) Alignment.TopEnd else Alignment.TopStart)
-                .offset(y = (-50).dp)
-        ) {
-            EmojiReactionCapsule(
-                isDark = isDark,
-                onPick = { emoji ->
-                    onReactionClick(emoji)
-                    showReactionPanel = false
-                    showMenu = false
-                },
-                onMore = {
-                    showReactionPanel = false
-                    showMenu = false
-                    showEmojiPicker = true
-                }
-            )
-        }
-
-        // Auto-dismiss the reaction panel shortly after the context menu closes.
-        if (!showMenu && showReactionPanel) {
-            LaunchedEffect(Unit) {
-                kotlinx.coroutines.delay(1600L)
-                showReactionPanel = false
-            }
-        }
     }
 
     if (showEmojiPicker) {
@@ -809,33 +798,34 @@ private fun EmojiReactionCapsule(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(30.dp))
-            .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.90f) else Color(0xFFF9F9FB).copy(alpha = 0.96f))
+            .shadow(12.dp, RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(26.dp))
+            .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.92f) else Color(0xFFF9F9FB).copy(alpha = 0.96f))
             .border(
                 0.5.dp,
                 if (isDark) Color(0xFF3A3A3C) else Color(0xFFC6C6C8),
-                RoundedCornerShape(30.dp)
+                RoundedCornerShape(26.dp)
             )
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+        horizontalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         QUICK_REACTIONS.forEach { emoji ->
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
                     .clickable { onPick(emoji) }
                     .testTag("quick_reaction_$emoji"),
                 contentAlignment = Alignment.Center
             ) {
-                IosText(emoji, fontSize = 26.sp)
+                IosText(EmojiParser.parse(emoji), fontSize = 23.sp)
             }
         }
         Box(
             modifier = Modifier
                 .padding(start = 2.dp)
-                .size(32.dp)
+                .size(30.dp)
                 .clip(CircleShape)
                 .background(if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f))
                 .clickable { onMore() }
@@ -846,8 +836,127 @@ private fun EmojiReactionCapsule(
                 imageVector = CupertinoIcons.Default.Plus,
                 contentDescription = "Semua emoji",
                 tint = if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43),
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
+        }
+    }
+}
+
+/**
+ * WhatsApp-iOS style context menu: emoji reaction capsule on top, then the
+ * action card below in a single column (never overlapping each other).
+ */
+@Composable
+private fun IosMessageContextMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    items: List<IosMenuItem>,
+    isDark: Boolean,
+    isOutgoing: Boolean,
+    onPickReaction: (String) -> Unit,
+    onMoreEmoji: () -> Unit
+) {
+    val transitionState = remember { MutableTransitionState(false) }
+    LaunchedEffect(expanded) { transitionState.targetState = expanded }
+    if (!expanded && !transitionState.currentState && !transitionState.targetState) return
+
+    val alignment = if (isOutgoing) Alignment.TopEnd else Alignment.TopStart
+    val origin = if (isOutgoing) androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
+        else androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+    val menuBg = if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.92f) else Color(0xFFFFFFFF).copy(alpha = 0.95f)
+    val menuBorder = if (isDark) Color(0xFF3A3A3C) else Color(0xFFC6C6C8)
+    val dividerColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFC6C6C8)
+
+    Popup(
+        alignment = alignment,
+        offset = IntOffset(0, 52),
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true)
+    ) {
+        AnimatedVisibility(
+            visibleState = transitionState,
+            enter = fadeIn(tween(130)) + scaleIn(
+                initialScale = 0.86f,
+                transformOrigin = origin,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f)
+            ),
+            exit = fadeOut(tween(110)) + scaleOut(
+                targetScale = 0.90f,
+                transformOrigin = origin,
+                animationSpec = tween(110)
+            )
+        ) {
+            Column(
+                horizontalAlignment = if (isOutgoing) Alignment.End else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EmojiReactionCapsule(
+                    isDark = isDark,
+                    onPick = onPickReaction,
+                    onMore = onMoreEmoji
+                )
+                Column(
+                    modifier = Modifier
+                        .width(232.dp)
+                        .shadow(14.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.45f))
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(menuBg)
+                        .border(0.5.dp, menuBorder, RoundedCornerShape(18.dp))
+                ) {
+                    items.forEachIndexed { index, item ->
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val rowHighlight by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (pressed) Color.White.copy(alpha = 0.08f) else Color.Transparent,
+                            animationSpec = tween(90),
+                            label = "ctx_menu_press"
+                        )
+                        val contentColor = if (item.isDestructive) Color(0xFFFF453A) else if (isDark) Color.White else Color.Black
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .background(rowHighlight)
+                                .clickable(interactionSource = interaction, indication = null) {
+                                    onDismissRequest()
+                                    item.onClick()
+                                }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (item.icon != null) {
+                                IosIcon(
+                                    imageVector = item.icon,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            IosText(
+                                text = item.label,
+                                color = contentColor,
+                                fontSize = 17.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (index < items.lastIndex) {
+                            val nextDestructive = !item.isDestructive && items[index + 1].isDestructive
+                            if (nextDestructive) {
+                                Spacer(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .background(if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.04f))
+                                )
+                            }
+                            Box(Modifier.fillMaxWidth().height(0.5.dp).background(dividerColor))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -911,7 +1020,7 @@ private fun EmojiPickerDialog(
                                     .clickable { onPick(emoji) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                IosText(emoji, fontSize = 26.sp)
+                                IosText(EmojiParser.parse(emoji), fontSize = 26.sp)
                             }
                         }
                     }

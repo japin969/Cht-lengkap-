@@ -16,6 +16,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import com.jayra.app.model.RichTextFormatOption
 import com.jayra.app.model.RichTextFormatType
+import com.jayra.app.ui.theme.AppleEmojiFont
 import com.jayra.app.ui.theme.JayraBlue
 
 object MarkdownParser {
@@ -47,6 +48,11 @@ object MarkdownParser {
                 codeBackground = codeBackground,
                 depth = 0
             )
+            // Render emoji with the bundled Apple-style color emoji font so
+            // chat bubbles look identical on every Android device.
+            EmojiParser.emojiRanges(text).forEach { (start, end) ->
+                addStyle(SpanStyle(fontFamily = AppleEmojiFont), start, end)
+            }
         }
     }
 

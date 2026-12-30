@@ -88,6 +88,44 @@ class ChatRepository(
     private val chatReceiptListeners = ConcurrentHashMap<String, com.google.firebase.firestore.ListenerRegistration>()
     @Volatile private var activeOpenChatId: String? = null
 
+    private fun localPrefs(): android.content.SharedPreferences? {
+        val ctx = JayraApp.appContextOrNull() ?: return null
+        return runCatching { ctx.getSharedPreferences("jayra_chat_local", android.content.Context.MODE_PRIVATE) }.getOrNull()
+    }
+
+    private fun mutedKey(chatId: String): String = "muted_${currentUserId}_$chatId"
+
+    fun isChatMuted(chatId: String): Boolean {
+        val resolved = runCatching { resolveCanonicalChatId(chatId) }.getOrDefault(chatId)
+        return localPrefs()?.getBoolean(mutedKey(resolved), false) ?: false
+    }
+
+    suspend fun setChatMuted(chatId: String, muted: Boolean) {
+        val resolved = resolveCanonicalChatId(chatId)
+        localPrefs()?.edit()?.putBoolean(mutedKey(resolved), muted)?.apply()
+        withContext(Dispatchers.IO) {
+            runCatching { chatDao.setChatMuted(resolved, muted) }
+        }
+    }
+
+    private fun clearedAtKey(chatId: String): String = "cleared_${currentUserId}_$chatId"
+
+    fun clearedAtFor(chatId: String): Long {
+        val resolved = runCatching { resolveCanonicalChatId(chatId) }.getOrDefault(chatId)
+        return localPrefs()?.getLong(clearedAtKey(resolved), 0L) ?: 0L
+    }
+
+    /** Clears chat history only for the current account. The peer keeps their copy. */
+    suspend fun clearChatForMe(chatId: String) {
+        val resolved = resolveCanonicalChatId(chatId)
+        val now = System.currentTimeMillis()
+        localPrefs()?.edit()?.putLong(clearedAtKey(resolved), now)?.apply()
+        withContext(Dispatchers.IO) {
+            runCatching { messageDao.deleteMessagesForChat(resolved) }
+            runCatching { chatDao.clearChatPreview(resolved) }
+        }
+    }
+
     fun setActiveChatRoom(chatId: String?) {
         activeOpenChatId = chatId?.takeIf { it.isNotBlank() }?.let { resolveCanonicalChatId(it) }
     }
@@ -250,7 +288,7 @@ class ChatRepository(
             lastMessageTime = entity.lastMessageTime,
             unreadCount = entity.unreadCount,
             isPinned = entity.isPinned,
-            isMuted = entity.isMuted,
+            isMuted = entity.isMuted || isChatMuted(entity.chatId),
             isRead = entity.isRead,
             isGroup = entity.isGroup,
             hasTopics = entity.hasTopics,
@@ -281,6 +319,7 @@ class ChatRepository(
             replyToText = msg.replyToText,
             replyToSender = msg.replyToSender,
             forwardedFrom = msg.forwardedFrom,
+            forwardedAt = msg.forwardedAt,
             topicId = msg.topicId,
             checklistTitle = msg.checklistTitle,
             checklistItems = Converters().checklistItemsToDb(msg.checklistItems) ?: "",
@@ -301,6 +340,8 @@ class ChatRepository(
             reactions = Converters().reactionsToDb(msg.reactions) ?: "",
             pinned = msg.pinned,
             pinnedAt = msg.pinnedAt,
+            pinnedBy = msg.pinnedBy,
+            pinnedUntil = msg.pinnedUntil,
             edited = msg.edited,
             editedAt = msg.editedAt
         )
@@ -325,9 +366,12 @@ class ChatRepository(
             reactions = Converters().reactionsFromDb(entity.reactions),
             pinned = entity.pinned,
             pinnedAt = entity.pinnedAt,
+            pinnedBy = entity.pinnedBy,
+            pinnedUntil = entity.pinnedUntil,
             edited = entity.edited,
             editedAt = entity.editedAt,
             forwardedFrom = entity.forwardedFrom,
+            forwardedAt = entity.forwardedAt,
             topicId = entity.topicId,
             checklistTitle = entity.checklistTitle,
             checklistItems = Converters().checklistItemsFromDb(entity.checklistItems),
@@ -743,8 +787,11 @@ class ChatRepository(
         oldestMessageCursor[resolvedChatId] = documents.first()
         val hasMore = documents.size.toLong() == MESSAGE_PAGE_SIZE
         if (!hasMore) exhaustedMessageHistory.add(resolvedChatId)
+        val clearedAt = clearedAtFor(resolvedChatId)
         val olderMessages = documents.mapNotNull { doc ->
             if ("$resolvedChatId:${doc.id}" in _deletedIds) return@mapNotNull null
+            val docTs = doc.getTimestamp("timestamp")?.toDate()?.time ?: 0L
+            if (clearedAt > 0L && docTs > 0L && docTs <= clearedAt) return@mapNotNull null
             val parsed = parseMessageDocument(resolvedChatId, doc) ?: return@mapNotNull null
             val existingLocal = messageDao.getMessageById(resolvedChatId, doc.id)
             val resolvedText = resolveDocPlaintext(doc, parsed, existingLocal)
@@ -768,7 +815,8 @@ class ChatRepository(
         replyTo: Message? = null,
         topicId: String = "general",
         messageId: String? = null,
-        forwardedFrom: String? = null
+        forwardedFrom: String? = null,
+        forwardedAt: Long = 0L
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
         val resolvedChatId = resolveCanonicalChatId(chatId)
@@ -798,6 +846,7 @@ class ChatRepository(
             replyToText = replyTo?.text,
             replyToSender = replyTo?.senderName,
             forwardedFrom = forwardedFrom,
+            forwardedAt = if (!forwardedFrom.isNullOrBlank()) (forwardedAt.takeIf { it > 0L } ?: now) else 0L,
             topicId = topicId
         )
 
@@ -887,7 +936,10 @@ class ChatRepository(
                     timeString = timeString, topicId = topicId,
                     replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
                 ).toMutableMap().apply {
-                    if (!forwardedFrom.isNullOrBlank()) put("forwardedFrom", forwardedFrom.take(100))
+                    if (!forwardedFrom.isNullOrBlank()) {
+                        put("forwardedFrom", forwardedFrom.take(100))
+                        put("forwardedAt", (forwardedAt.takeIf { it > 0L } ?: now))
+                    }
                     put("senderCipherText", senderCopyCipher)
                     put("senderIv", senderCopyIv)
                     if (recipientVaultTriple != null) {
@@ -991,7 +1043,15 @@ class ChatRepository(
                 text = msg.replyToText.orEmpty()
             )
         }
-        return sendMessage(chatId = resolvedChatId, text = msg.text, replyTo = reply, topicId = msg.topicId, messageId = messageId)
+        return sendMessage(
+            chatId = resolvedChatId,
+            text = msg.text,
+            replyTo = reply,
+            topicId = msg.topicId,
+            messageId = messageId,
+            forwardedFrom = msg.forwardedFrom,
+            forwardedAt = msg.forwardedAt
+        )
     }
 
     private val retryMutex = Mutex()
@@ -1508,9 +1568,12 @@ class ChatRepository(
     ): List<Message> = chatSyncMutexes.getOrPut(chatId) { Mutex() }.withLock {
         val uid = currentUserId
         val isRoomOpen = activeOpenChatId == chatId
+        val clearedAt = clearedAtFor(chatId)
         val newIncomingIds = mutableListOf<String>()
         val msgs = docs.mapNotNull { doc ->
             if ("$chatId:${doc.id}" in _deletedIds) return@mapNotNull null
+            val docTs = doc.getTimestamp("timestamp")?.toDate()?.time ?: 0L
+            if (clearedAt > 0L && docTs > 0L && docTs <= clearedAt) return@mapNotNull null
             val parsed = parseMessageDocument(chatId, doc) ?: return@mapNotNull null
             val existingLocal = messageDao.getMessageById(chatId, doc.id)
             val isAlreadyRead = parsed.status == MessageStatus.READ
@@ -1802,6 +1865,24 @@ class ChatRepository(
         }
         val ts = (data["timestamp"] as? com.google.firebase.Timestamp)?.toDate()?.time ?: System.currentTimeMillis()
         val uid = currentUserId
+        val isSystem = (data["isSystem"] as? Boolean) == true || !(data["systemText"] as? String).isNullOrBlank()
+        if (isSystem) {
+            return Message(
+                id = doc.id,
+                chatId = chatId,
+                senderId = "system",
+                senderName = data["senderName"] as? String ?: "",
+                receiverId = data["receiverId"] as? String ?: "",
+                text = "",
+                type = MessageType.TEXT,
+                timestamp = data["timestampFormatted"] as? String ?: SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ts)),
+                timestampMillis = ts,
+                status = MessageStatus.READ,
+                isMine = false,
+                systemText = (data["systemText"] as? String).orEmpty(),
+                topicId = (data["topicId"] as? String)?.takeIf { it.isNotBlank() } ?: "general"
+            )
+        }
         return Message(
             id = doc.id,
             chatId = chatId,
@@ -1823,10 +1904,14 @@ class ChatRepository(
             reactions = parseReactionsFromRaw(data["reactions"]),
             pinned = (data["pinned"] as? Boolean) ?: false,
             pinnedAt = (data["pinnedAt"] as? Number)?.toLong() ?: 0L,
+            pinnedBy = data["pinnedBy"] as? String ?: "",
+            pinnedUntil = (data["pinnedUntil"] as? Number)?.toLong() ?: 0L,
             edited = (data["edited"] as? Boolean) ?: false,
             editedAt = (data["editedAt"] as? Number)?.toLong()
                 ?: (data["editedAt"] as? com.google.firebase.Timestamp)?.toDate()?.time
                 ?: 0L,
+            forwardedFrom = (data["forwardedFrom"] as? String)?.takeIf { it.isNotBlank() },
+            forwardedAt = (data["forwardedAt"] as? Number)?.toLong() ?: 0L,
             allowOthersToToggle = (data["allowOthersToToggle"] as? Boolean) ?: true,
             voiceDurationMillis = (data["voiceDurationMillis"] as? Number)?.toLong(),
             voiceWaveform = parseVoiceWaveformFromRaw(data["voiceWaveform"])
@@ -1839,6 +1924,7 @@ class ChatRepository(
 
     companion object {
         const val MESSAGE_PAGE_SIZE = 50L
+        const val MAX_PINNED_MESSAGES = 4
 
         fun buildChecklistSummaryText(title: String, items: List<ChecklistItem>): String {
             val lines = items.joinToString("\n") { item ->
@@ -2063,24 +2149,137 @@ class ChatRepository(
         }
     }
 
-    suspend fun pinMessage(chatId: String, messageId: String, pinned: Boolean) {
+    suspend fun pinMessage(
+        chatId: String,
+        messageId: String,
+        pinned: Boolean,
+        durationHours: Long = 0L
+    ) {
         val resolvedChatId = resolveCanonicalChatId(chatId)
         val db = firestore ?: error("Firestore tidak tersedia.")
-        val msgRef = db.collection("chats").document(resolvedChatId).collection("messages").document(messageId)
         val uid = currentUserId
-        val pinnedAt = if (pinned) System.currentTimeMillis() else 0L
+        val now = System.currentTimeMillis()
+        val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
+        val allEntities = withContext(Dispatchers.IO) { messageDao.getMessagesForChat(resolvedChatId).first() }
+        if (pinned) {
+            val activeOtherPins = allEntities.count { e ->
+                e.id != messageId && e.pinned && (e.pinnedUntil <= 0L || e.pinnedUntil > now)
+            }
+            if (activeOtherPins >= MAX_PINNED_MESSAGES) {
+                throw IllegalStateException("Anda dapat menyematkan maksimal $MAX_PINNED_MESSAGES pesan di chat ini.")
+            }
+        }
+        val effectiveHours = durationHours.takeIf { it > 0L } ?: 24L
+        val pinnedAt = if (pinned) now else 0L
+        val pinnedUntil = if (pinned) now + effectiveHours * 3_600_000L else 0L
+        val pinnedBy = if (pinned) uid else ""
         val payload = mapOf<String, Any>(
             "pinned" to pinned,
             "pinnedAt" to pinnedAt,
-            "pinnedBy" to if (pinned) uid else ""
+            "pinnedBy" to pinnedBy,
+            "pinnedUntil" to pinnedUntil
         )
+        val msgRef = db.collection("chats").document(resolvedChatId).collection("messages").document(messageId)
         withContext(Dispatchers.IO) {
             Tasks.await(msgRef.update(payload))
         }
-        val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
         if (entity != null) {
             withContext(Dispatchers.IO) {
-                runCatching { messageDao.insertMessage(entity.copy(pinned = pinned, pinnedAt = pinnedAt)) }
+                runCatching {
+                    messageDao.insertMessage(
+                        entity.copy(pinned = pinned, pinnedAt = pinnedAt, pinnedBy = pinnedBy, pinnedUntil = pinnedUntil)
+                    )
+                }
+            }
+        }
+        // Mirror active pin ids (max 4) on the chat document so rules can bound it.
+        val updatedEntities = allEntities.map { e ->
+            if (e.id == messageId) e.copy(pinned = pinned, pinnedAt = pinnedAt, pinnedBy = pinnedBy, pinnedUntil = pinnedUntil) else e
+        }
+        val activePinIds = updatedEntities
+            .filter { it.pinned && (it.pinnedUntil <= 0L || it.pinnedUntil > now) }
+            .sortedBy { it.pinnedAt }
+            .map { it.id }
+            .take(MAX_PINNED_MESSAGES)
+        runCatching {
+            withContext(Dispatchers.IO) {
+                Tasks.await(
+                    db.collection("chats").document(resolvedChatId)
+                        .set(mapOf("pinnedMessageIds" to activePinIds), SetOptions.merge())
+                )
+            }
+        }.onFailure { Log.w("ChatRepo", "pinnedMessageIds sync gagal: ${it.message}") }
+
+        if (pinned) {
+            // System pill in chat for both participants (persisted in Firestore).
+            val preview = entity?.text.orEmpty().trim().let { raw ->
+                when {
+                    raw.isBlank() -> ""
+                    raw.startsWith("{") || raw.startsWith("[Voice") || raw.startsWith("[Dokumen]") || raw.startsWith("[Kontak]") -> "media"
+                    else -> raw.replace(Regex("\\s+"), " ").take(60)
+                }
+            }
+            val myName = myDisplayNameCache[uid]?.takeIf { it.isNotBlank() }
+                ?: auth?.currentUser?.displayName?.takeIf { it.isNotBlank() }
+                ?: runCatching {
+                    withContext(Dispatchers.IO) {
+                        val snap = Tasks.await(db.collection("users").document(uid).get())
+                        snap.getString("name")?.takeIf { it.isNotBlank() }
+                            ?: snap.getString("username")?.takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()?.also { myDisplayNameCache[uid] = it }
+                ?: "Seseorang"
+            val noticeText = if (preview.isNotBlank()) {
+                "$myName menyematkan pesan: $preview"
+            } else {
+                "$myName menyematkan pesan"
+            }
+            val noticeId = "pin_" + UUID.randomUUID().toString()
+            val receiverId = otherUserIdFor(resolvedChatId)
+            val participants = resolveRemoteParticipants(resolvedChatId, uid)
+            val timeString = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(now))
+            val topicId = entity?.topicId?.takeIf { it.isNotBlank() } ?: "general"
+            val noticeData = mapOf<String, Any?>(
+                "senderId" to uid,
+                "senderName" to myName.take(100),
+                "receiverId" to receiverId,
+                "participants" to participants,
+                "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                "timestampFormatted" to timeString,
+                "topicId" to topicId.take(64),
+                "isSystem" to true,
+                "systemType" to "pin",
+                "systemText" to noticeText.take(300),
+                "systemTargetId" to messageId.take(128)
+            )
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    Tasks.await(
+                        db.collection("chats").document(resolvedChatId)
+                            .collection("messages").document(noticeId).set(noticeData)
+                    )
+                }
+            }.onFailure { Log.e("ChatRepo", "system pin notice gagal: ${it.message}", it) }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    messageDao.insertMessage(
+                        MessageEntity(
+                            id = noticeId,
+                            chatId = resolvedChatId,
+                            senderId = "system",
+                            receiverId = receiverId,
+                            text = "",
+                            timestamp = now,
+                            status = MessageStatus.READ.name,
+                            topicId = topicId,
+                            systemText = noticeText.take(300),
+                            pinned = false,
+                            pinnedAt = 0L,
+                            pinnedBy = "",
+                            pinnedUntil = 0L
+                        )
+                    )
+                }
             }
         }
     }
@@ -2146,7 +2345,7 @@ class ChatRepository(
     }
 
     suspend fun toggleMute(chatId: String) {
-        scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
+        setChatMuted(chatId, !isChatMuted(chatId))
     }
 
     /**
@@ -2433,7 +2632,8 @@ class ChatRepository(
                     chatId = targetChatId,
                     text = sourceMessage.text,
                     topicId = sourceMessage.topicId,
-                    forwardedFrom = forwardedLabel
+                    forwardedFrom = forwardedLabel,
+                    forwardedAt = System.currentTimeMillis()
                 )
                 if (customComment.isNotBlank()) {
                     sendMessage(chatId = targetChatId, text = customComment, topicId = sourceMessage.topicId)

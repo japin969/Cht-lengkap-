@@ -6,6 +6,9 @@ import com.jayra.app.ui.ios.IosMenuItem
 import com.jayra.app.ui.ios.IosIcon
 import com.jayra.app.ui.ios.IosSymbols
 import com.jayra.app.ui.ios.IosBottomSheet
+import com.jayra.app.ui.ios.IosActionSheet
+import com.jayra.app.ui.ios.IosActionSheetItemData
+import com.jayra.app.ui.ios.IosAlertDialog
 import androidx.compose.foundation.border
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +42,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +52,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import io.github.alexzhirkevich.cupertino.CupertinoActivityIndicator
 import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
@@ -154,6 +159,9 @@ fun ChatRoomScreen(
     val peerStatus by viewModel.peerStatus.collectAsStateWithLifecycle()
     val isLoadingOlderMessages by viewModel.isLoadingOlderMessages.collectAsStateWithLifecycle()
     val hasOlderMessages by viewModel.hasOlderMessages.collectAsStateWithLifecycle()
+    val isChatMuted by viewModel.isChatMuted.collectAsStateWithLifecycle()
+    val searchState by viewModel.searchState.collectAsStateWithLifecycle()
+    val pinAlert by viewModel.pinAlert.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize()) {
     ChatRoomContent(
@@ -177,7 +185,18 @@ fun ChatRoomScreen(
         onReply = viewModel::onReply,
         onDelete = viewModel::onDelete,
         onEditMessage = viewModel::onEditMessage,
-        onPinMessage = viewModel::onPinMessage,
+        onPinMessage = { msg, hours -> viewModel.onPinMessage(msg, hours) },
+        onClearChat = viewModel::clearChat,
+        onToggleMute = viewModel::toggleMute,
+        isMuted = isChatMuted,
+        searchState = searchState,
+        onOpenSearch = viewModel::openSearch,
+        onCloseSearch = viewModel::closeSearch,
+        onSearchQueryChange = viewModel::onSearchQueryChange,
+        onSearchNext = viewModel::nextSearchResult,
+        onSearchPrev = viewModel::prevSearchResult,
+        pinAlert = pinAlert,
+        onDismissPinAlert = viewModel::consumePinAlert,
         editingMessage = editingMessage,
         onCancelEdit = viewModel::cancelEditMessage,
         onSaveEdit = viewModel::saveEditMessage,
@@ -225,7 +244,18 @@ fun ChatRoomContent(
     onApplyFormat: ((RichTextFormatOption) -> Unit)? = null,
     onToggleChecklistItem: (String, String) -> Unit = { _, _ -> },
     onEditMessage: (com.jayra.app.model.Message) -> Unit = {},
-    onPinMessage: (com.jayra.app.model.Message) -> Unit = {},
+    onPinMessage: (com.jayra.app.model.Message, Long) -> Unit = { _, _ -> },
+    onClearChat: () -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    isMuted: Boolean = false,
+    searchState: ChatRoomViewModel.ChatSearchState = ChatRoomViewModel.ChatSearchState(),
+    onOpenSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onSearchNext: () -> Unit = {},
+    onSearchPrev: () -> Unit = {},
+    pinAlert: String? = null,
+    onDismissPinAlert: () -> Unit = {},
     editingMessage: com.jayra.app.model.Message? = null,
     onCancelEdit: () -> Unit = {},
     onSaveEdit: () -> Unit = {},
@@ -264,6 +294,20 @@ fun ChatRoomContent(
     }
 
     var showTopMenu by remember { mutableStateOf(false) }
+    var showE2EESheet by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var pinDurationTarget by remember { mutableStateOf<Message?>(null) }
+    var showMediaSheet by remember { mutableStateOf(false) }
+    var mediaSheetTab by remember { mutableStateOf(0) }
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    var currentPinIndex by remember { mutableStateOf(0) }
+    var uiClock by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            uiClock = System.currentTimeMillis()
+        }
+    }
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showIosMediaPicker by remember { mutableStateOf(false) }
     var localIsUploadingMedia by remember { mutableStateOf(false) }
@@ -604,7 +648,35 @@ fun ChatRoomContent(
         }
     }
     val showTopicTabs = currentChat?.isGroup == true && currentChat.hasTopics
-    val pinnedMessage = (uiState as? ChatRoomUiState.Success)?.messages?.lastOrNull { it.pinned }
+    val successMessages = (uiState as? ChatRoomUiState.Success)?.messages.orEmpty()
+    val activePins = remember(successMessages, uiClock) {
+        successMessages.filter { it.isPinActive(uiClock) }.sortedBy { it.pinnedAt }
+    }
+    LaunchedEffect(activePins.size) {
+        if (activePins.isEmpty()) currentPinIndex = 0
+        else if (currentPinIndex > activePins.lastIndex) currentPinIndex = currentPinIndex % activePins.size
+    }
+    val currentPinned = activePins.getOrNull(currentPinIndex) ?: activePins.firstOrNull()
+
+    fun scrollToMessage(messageId: String, highlight: Boolean) {
+        val idx = successMessages.indexOfFirst { it.id == messageId }
+        if (idx < 0) return
+        scope.launch {
+            listState.animateScrollToItem((idx + 1).coerceAtLeast(0))
+            if (highlight) {
+                highlightedMessageId = messageId
+                kotlinx.coroutines.delay(1400L)
+                if (highlightedMessageId == messageId) highlightedMessageId = null
+            }
+        }
+    }
+
+    LaunchedEffect(searchState.active, searchState.currentMessageId) {
+        val targetId = searchState.currentMessageId ?: return@LaunchedEffect
+        if (searchState.active && targetId.isNotBlank()) {
+            scrollToMessage(targetId, highlight = false)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -700,44 +772,125 @@ fun ChatRoomContent(
                     }
                 }
 
-                // Action Icons (Telegram x WhatsApp iOS style)
+                // Top-right overflow menu (iOS action popover)
                 val iosActionTint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-                Box(modifier = Modifier.size(38.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { /* Video Call */ }, contentAlignment = Alignment.Center) {
-                    IosIcon(
-                        imageVector = CupertinoIcons.Default.Video,
-                        contentDescription = "Video call",
-                        tint = iosActionTint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Box(modifier = Modifier.size(38.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { /* Voice Call */ }, contentAlignment = Alignment.Center) {
-                    IosIcon(
-                        imageVector = CupertinoIcons.Default.Phone,
-                        contentDescription = "Voice call",
-                        tint = iosActionTint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
                 Box {
-                    Box(modifier = Modifier.size(38.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { showTopMenu = true }, contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(44.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { showTopMenu = true }, contentAlignment = Alignment.Center) {
                         IosIcon(
                             imageVector = CupertinoIcons.Default.Ellipsis,
                             contentDescription = "Menu",
                             tint = iosActionTint,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     IosPullDownMenu(
                         expanded = showTopMenu,
                         onDismissRequest = { showTopMenu = false },
                         items = listOf(
-                            IosMenuItem(label = "Bersihkan Riwayat", onClick = { showTopMenu = false }),
-                            IosMenuItem(label = "Bisukan Notifikasi", onClick = { showTopMenu = false }),
-                            IosMenuItem(label = "Cari di Chat", onClick = { showTopMenu = false })
+                            IosMenuItem(
+                                label = "Info Kontak",
+                                icon = IosSymbols.InfoCircle,
+                                onClick = { showTopMenu = false; onContactInfoClick() }
+                            ),
+                            IosMenuItem(
+                                label = "Cari di Chat",
+                                icon = IosSymbols.Search,
+                                onClick = { showTopMenu = false; onOpenSearch() }
+                            ),
+                            IosMenuItem(
+                                label = "Media, Tautan, Dokumen",
+                                icon = IosSymbols.Photo,
+                                onClick = { showTopMenu = false; showMediaSheet = true }
+                            ),
+                            IosMenuItem(
+                                label = if (isMuted) "Aktifkan Notifikasi" else "Bisukan Notifikasi",
+                                icon = if (isMuted) IosSymbols.Bell else IosSymbols.BellSlash,
+                                onClick = { showTopMenu = false; onToggleMute() }
+                            ),
+                            IosMenuItem(
+                                label = "Info Enkripsi",
+                                icon = IosSymbols.ShieldCheck,
+                                onClick = { showTopMenu = false; showE2EESheet = true }
+                            ),
+                            IosMenuItem(
+                                label = "Bersihkan Riwayat",
+                                icon = IosSymbols.Trash,
+                                isDestructive = true,
+                                onClick = { showTopMenu = false; showClearConfirm = true }
+                            )
                         ),
                         alignment = Alignment.TopEnd
                     )
                 }
+                }
+
+                if (searchState.active) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IosIcon(
+                            imageVector = IosSymbols.Search,
+                            contentDescription = null,
+                            tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = searchState.query,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(iosBlue),
+                            textStyle = TextStyle(
+                                fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                color = headerForeground,
+                                fontSize = 16.sp
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (searchState.query.isBlank()) {
+                            IosText(
+                                text = "Cari di chat",
+                                fontSize = 16.sp,
+                                color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
+                            )
+                        }
+                        IosText(
+                            text = if (searchState.total > 0) "${searchState.currentIndex + 1}/${searchState.total}" else "0/0",
+                            fontSize = 13.sp,
+                            color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                        Box(
+                            modifier = Modifier.size(30.dp).clip(CircleShape).clickable(
+                                interactionSource = remember { MutableInteractionSource() }, indication = null
+                            ) { onSearchPrev() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            IosIcon(CupertinoIcons.Default.ChevronUp, "Sebelumnya", tint = iosBlue, modifier = Modifier.size(17.dp))
+                        }
+                        Box(
+                            modifier = Modifier.size(30.dp).clip(CircleShape).clickable(
+                                interactionSource = remember { MutableInteractionSource() }, indication = null
+                            ) { onSearchNext() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            IosIcon(CupertinoIcons.Default.ChevronDown, "Berikutnya", tint = iosBlue, modifier = Modifier.size(17.dp))
+                        }
+                        Box(
+                            modifier = Modifier.size(30.dp).clip(CircleShape).clickable(
+                                interactionSource = remember { MutableInteractionSource() }, indication = null
+                            ) { onCloseSearch() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            IosIcon(CupertinoIcons.Default.Xmark, "Tutup pencarian", tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73), modifier = Modifier.size(15.dp))
+                        }
+                    }
                 }
 
                 // Fase 22.3: Topic Tabs jika chat.isGroup && chat.hasTopics == true
@@ -847,7 +1000,6 @@ fun ChatRoomContent(
                     }
                 }
                 is ChatRoomUiState.Success -> {
-                    var showE2EESheet by remember { mutableStateOf(false) }
                     val myUid = remember { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }
                     val peerUid = remember(chatId, currentChat, myUid) {
                         currentChat?.otherUserId?.takeIf { it.isNotBlank() }
@@ -857,9 +1009,6 @@ fun ChatRoomContent(
                             chatId.startsWith("dm_") && chatId.endsWith("_$myUid") -> chatId.removePrefix("dm_").removeSuffix("_$myUid")
                             else -> chatId.removePrefix("dm_").split("_").firstOrNull { it.isNotBlank() && it != myUid }.orEmpty()
                         }
-                    }
-                    if (showE2EESheet) {
-                        E2EESecuritySheet(chatId = chatId, onDismiss = { showE2EESheet = false })
                     }
                     LazyColumn(
                         state = listState,
@@ -917,7 +1066,10 @@ fun ChatRoomContent(
                                 onReplyClick = { onReply(msg) },
                                 onDeleteClick = { onDelete(msg.id) },
                                 onEditClick = { onEditMessage(msg) },
-                                onPinClick = { onPinMessage(msg) },
+                                onPinClick = {
+                                    if (msg.isPinActive()) onPinMessage(msg, 0L)
+                                    else pinDurationTarget = msg
+                                },
                                 onCopyClick = {
                                     SecurityRepository.copyWithAutoClear(
                                         context = context,
@@ -944,7 +1096,10 @@ fun ChatRoomContent(
                                     showIosToast(reason, true)
                                 },
                                 onResendClick = { onRetrySend(msg.id) },
-                                onSystemMessageClick = { showE2EESheet = true }
+                                onSystemMessageClick = { showE2EESheet = true },
+                                isSearchHighlighted = searchState.active && searchState.currentMessageId == msg.id,
+                                isPinHighlighted = highlightedMessageId == msg.id,
+                                onShowToast = showIosToast
                             )
                         }
 
@@ -961,13 +1116,13 @@ fun ChatRoomContent(
                 }
             }
 
-            // Pinned banner: tap scrolls to the message, X unpins it.
-            if (uiState is ChatRoomUiState.Success && pinnedMessage != null) {
-                val pinnedIdx = uiState.messages.indexOfFirst { it.id == pinnedMessage.id }
+            // Multi-pin banner (max 4): tap cycles through pins and scrolls to target, X unpins current.
+            val pinnedForBanner = currentPinned
+            if (uiState is ChatRoomUiState.Success && pinnedForBanner != null) {
                 val pinInteraction = remember { MutableInteractionSource() }
                 val pinPressed by pinInteraction.collectIsPressedAsState()
                 val pinScale by animateFloatAsState(
-                    targetValue = if (pinPressed) 0.96f else 1f,
+                    targetValue = if (pinPressed) 0.97f else 1f,
                     animationSpec = if (pinPressed) spring(dampingRatio = 0.55f, stiffness = 700f)
                     else spring(dampingRatio = 0.42f, stiffness = 360f),
                     label = "pinned_bar_spring"
@@ -981,43 +1136,61 @@ fun ChatRoomContent(
                             scaleX = pinScale
                             scaleY = pinScale
                         }
-                        .shadow(1.dp, RoundedCornerShape(14.dp))
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.96f))
+                        .shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(alpha = 0.28f), spotColor = Color.Black.copy(alpha = 0.28f))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.90f))
                         .border(
                             0.5.dp,
                             if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6),
-                            RoundedCornerShape(14.dp)
+                            RoundedCornerShape(16.dp)
                         )
                         .clickable(
                             interactionSource = pinInteraction,
                             indication = null
                         ) {
-                            if (pinnedIdx >= 0) {
-                                scope.launch {
-                                    listState.animateScrollToItem((pinnedIdx + 1).coerceAtLeast(0))
-                                }
+                            if (activePins.isNotEmpty()) {
+                                val nextIdx = if (activePins.size <= 1) 0 else (currentPinIndex + 1) % activePins.size
+                                currentPinIndex = nextIdx
+                                scrollToMessage(activePins[nextIdx].id, highlight = true)
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IosIcon(
-                        imageVector = IosSymbols.Pin,
+                        imageVector = IosSymbols.PinFill,
                         contentDescription = null,
                         tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IosText(
+                                text = "Pesan disematkan",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+                            )
+                            if (activePins.size > 1) {
+                                Spacer(Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isDark) Color(0xFF0A84FF).copy(alpha = 0.22f) else Color(0xFF007AFF).copy(alpha = 0.14f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    IosText(
+                                        text = "${currentPinIndex + 1}/${activePins.size}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isDark) Color(0xFF5AC8FA) else Color(0xFF007AFF)
+                                    )
+                                }
+                            }
+                        }
                         IosText(
-                            text = "Pesan disematkan",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-                        )
-                        IosText(
-                            text = EncryptedMediaHelper.formatMediaPreview(pinnedMessage.text).take(80),
+                            text = EncryptedMediaHelper.formatMediaPreview(pinnedForBanner.text).take(80),
                             fontSize = 13.sp,
                             color = if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43),
                             maxLines = 1,
@@ -1027,9 +1200,9 @@ fun ChatRoomContent(
                     Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
-                            .clickable { onPinMessage(pinnedMessage) },
+                            .clickable { onPinMessage(pinnedForBanner, 0L) },
                         contentAlignment = Alignment.Center
                     ) {
                         IosIcon(
@@ -1378,7 +1551,7 @@ fun ChatRoomContent(
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IosText(emoji, fontSize = 22.sp)
+                    IosText(com.jayra.app.util.EmojiParser.parse(emoji), fontSize = 22.sp)
                     Spacer(Modifier.width(8.dp))
                     IosText(
                         text = "${reaction?.count ?: 0} reaksi",
@@ -1405,6 +1578,184 @@ fun ChatRoomContent(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showE2EESheet) {
+        E2EESecuritySheet(chatId = chatId, onDismiss = { showE2EESheet = false })
+    }
+
+    // Pin duration confirmation (iOS action sheet)
+    val pinTarget = pinDurationTarget
+    IosActionSheet(
+        visible = pinTarget != null,
+        title = "Sematkan Pesan",
+        subtitle = pinTarget?.let { EncryptedMediaHelper.formatMediaPreview(it.text).take(70) },
+        items = listOf(
+            IosActionSheetItemData(
+                label = "24 jam",
+                icon = IosSymbols.Pin,
+                onClick = {
+                    val target = pinDurationTarget
+                    pinDurationTarget = null
+                    target?.let { onPinMessage(it, 24L) }
+                }
+            ),
+            IosActionSheetItemData(
+                label = "7 hari",
+                icon = IosSymbols.Pin,
+                onClick = {
+                    val target = pinDurationTarget
+                    pinDurationTarget = null
+                    target?.let { onPinMessage(it, 168L) }
+                }
+            ),
+            IosActionSheetItemData(
+                label = "30 hari",
+                icon = IosSymbols.Pin,
+                onClick = {
+                    val target = pinDurationTarget
+                    pinDurationTarget = null
+                    target?.let { onPinMessage(it, 720L) }
+                }
+            )
+        ),
+        onDismiss = { pinDurationTarget = null }
+    )
+
+    // Clear chat confirmation (does not affect the peer)
+    IosAlertDialog(
+        visible = showClearConfirm,
+        title = "Bersihkan Riwayat",
+        message = "Hapus semua pesan di chat ini untuk Anda? Riwayat di perangkat lain tidak terhapus.",
+        confirmLabel = "Hapus",
+        isConfirmDestructive = true,
+        onConfirm = {
+            showClearConfirm = false
+            onClearChat()
+        },
+        onDismiss = { showClearConfirm = false }
+    )
+
+    // Max 4 pinned messages alert
+    IosAlertDialog(
+        visible = pinAlert != null,
+        title = "Batas Sematan",
+        message = pinAlert,
+        confirmLabel = "Mengerti",
+        dismissLabel = "Tutup",
+        onConfirm = onDismissPinAlert,
+        onDismiss = onDismissPinAlert
+    )
+
+    // Media / Links / Docs filtered sheet
+    val allSheetMessages = (uiState as? ChatRoomUiState.Success)?.messages.orEmpty()
+    val mediaSheetItems = remember(allSheetMessages, mediaSheetTab) {
+        when (mediaSheetTab) {
+            0 -> allSheetMessages.filter { msg ->
+                msg.systemText.isNullOrBlank() && (
+                    !msg.mediaUrl.isNullOrBlank() || !msg.stickerUrl.isNullOrBlank() || !msg.gifUrl.isNullOrBlank() ||
+                        msg.voiceDurationMillis != null || msg.type == com.jayra.app.model.MessageType.IMAGE || msg.type == com.jayra.app.model.MessageType.VOICE ||
+                        (EncryptedMediaHelper.parseMediaPayload(msg.text)?.type ?: "") in listOf("image", "video", "audio")
+                    )
+            }
+            1 -> allSheetMessages.filter { msg ->
+                msg.systemText.isNullOrBlank() && Regex("https?://\\S+").containsMatchIn(msg.text)
+            }
+            else -> allSheetMessages.filter { msg ->
+                msg.systemText.isNullOrBlank() && (
+                    msg.text.trimStart().startsWith("[Dokumen]") ||
+                        (EncryptedMediaHelper.parseMediaPayload(msg.text)?.type ?: "") in listOf("file", "document", "doc")
+                    )
+            }
+        }
+    }
+    if (showMediaSheet) {
+        IosBottomSheet(visible = true, onDismiss = { showMediaSheet = false }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                IosText(
+                    text = "Media, Tautan, Dokumen",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDark) Color.White else Color.Black,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                    listOf("Media", "Tautan", "Dokumen").forEachIndexed { index, label ->
+                        val selected = mediaSheetTab == index
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (selected) (if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF))
+                                    else if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+                                )
+                                .clickable { mediaSheetTab = index }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            IosText(
+                                text = label,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Color.White else (if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43))
+                            )
+                        }
+                    }
+                }
+                if (mediaSheetItems.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                        IosText("Belum ada item", fontSize = 15.sp, color = Color(0xFF8E8E93))
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        mediaSheetItems.forEach { msg ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        showMediaSheet = false
+                                        scrollToMessage(msg.id, highlight = true)
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IosIcon(
+                                    imageVector = when (mediaSheetTab) {
+                                        0 -> IosSymbols.Photo
+                                        1 -> IosSymbols.Link
+                                        else -> IosSymbols.Document
+                                    },
+                                    contentDescription = null,
+                                    tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    IosText(
+                                        text = EncryptedMediaHelper.formatMediaPreview(msg.text).ifBlank { "Media" }.take(90),
+                                        fontSize = 15.sp,
+                                        color = if (isDark) Color.White else Color.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    IosText(
+                                        text = msg.senderName.ifBlank { "Pesan" } + " • " + msg.timestamp,
+                                        fontSize = 12.sp,
+                                        color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
             }
         }
     }

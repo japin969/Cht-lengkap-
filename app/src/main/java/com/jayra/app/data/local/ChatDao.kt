@@ -98,6 +98,12 @@ interface ChatDao {
     @Query("UPDATE messages SET status = :newStatus WHERE chatId = :chatId AND senderId != :currentUserId AND status IN ('SENDING', 'SENT', 'DELIVERED')")
     suspend fun markAllMessagesStatus(chatId: String, currentUserId: String, newStatus: String)
 
+    @Query("UPDATE chats SET lastMessage = '', lastMessageTime = 0, timestampMillis = 0, unreadCount = 0, isRead = 1 WHERE chatId = :chatId")
+    suspend fun clearChatPreview(chatId: String)
+
+    @Query("UPDATE chats SET isMuted = :muted WHERE chatId = :chatId")
+    suspend fun setChatMuted(chatId: String, muted: Boolean)
+
     @Query("DELETE FROM chats WHERE chatId = :chatId")
     suspend fun deleteChat(chatId: String)
 }

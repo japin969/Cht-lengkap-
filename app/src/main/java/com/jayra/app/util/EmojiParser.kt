@@ -21,6 +21,28 @@ object EmojiParser {
                cp in 0x3297..0x3299
     }
 
+    /** Returns [start, endExclusive] ranges that contain emoji code points. */
+    fun emojiRanges(text: String): List<Pair<Int, Int>> {
+        if (text.isEmpty() || !hasEmoji(text)) return emptyList()
+        val ranges = mutableListOf<Pair<Int, Int>>()
+        var i = 0
+        var runStart = -1
+        while (i < text.length) {
+            val cp = Character.codePointAt(text, i)
+            val cc = Character.charCount(cp)
+            val isEmoji = isEmojiCp(cp)
+            if (isEmoji && runStart == -1) {
+                runStart = i
+            } else if (!isEmoji && runStart != -1) {
+                ranges.add(runStart to i)
+                runStart = -1
+            }
+            i += cc
+        }
+        if (runStart != -1) ranges.add(runStart to text.length)
+        return ranges
+    }
+
     // Cek apakah text punya emoji (skip parse kalau gak ada)
     fun hasEmoji(text: CharSequence): Boolean {
         var i = 0

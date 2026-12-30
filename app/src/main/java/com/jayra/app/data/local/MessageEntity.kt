@@ -46,6 +46,9 @@ data class MessageEntity(
     @ColumnInfo(name = "forwardedFrom")
     val forwardedFrom: String? = null,
 
+    @ColumnInfo(name = "forwardedAt", defaultValue = "0")
+    val forwardedAt: Long = 0L,
+
     @ColumnInfo(name = "topicId")
     val topicId: String = "general",
 
@@ -105,6 +108,12 @@ data class MessageEntity(
 
     @ColumnInfo(name = "pinnedAt", defaultValue = "0")
     val pinnedAt: Long = 0L,
+
+    @ColumnInfo(name = "pinnedBy", defaultValue = "''")
+    val pinnedBy: String = "",
+
+    @ColumnInfo(name = "pinnedUntil", defaultValue = "0")
+    val pinnedUntil: Long = 0L,
 
     @ColumnInfo(name = "edited", defaultValue = "0")
     val edited: Boolean = false,

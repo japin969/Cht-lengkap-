@@ -92,6 +92,29 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private val _editingMessage = MutableStateFlow<Message?>(null)
     val editingMessage: StateFlow<Message?> = _editingMessage.asStateFlow()
 
+    private val _isChatMuted = MutableStateFlow(false)
+    val isChatMuted: StateFlow<Boolean> = _isChatMuted.asStateFlow()
+
+    private val _pinAlert = MutableStateFlow<String?>(null)
+    val pinAlert: StateFlow<String?> = _pinAlert.asStateFlow()
+
+    fun consumePinAlert() {
+        _pinAlert.value = null
+    }
+
+    data class ChatSearchState(
+        val active: Boolean = false,
+        val query: String = "",
+        val resultIds: List<String> = emptyList(),
+        val currentIndex: Int = 0
+    ) {
+        val currentMessageId: String? get() = resultIds.getOrNull(currentIndex)
+        val total: Int get() = resultIds.size
+    }
+
+    private val _searchState = MutableStateFlow(ChatSearchState())
+    val searchState: StateFlow<ChatSearchState> = _searchState.asStateFlow()
+
     private val _uploadStage = MutableStateFlow("Menyiapkan...")
     val uploadStage: StateFlow<String> = _uploadStage.asStateFlow()
 
@@ -115,6 +138,8 @@ class ChatRoomViewModel @JvmOverloads constructor(
         if (currentChatId == chatId && (_uiState.value is ChatRoomUiState.Success || _uiState.value is ChatRoomUiState.Empty)) return
         currentChatId = chatId
         chatRepository.setActiveChatRoom(chatId)
+        _isChatMuted.value = runCatching { chatRepository.isChatMuted(chatId) }.getOrDefault(false)
+        _searchState.value = ChatSearchState()
         _isLoadingOlderMessages.value = false
         _hasOlderMessages.value = false
         listenToTyping(chatId)
@@ -199,6 +224,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
                         if (change.type == DocumentChange.Type.ADDED) {
                             val doc = change.document
                             if (!notifiedMessageIds.add(doc.id)) continue
+                            if (doc.getBoolean("isSystem") == true) continue
 
                             val senderId = doc.getString("senderId") ?: ""
                             if (senderId.isNotBlank() && senderId != chatRepository.currentUserId) {
@@ -355,6 +381,81 @@ class ChatRoomViewModel @JvmOverloads constructor(
                 replyTo = currentSuccess?.replyTo,
                 contact = contact
             )
+        }
+        refreshSearchResults()
+    }
+
+    private fun refreshSearchResults() {
+        val state = _searchState.value
+        if (!state.active) return
+        val query = state.query.trim()
+        if (query.isEmpty()) {
+            if (state.resultIds.isNotEmpty() || state.currentIndex != 0) {
+                _searchState.value = state.copy(resultIds = emptyList(), currentIndex = 0)
+            }
+            return
+        }
+        val previousId = state.currentMessageId
+        val chat = _currentChat.value
+        val topicActive = chat?.isGroup == true && chat.hasTopics
+        val pool = if (topicActive) allMessagesForChat.filter { it.topicId == _selectedTopicId.value } else allMessagesForChat
+        val matches = pool.filter { msg ->
+            msg.systemText.isNullOrBlank() && msg.text.contains(query, ignoreCase = true)
+        }.map { it.id }
+        val foundIndex = if (previousId != null) matches.indexOf(previousId) else -1
+        val newIndex = foundIndex.takeIf { it >= 0 }
+            ?: state.currentIndex.coerceIn(0, (matches.size - 1).coerceAtLeast(0))
+        _searchState.value = state.copy(resultIds = matches, currentIndex = if (matches.isEmpty()) 0 else newIndex)
+    }
+
+    fun openSearch() {
+        _searchState.value = _searchState.value.copy(active = true)
+    }
+
+    fun closeSearch() {
+        _searchState.value = ChatSearchState()
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _searchState.value = _searchState.value.copy(active = true, query = query, currentIndex = 0)
+        refreshSearchResults()
+    }
+
+    fun nextSearchResult() {
+        val state = _searchState.value
+        if (state.total == 0) return
+        _searchState.value = state.copy(currentIndex = (state.currentIndex + 1) % state.total)
+    }
+
+    fun prevSearchResult() {
+        val state = _searchState.value
+        if (state.total == 0) return
+        _searchState.value = state.copy(currentIndex = (state.currentIndex - 1 + state.total) % state.total)
+    }
+
+    fun toggleMute() {
+        if (currentChatId.isBlank()) return
+        val next = !_isChatMuted.value
+        _isChatMuted.value = next
+        viewModelScope.launch {
+            try {
+                chatRepository.setChatMuted(currentChatId, next)
+            } catch (e: Exception) {
+                _isChatMuted.value = !next
+                _sendError.value = e.message ?: "Gagal mengubah status bisukan"
+            }
+        }
+    }
+
+    fun clearChat() {
+        if (currentChatId.isBlank()) return
+        viewModelScope.launch {
+            try {
+                chatRepository.clearChatForMe(currentChatId)
+                _searchState.value = ChatSearchState()
+            } catch (e: Exception) {
+                _sendError.value = e.message ?: "Gagal membersihkan riwayat"
+            }
         }
     }
 
@@ -547,12 +648,25 @@ class ChatRoomViewModel @JvmOverloads constructor(
         }
     }
 
-    fun onPinMessage(message: Message) {
+    fun onPinMessage(message: Message, durationHours: Long = 0L) {
         if (currentChatId.isBlank()) return
-        val newPinned = !message.pinned
+        val currentlyActive = message.isPinActive(System.currentTimeMillis())
         viewModelScope.launch {
             try {
-                chatRepository.pinMessage(currentChatId, message.id, newPinned)
+                if (!currentlyActive) {
+                    val now = System.currentTimeMillis()
+                    val activeCount = allMessagesForChat.count { it.id != message.id && it.isPinActive(now) }
+                    if (activeCount >= ChatRepository.MAX_PINNED_MESSAGES) {
+                        _pinAlert.value = "Anda dapat menyematkan maksimal ${ChatRepository.MAX_PINNED_MESSAGES} pesan di chat ini. Lepas salah satu sematan terlebih dahulu."
+                        return@launch
+                    }
+                }
+                chatRepository.pinMessage(
+                    chatId = currentChatId,
+                    messageId = message.id,
+                    pinned = !currentlyActive,
+                    durationHours = durationHours
+                )
             } catch (e: Exception) {
                 _sendError.value = e.message ?: "Gagal menyematkan pesan"
             }

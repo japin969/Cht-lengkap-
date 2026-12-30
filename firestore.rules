@@ -241,6 +241,11 @@ service cloud.firestore {
     }
 
     // 2. Chats Collection (/chats/{chatId})
+    function isValidPinnedIdList(arr) {
+      return arr is list && arr.size() <= 4 &&
+             (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 128));
+    }
+
     function isValidChatRoom(data) {
       return isValidBoundedStringList(data.participants, 50) &&
              request.auth.uid in data.participants &&
@@ -263,7 +268,8 @@ service cloud.firestore {
              (!('hasTopics' in data) || data.hasTopics is bool) &&
              (!('isChannel' in data) || data.isChannel is bool) &&
              (!('isArchived' in data) || data.isArchived is bool) &&
-             (!('archived' in data) || data.archived is bool);
+             (!('archived' in data) || data.archived is bool) &&
+             (!('pinnedMessageIds' in data) || isValidPinnedIdList(data.pinnedMessageIds));
     }
 
     match /chats/{chatId} {
@@ -277,7 +283,7 @@ service cloud.firestore {
                          'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                          'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
                          'timestamp', 'unreadCount', 'unreadCounts', 'isPinned', 'isMuted', 'isRead', 'isGroup',
-                         'hasTopics', 'isChannel', 'participants', 'isArchived', 'archived'
+                         'hasTopics', 'isChannel', 'participants', 'isArchived', 'archived', 'pinnedMessageIds'
                        ]) &&
                        isValidChatRoom(incoming());
 
@@ -298,8 +304,9 @@ service cloud.firestore {
                          'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                          'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
                          'timestamp', 'unreadCount', 'unreadCounts', 'isPinned', 'isMuted', 'isRead',
-                         'hasTopics', 'isChannel', 'isArchived', 'archived', 'isGroup'
-                       ]);
+                         'hasTopics', 'isChannel', 'isArchived', 'archived', 'isGroup', 'pinnedMessageIds'
+                       ]) &&
+                       (!('pinnedMessageIds' in incoming()) || isValidPinnedIdList(incoming().pinnedMessageIds));
 
       allow delete: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().participants;
 
@@ -340,11 +347,26 @@ service cloud.firestore {
                (!('replyToText' in data) || data.replyToText == null || (data.replyToText is string && data.replyToText.size() <= 2000)) &&
                (!('replyToSender' in data) || data.replyToSender == null || (data.replyToSender is string && data.replyToSender.size() <= 100)) &&
                (!('forwardedFrom' in data) || data.forwardedFrom == null || (data.forwardedFrom is string && data.forwardedFrom.size() >= 1 && data.forwardedFrom.size() <= 100)) &&
+               (!('forwardedAt' in data) || data.forwardedAt == null || (data.forwardedAt is int && data.forwardedAt >= 0)) &&
                (!('checklistTitle' in data) || data.checklistTitle == null || (data.checklistTitle is string && data.checklistTitle.size() >= 1 && data.checklistTitle.size() <= 200)) &&
                (!('checklistItems' in data) || data.checklistItems == null || isValidChecklistItems(data.checklistItems)) &&
                (!('allowOthersToToggle' in data) || data.allowOthersToToggle is bool) &&
                (!('voiceDurationMillis' in data) || data.voiceDurationMillis == null || (data.voiceDurationMillis is int && data.voiceDurationMillis >= 100 && data.voiceDurationMillis <= 3600000)) &&
                (!('voiceWaveform' in data) || data.voiceWaveform == null || isValidVoiceWaveform(data.voiceWaveform));
+      }
+
+      function isValidSystemNotice(data) {
+        return data.senderId is string && data.senderId == request.auth.uid && data.senderId.size() <= 128 &&
+               data.participants is list && request.auth.uid in data.participants &&
+               data.isSystem == true &&
+               data.systemType is string && data.systemType in ['pin', 'unpin'] &&
+               data.systemText is string && data.systemText.size() >= 1 && data.systemText.size() <= 300 &&
+               isValidServerTimestamp(data.timestamp) &&
+               (!('systemTargetId' in data) || (data.systemTargetId is string && data.systemTargetId.size() <= 128)) &&
+               (!('receiverId' in data) || (data.receiverId is string && data.receiverId.size() <= 128)) &&
+               (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
+               (!('timestampFormatted' in data) || (data.timestampFormatted is string && data.timestampFormatted.size() <= 64)) &&
+               (!('topicId' in data) || (data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 64));
       }
 
       match /messages/{messageId} {
@@ -358,20 +380,33 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
                          isValidId(chatId) &&
                          isValidId(messageId) &&
-                         incoming().keys().hasAll(['senderId', 'cipherText', 'timestamp', 'participants']) &&
-                         incoming().keys().hasOnly([
-                           'senderId', 'receiverId', 'senderName', 'cipherText', 'iv', 'timestamp',
-                           'senderCipherText', 'senderIv',
-                           'recipientVaultCipher', 'recipientVaultIv', 'recipientVaultEphemeralPub',
-                           'timestampFormatted', 'topicId', 'replyToId', 'replyToText',
-                           'replyToSender', 'forwardedFrom', 'checklistTitle',
-                           'checklistItems', 'allowOthersToToggle',
-                           'voiceDurationMillis', 'voiceWaveform', 'participants'
-                         ]) &&
-                         isValidChatMessage(incoming()) &&
                          exists(/databases/$(database)/documents/chats/$(chatId)) &&
                          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
-                         get(/databases/$(database)/documents/chats/$(chatId)).data.participants.hasAll(incoming().participants);
+                         get(/databases/$(database)/documents/chats/$(chatId)).data.participants.hasAll(incoming().participants) &&
+                         (
+                           (
+                             incoming().keys().hasAll(['senderId', 'cipherText', 'timestamp', 'participants']) &&
+                             incoming().keys().hasOnly([
+                               'senderId', 'receiverId', 'senderName', 'cipherText', 'iv', 'timestamp',
+                               'senderCipherText', 'senderIv',
+                               'recipientVaultCipher', 'recipientVaultIv', 'recipientVaultEphemeralPub',
+                               'timestampFormatted', 'topicId', 'replyToId', 'replyToText',
+                               'replyToSender', 'forwardedFrom', 'forwardedAt', 'checklistTitle',
+                               'checklistItems', 'allowOthersToToggle',
+                               'voiceDurationMillis', 'voiceWaveform', 'participants'
+                             ]) &&
+                             isValidChatMessage(incoming())
+                           ) ||
+                           (
+                             incoming().keys().hasAll(['senderId', 'participants', 'timestamp', 'isSystem', 'systemType', 'systemText']) &&
+                             incoming().keys().hasOnly([
+                               'senderId', 'receiverId', 'senderName', 'participants', 'timestamp',
+                               'timestampFormatted', 'topicId', 'isSystem', 'systemType',
+                               'systemText', 'systemTargetId'
+                             ]) &&
+                             isValidSystemNotice(incoming())
+                           )
+                         );
 
         function isValidPollVoteUpdate() {
           return ('pollVotes' in incoming()) &&
@@ -422,10 +457,18 @@ service cloud.firestore {
                            (
                              (request.auth.uid in existing().participants ||
                               existing().senderId == request.auth.uid) &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedAt', 'pinnedBy']) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedAt', 'pinnedBy', 'pinnedUntil']) &&
                              incoming().pinned is bool &&
                              (!('pinnedAt' in incoming()) || (incoming().pinnedAt is int && incoming().pinnedAt >= 0)) &&
                              (!('pinnedBy' in incoming()) || (incoming().pinnedBy is string && incoming().pinnedBy.size() <= 128)) &&
+                             (!('pinnedUntil' in incoming()) || (incoming().pinnedUntil is int && incoming().pinnedUntil >= 0)) &&
+                             (
+                               !('pinnedUntil' in incoming()) ||
+                               incoming().pinnedUntil == 0 ||
+                               ('pinnedAt' in incoming() &&
+                                incoming().pinnedUntil > incoming().pinnedAt &&
+                                incoming().pinnedUntil - incoming().pinnedAt <= 2678400000)
+                             ) &&
                              (!('pinned' in incoming()) || incoming().pinned == true || !('pinnedBy' in incoming()) || incoming().pinnedBy == '')
                            ) ||
                            (

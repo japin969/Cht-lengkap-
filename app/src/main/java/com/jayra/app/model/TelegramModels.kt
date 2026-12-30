@@ -103,9 +103,12 @@ data class Message(
     val reactions: List<Reaction> = emptyList(),
     val pinned: Boolean = false,
     val pinnedAt: Long = 0L,
+    val pinnedBy: String = "",
+    val pinnedUntil: Long = 0L,
     val edited: Boolean = false,
     val editedAt: Long = 0L,
     val forwardedFrom: String? = null,
+    val forwardedAt: Long = 0L,
     val topicId: String = "general",
     val checklistTitle: String? = null,
     val checklistItems: List<ChecklistItem> = emptyList(),
@@ -124,7 +127,14 @@ data class Message(
     val disappearingSeconds: Long? = null,
     /** Human-readable failure reason for FAILED_* statuses (shown on tap of the "!" indicator). */
     val errorMessage: String? = null
-)
+) {
+    val isForwarded: Boolean
+        get() = !forwardedFrom.isNullOrBlank()
+
+    fun isPinActive(now: Long = System.currentTimeMillis()): Boolean {
+        return pinned && (pinnedUntil <= 0L || pinnedUntil > now)
+    }
+}
 
 @Immutable
 data class Contact(
