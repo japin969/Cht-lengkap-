@@ -78,7 +78,8 @@ class ChatRepository(
     val currentUserId: String
         get() = auth?.currentUser?.uid ?: "user_telegram_me"
 
-    private val _deletedIds = mutableSetOf<String>()
+    /** "chatId:messageId" deleted locally ("delete for me") so snapshots do not bring them back. */
+    private val _deletedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val oldestMessageCursor = mutableMapOf<String, QueryDocumentSnapshot>()
     private val exhaustedMessageHistory = mutableSetOf<String>()
     private val sendMutexes = ConcurrentHashMap<String, Mutex>()
@@ -296,7 +297,12 @@ class ChatRepository(
             linkPreviewImageUrl = msg.linkPreviewImageUrl,
             systemText = msg.systemText,
             disappearingSeconds = msg.disappearingSeconds,
-            errorMessage = msg.errorMessage
+            errorMessage = msg.errorMessage,
+            reactions = Converters().reactionsToDb(msg.reactions) ?: "",
+            pinned = msg.pinned,
+            pinnedAt = msg.pinnedAt,
+            edited = msg.edited,
+            editedAt = msg.editedAt
         )
 
     private fun toMessage(entity: MessageEntity): Message =
@@ -316,7 +322,11 @@ class ChatRepository(
             replyToId = entity.replyToId,
             replyToText = entity.replyToText,
             replyToSender = entity.replyToSender,
-            reactions = emptyList(),
+            reactions = Converters().reactionsFromDb(entity.reactions),
+            pinned = entity.pinned,
+            pinnedAt = entity.pinnedAt,
+            edited = entity.edited,
+            editedAt = entity.editedAt,
             forwardedFrom = entity.forwardedFrom,
             topicId = entity.topicId,
             checklistTitle = entity.checklistTitle,
@@ -734,6 +744,7 @@ class ChatRepository(
         val hasMore = documents.size.toLong() == MESSAGE_PAGE_SIZE
         if (!hasMore) exhaustedMessageHistory.add(resolvedChatId)
         val olderMessages = documents.mapNotNull { doc ->
+            if ("$resolvedChatId:${doc.id}" in _deletedIds) return@mapNotNull null
             val parsed = parseMessageDocument(resolvedChatId, doc) ?: return@mapNotNull null
             val existingLocal = messageDao.getMessageById(resolvedChatId, doc.id)
             val resolvedText = resolveDocPlaintext(doc, parsed, existingLocal)
@@ -756,7 +767,8 @@ class ChatRepository(
         text: String,
         replyTo: Message? = null,
         topicId: String = "general",
-        messageId: String? = null
+        messageId: String? = null,
+        forwardedFrom: String? = null
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
         val resolvedChatId = resolveCanonicalChatId(chatId)
@@ -785,6 +797,7 @@ class ChatRepository(
             replyToId = replyTo?.id,
             replyToText = replyTo?.text,
             replyToSender = replyTo?.senderName,
+            forwardedFrom = forwardedFrom,
             topicId = topicId
         )
 
@@ -873,6 +886,7 @@ class ChatRepository(
                     timeString = timeString, topicId = topicId,
                     replyToId = replyTo?.id, replyToText = replyTo?.text, replyToSender = replyTo?.senderName
                 ).toMutableMap().apply {
+                    if (!forwardedFrom.isNullOrBlank()) put("forwardedFrom", forwardedFrom.take(100))
                     put("senderCipherText", senderCopyCipher)
                     put("senderIv", senderCopyIv)
                     if (recipientVaultTriple != null) {
@@ -1241,7 +1255,11 @@ class ChatRepository(
             markChatRead(resolvedChatId)
             sentMsg
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is kotlinx.coroutines.CancellationException) {
+                // Upload dibatalkan: hapus pesan SENDING lokal agar tidak stuck.
+                runCatching { messageDao.deleteMessage(resolvedChatId, msgId) }
+                throw e
+            }
             val failedMsg = sendingMsg.copy(status = MessageStatus.FAILED)
             messageDao.insertMessage(toMessageEntity(failedMsg))
             runCatching { chatDao.updateLastMessageStatus(resolvedChatId, MessageStatus.FAILED.name) }
@@ -1441,6 +1459,8 @@ class ChatRepository(
     ): String {
         if (existingLocal != null && existingLocal.text.isNotBlank() &&
             !existingLocal.text.startsWith("[Pesan") &&
+            existingLocal.edited == parsed.edited &&
+            existingLocal.editedAt == parsed.editedAt &&
             (parsed.senderId == currentUserId || (doc.getString("iv") ?: "").startsWith("signal:"))
         ) {
             return existingLocal.text
@@ -1488,6 +1508,7 @@ class ChatRepository(
         val isRoomOpen = activeOpenChatId == chatId
         val newIncomingIds = mutableListOf<String>()
         val msgs = docs.mapNotNull { doc ->
+            if ("$chatId:${doc.id}" in _deletedIds) return@mapNotNull null
             val parsed = parseMessageDocument(chatId, doc) ?: return@mapNotNull null
             val existingLocal = messageDao.getMessageById(chatId, doc.id)
             val isAlreadyRead = parsed.status == MessageStatus.READ
@@ -1799,7 +1820,11 @@ class ChatRepository(
             checklistItems = parseChecklistItemsFromRaw(data["checklistItems"]),
             reactions = parseReactionsFromRaw(data["reactions"]),
             pinned = (data["pinned"] as? Boolean) ?: false,
+            pinnedAt = (data["pinnedAt"] as? Number)?.toLong() ?: 0L,
             edited = (data["edited"] as? Boolean) ?: false,
+            editedAt = (data["editedAt"] as? Number)?.toLong()
+                ?: (data["editedAt"] as? com.google.firebase.Timestamp)?.toDate()?.time
+                ?: 0L,
             allowOthersToToggle = (data["allowOthersToToggle"] as? Boolean) ?: true,
             voiceDurationMillis = (data["voiceDurationMillis"] as? Number)?.toLong(),
             voiceWaveform = parseVoiceWaveformFromRaw(data["voiceWaveform"])
@@ -1885,7 +1910,8 @@ class ChatRepository(
         itemId: String, precomputedItems: List<ChecklistItem>? = null
     ): List<ChecklistItem> {
         val db = firestore ?: error("Firestore tidak tersedia.")
-        val msgRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        val resolvedChatId = resolveCanonicalChatId(chatId)
+        val msgRef = db.collection("chats").document(resolvedChatId).collection("messages").document(messageId)
         val finalItems = if (precomputedItems != null && precomputedItems.isNotEmpty()) {
             precomputedItems
         } else {
@@ -1901,58 +1927,128 @@ class ChatRepository(
             mapOf("id" to item.id.take(128), "text" to item.text.take(300), "isDone" to item.isDone)
         }
         withContext(Dispatchers.IO) { Tasks.await(msgRef.update("checklistItems", itemMaps)) }
+        // Optimistic local mirror so the checkbox flips instantly (listener reconciles).
+        val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
+        if (entity != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    messageDao.insertMessage(
+                        entity.copy(checklistItems = Converters().checklistItemsToDb(finalItems) ?: "")
+                    )
+                }
+            }
+        }
         return finalItems
     }
 
     suspend fun addReaction(chatId: String, messageId: String, emoji: String) {
-        val db = firestore ?: return
-        val msgRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
-        withContext(Dispatchers.IO) {
-            try {
-                val snap = Tasks.await(msgRef.get())
-                val raw = snap.get("reactions") as? Map<*, *> ?: emptyMap<Any, Any>()
-                val currentUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-                val map = linkedMapOf<String, MutableList<String>>()
-                raw.forEach { (k, v) ->
-                    val e = k as? String ?: return@forEach
-                    val ids = (v as? List<*>)?.mapNotNull { it as? String }?.toMutableList() ?: mutableListOf()
-                    map[e] = ids
-                }
-                val ids = map.getOrPut(emoji) { mutableListOf() }
-                if (currentUid in ids) ids.remove(currentUid) else ids.add(currentUid)
-                if (ids.isEmpty()) map.remove(emoji)
-                Tasks.await(msgRef.update("reactions", map))
-            } catch (e: Exception) {
-                Log.e("FirebaseError", e.message ?: e.toString(), e)
+        val db = firestore ?: error("Firestore tidak tersedia.")
+        val resolvedChatId = resolveCanonicalChatId(chatId)
+        val msgRef = db.collection("chats").document(resolvedChatId).collection("messages").document(messageId)
+        val currentUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        if (currentUid.isBlank()) error("Wajib masuk akun terlebih dahulu.")
+        val existingEntity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
+        val localBefore = existingEntity?.reactions.orEmpty()
+        val snap = withContext(Dispatchers.IO) { Tasks.await(msgRef.get()) }
+        val raw = snap.get("reactions") as? Map<*, *> ?: emptyMap<Any, Any>()
+        val map = linkedMapOf<String, MutableList<String>>()
+        raw.forEach { (k, v) ->
+            val e = k as? String ?: return@forEach
+            val ids = (v as? List<*>)?.mapNotNull { it as? String }?.toMutableList() ?: mutableListOf()
+            map[e] = ids
+        }
+        val ids = map.getOrPut(emoji) { mutableListOf() }
+        if (currentUid in ids) ids.remove(currentUid) else ids.add(currentUid)
+        if (ids.isEmpty()) map.remove(emoji)
+        // Optimistic local update for instant feedback.
+        if (existingEntity != null) {
+            val local = Converters().reactionsFromDb(localBefore).toMutableList()
+            val idx = local.indexOfFirst { it.emoji == emoji }
+            if (idx >= 0) {
+                val r = local[idx]
+                val newIds = if (currentUid in r.userIds) r.userIds - currentUid else r.userIds + currentUid
+                if (newIds.isEmpty()) local.removeAt(idx) else local[idx] = r.copy(
+                    count = newIds.size, userReacted = currentUid in newIds, userIds = newIds
+                )
+            } else {
+                local.add(Reaction(emoji = emoji, count = 1, userReacted = true, userIds = listOf(currentUid)))
             }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    messageDao.insertMessage(
+                        existingEntity.copy(reactions = Converters().reactionsToDb(local) ?: "")
+                    )
+                }
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) { Tasks.await(msgRef.update("reactions", map)) }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // Revert optimistic local state when Firestore rejects the write.
+            if (existingEntity != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching { messageDao.insertMessage(existingEntity) }
+                }
+            }
+            Log.e("FirebaseError", e.message ?: e.toString(), e)
+            throw e
         }
     }
 
+    /** Edits a sent text message, re-encrypting it for both the sender copy and the receiver. */
     suspend fun editMessage(chatId: String, messageId: String, newText: String) {
-        val db = firestore ?: return
-        val msgRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
-        withContext(Dispatchers.IO) {
-            try {
-                Tasks.await(msgRef.update(
-                    mapOf(
-                        "cipherText" to newText,
-                        "edited" to true
-                    )
-                ))
-            } catch (e: Exception) {
-                Log.e("FirebaseError", e.message ?: e.toString(), e)
+        val resolvedChatId = resolveCanonicalChatId(chatId)
+        val trimmed = newText.trim()
+        if (trimmed.isEmpty()) error("Pesan tidak boleh kosong.")
+        val db = firestore ?: error("Firestore tidak tersedia.")
+        val uid = currentUserId
+        val msgRef = db.collection("chats").document(resolvedChatId).collection("messages").document(messageId)
+        val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
+        val snap = withContext(Dispatchers.IO) { Tasks.await(msgRef.get()) }
+        if (!snap.exists()) error("Pesan tidak ditemukan.")
+        val owner = snap.getString("senderId").orEmpty().ifBlank { entity?.senderId.orEmpty() }
+        if (owner != uid) error("Hanya pengirim yang dapat mengedit pesan.")
+        val receiverId = snap.getString("receiverId")?.takeIf { it.isNotBlank() }
+            ?: otherUserIdFor(resolvedChatId)
+        val env = encryptEnvelopeForRemote(db, resolvedChatId, uid, receiverId, trimmed)
+        val editedAt = System.currentTimeMillis()
+        val updates = mutableMapOf<String, Any>(
+            "cipherText" to env.cipherText,
+            "iv" to env.iv,
+            "senderCipherText" to env.senderCipherText,
+            "senderIv" to env.senderIv,
+            "edited" to true,
+            "editedAt" to editedAt
+        )
+        env.recipientVaultTriple?.let { triple ->
+            updates["recipientVaultCipher"] = triple.first
+            updates["recipientVaultIv"] = triple.second
+            updates["recipientVaultEphemeralPub"] = triple.third
+        }
+        withContext(Dispatchers.IO) { Tasks.await(msgRef.update(updates)) }
+        // Immediate local mirror so the sender's bubble updates without a sync round-trip.
+        if (entity != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    messageDao.insertMessage(entity.copy(text = trimmed, edited = true, editedAt = editedAt))
+                }
             }
         }
     }
 
     suspend fun pinMessage(chatId: String, messageId: String, pinned: Boolean) {
-        val db = firestore ?: return
-        val msgRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        val resolvedChatId = resolveCanonicalChatId(chatId)
+        val db = firestore ?: error("Firestore tidak tersedia.")
+        val msgRef = db.collection("chats").document(resolvedChatId).collection("messages").document(messageId)
+        val pinnedAt = if (pinned) System.currentTimeMillis() else 0L
         withContext(Dispatchers.IO) {
-            try {
-                Tasks.await(msgRef.update("pinned", pinned))
-            } catch (e: Exception) {
-                Log.e("FirebaseError", e.message ?: e.toString(), e)
+            Tasks.await(msgRef.update(mapOf("pinned" to pinned, "pinnedAt" to pinnedAt)))
+        }
+        val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
+        if (entity != null) {
+            withContext(Dispatchers.IO) {
+                runCatching { messageDao.insertMessage(entity.copy(pinned = pinned, pinnedAt = pinnedAt)) }
             }
         }
     }
@@ -1962,6 +2058,7 @@ class ChatRepository(
         val uid = currentUserId
         val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
         val isOwner = entity?.senderId == uid
+        var remoteDeniedMessage: String? = null
         if (isOwner && firestore != null) {
             try {
                 withContext(Dispatchers.IO) {
@@ -1971,13 +2068,21 @@ class ChatRepository(
                     )
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val denied = e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                    e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
                 Log.e("FirebaseError", e.message ?: e.toString(), e)
+                if (denied) {
+                    remoteDeniedMessage = "Tidak dapat menghapus pesan untuk semua orang. Pesan dihapus hanya di perangkat ini."
+                }
             }
         }
         // Delete for me (and fallback when not owner / no permission): remove locally.
+        _deletedIds.add("$resolvedChatId:$messageId")
         withContext(Dispatchers.IO) {
             runCatching { messageDao.deleteMessage(resolvedChatId, messageId) }
         }
+        if (remoteDeniedMessage != null) error(remoteDeniedMessage!!)
     }
 
     fun seedDummyChatsIfEmpty() {
@@ -2287,8 +2392,20 @@ class ChatRepository(
         }
         return try {
             var count = 0
+            val forwardedLabel = sourceMessage.senderName
+                .takeIf { it.isNotBlank() && it != "Me" && it != "Kamu" }
+                ?: "Diteruskan"
             for (targetChatId in targetChatIds.distinct()) {
-                sendMessage(chatId = targetChatId, text = sourceMessage.text, topicId = sourceMessage.topicId)
+                // Re-send the original payload (plain text, media JSON, poll, task, etc.).
+                sendMessage(
+                    chatId = targetChatId,
+                    text = sourceMessage.text,
+                    topicId = sourceMessage.topicId,
+                    forwardedFrom = forwardedLabel
+                )
+                if (customComment.isNotBlank()) {
+                    sendMessage(chatId = targetChatId, text = customComment, topicId = sourceMessage.topicId)
+                }
                 count++
             }
             kotlin.Result.success(count)

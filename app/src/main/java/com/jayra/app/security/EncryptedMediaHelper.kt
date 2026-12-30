@@ -188,7 +188,15 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
     }
 
     fun formatMediaPreview(text: String): String {
-        val payload = parseMediaPayload(text) ?: return if (text.trim().startsWith("{") && text.contains("\"jayra_media\"")) "Media" else text
+        val trimmed = text.trim()
+        val payload = parseMediaPayload(text) ?: return when {
+            trimmed.startsWith("{") || trimmed.startsWith("[") && trimmed.endsWith("]") && trimmed.contains("\"") -> "Media"
+            trimmed.startsWith("[Voice Note") || trimmed.contains("[Voice Note") -> "Voice Note"
+            trimmed.startsWith("Poling:") || trimmed.contains("Poling:") || trimmed.startsWith("Kuis:") || trimmed.contains("Kuis:") -> "Polling"
+            trimmed.contains("Daftar Tugas", ignoreCase = true) -> "Daftar Tugas"
+            trimmed.contains("[Dokumen]") -> "Dokumen"
+            else -> text
+        }
         return when (payload.type.lowercase(Locale.US)) {
             "audio", "voice", "vn" -> "Voice Note"
             "image", "photo" -> "Foto"
@@ -352,7 +360,9 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             }
 
             currentCoroutineContext().ensureActive()
-            val (directUrl, uploadErr) = uploadEncryptedFile(encTmpFile, onProgress)
+            val uploadJob = currentCoroutineContext()[kotlinx.coroutines.Job]
+            val isActive = { uploadJob?.isActive != false }
+            val (directUrl, uploadErr) = uploadEncryptedFile(encTmpFile, onProgress, isActive)
             if (directUrl.isNullOrBlank()) {
                 return@withContext MediaUploadResult.Error(uploadErr ?: "Upload gagal di semua server")
             }
@@ -559,7 +569,8 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
     private fun uploadEncryptedFile(
         encTmpFile: File,
-        onProgress: ((stage: String, percent: Int) -> Unit)?
+        onProgress: ((stage: String, percent: Int) -> Unit)?,
+        isActive: () -> Boolean = { true }
     ): Pair<String?, String?> {
         val errors = mutableListOf<String>()
         val fileLen = encTmpFile.length()
@@ -568,11 +579,13 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         fun makeProgressBody() = ProgressFileRequestBody(
             file = encTmpFile,
             contentType = "application/octet-stream".toMediaType(),
-            onProgress = { pct -> onProgress?.invoke("Mengunggah", pct) }
+            onProgress = { pct -> onProgress?.invoke("Mengunggah", pct) },
+            isActive = isActive
         )
 
         // 1) Prioritas utama: Catbox.moe (permanen, maks 200 MB) — pakai .bin untuk hindari filter ekstensi tak dikenal
         // TLS diperkuat dengan bundling ISRG Root X1 agar valid di Android lama.
+        if (!isActive()) throw kotlinx.coroutines.CancellationException("Upload dibatalkan")
         if (fileLen <= CATBOX_MAX_BYTES) {
             try {
                 onProgress?.invoke("Mengunggah", 0)
@@ -597,11 +610,13 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isActive()) throw kotlinx.coroutines.CancellationException("Upload dibatalkan")
                 errors += "catbox: ${e.message ?: "error"}"
             }
         }
 
         // 2) Fallback: Litterbox (sementara 72 jam, maks 1 GB)
+        if (!isActive()) throw kotlinx.coroutines.CancellationException("Upload dibatalkan")
         if (fileLen <= LITTERBOX_MAX_BYTES) {
             try {
                 onProgress?.invoke("Mengunggah", 0)
@@ -627,6 +642,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isActive()) throw kotlinx.coroutines.CancellationException("Upload dibatalkan")
                 errors += "litterbox: ${e.message ?: "error"}"
             }
         }
@@ -747,7 +763,8 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
     private class ProgressFileRequestBody(
         private val file: File,
         private val contentType: MediaType,
-        private val onProgress: ((percent: Int) -> Unit)?
+        private val onProgress: ((percent: Int) -> Unit)?,
+        private val isActive: () -> Boolean = { true }
     ) : RequestBody() {
         override fun contentType(): MediaType = contentType
         override fun contentLength(): Long = file.length()
@@ -759,6 +776,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             file.inputStream().use { input ->
                 var read = input.read(buf)
                 while (read != -1) {
+                    if (!isActive()) throw java.io.IOException("Upload dibatalkan")
                     if (read > 0) {
                         sink.write(buf, 0, read)
                         sent += read

@@ -156,6 +156,20 @@ fun MessageBubble(
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     var showMenu by remember { mutableStateOf(false) }
+    var showReactionPanel by remember { mutableStateOf(false) }
+    var showEmojiPicker by remember { mutableStateOf(false) }
+    var appeared by remember(message.id) { mutableStateOf(false) }
+    LaunchedEffect(message.id) { appeared = true }
+    val appearScale by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0.92f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
+        label = "message_appear_scale"
+    )
+    val appearAlpha by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = tween(160),
+        label = "message_appear_alpha"
+    )
     val bubbleInteraction = remember { MutableInteractionSource() }
     val bubblePressed by bubbleInteraction.collectIsPressedAsState()
     val bubbleScale by animateFloatAsState(
@@ -164,6 +178,30 @@ fun MessageBubble(
         label = "message_bubble_jelly"
     )
     val bubbleView = LocalView.current
+
+    // Explicit message-type detection for contextual menu visibility.
+    val menuMediaPayload = remember(message.text) { EncryptedMediaHelper.parseMediaPayload(message.text) }
+    val menuTrim = message.text.trimStart()
+    val menuAfterFirstToken = if (menuTrim.isNotEmpty() && menuTrim[0].code > 127 && !menuTrim[0].isLetterOrDigit()) {
+        menuTrim.substringAfter(" ", "")
+    } else ""
+    val menuParsedTask = remember(message.text, message.id) { parseTaskChecklistFromText(message.text, message.id) }
+    val menuIsChecklist = message.checklistItems.isNotEmpty() || menuParsedTask != null
+    val menuIsVoice = message.voiceDurationMillis != null ||
+        menuMediaPayload?.type == "audio" ||
+        menuTrim.startsWith("[Voice Note") ||
+        menuAfterFirstToken.startsWith("[Voice Note")
+    val menuIsPoll = menuTrim.startsWith("Poling:") ||
+        menuAfterFirstToken.startsWith("Poling:") ||
+        menuTrim.startsWith("Kuis:") ||
+        menuAfterFirstToken.startsWith("Kuis:")
+    val menuIsContact = menuTrim.startsWith("[Kontak]") || menuAfterFirstToken.startsWith("[Kontak]")
+    val menuIsDoc = menuTrim.startsWith("[Dokumen]") || menuAfterFirstToken.startsWith("[Dokumen]")
+    val menuHasMedia = !message.mediaUrl.isNullOrBlank() || !message.stickerUrl.isNullOrBlank() ||
+        !message.gifUrl.isNullOrBlank() || menuMediaPayload != null
+    val menuIsNonText = menuIsChecklist || menuIsVoice || menuIsPoll || menuIsContact || menuIsDoc || menuHasMedia
+    val isCopyableText = !menuIsNonText && message.text.isNotBlank()
+    val isEditable = message.isMine && !menuIsNonText && message.text.isNotBlank()
 
     // #25 System bubble (pill center)
     if (!message.systemText.isNullOrBlank()) {
@@ -186,19 +224,20 @@ fun MessageBubble(
         return
     }
 
-    // #13/#14/#34: corner 18dp tail
+    // Telegram iOS style: 18dp radius with a subtle tail corner.
     val bubbleShape = if (isOutgoing) {
-        RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)
+        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 5.dp)
     } else {
-        RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 22.dp)
+        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
     }
     val bubbleBg = if (isOutgoing) {
-        if (isDark) Color(0xFF005C4B) else Color(0xFFD9FDD3)
+        if (isDark) Color(0xFF34C759) else Color(0xFFD9FDD3)
     } else {
-        if (isDark) Color(0xFF262629) else Color(0xFFE9E9EB)
+        if (isDark) Color(0xFF262628) else Color(0xFFE9E9EB)
     }
-    val textColor = if (isOutgoing) (if (isDark) Color(0xFFE9EDEF) else Color(0xFF111B21)) else if (isDark) Color(0xFFE9EDEF) else Color(0xFF111B21)
-    val secondary = if (isOutgoing) (if (isDark) Color(0xFF9FB7B2) else Color(0xFF667781)) else Color(0xFF8E8E93)
+    val textColor = if (isOutgoing && isDark) Color.White else if (isDark) Color(0xFFF5F5F7) else Color(0xFF111B21)
+    val secondary = if (isOutgoing && isDark) Color.White.copy(alpha = 0.78f) else if (isOutgoing) Color(0xFF667781) else Color(0xFF8E8E93)
+    val replyAccent = if (isOutgoing && isDark) Color.White.copy(alpha = 0.92f) else if (isDark) Color(0xFF34C759) else Color(0xFF128C4A)
 
     // #19 palette sender deterministic
     val senderColor = remember(message.senderId) {
@@ -206,26 +245,29 @@ fun MessageBubble(
         else SENDER_NAME_PALETTE[(message.senderId.hashCode() and 0x7FFFFFFF) % SENDER_NAME_PALETTE.size]
     }
 
+    Box(modifier = Modifier.fillMaxWidth()) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalAlignment = if (isOutgoing) Alignment.End else Alignment.Start
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 312.dp)
+                .widthIn(max = 300.dp)
                 .graphicsLayer {
-                    scaleX = bubbleScale
-                    scaleY = bubbleScale
+                    scaleX = bubbleScale * appearScale
+                    scaleY = bubbleScale * appearScale
+                    alpha = appearAlpha
                 }
                 .shadow(0.5.dp, bubbleShape)
                 .clip(bubbleShape)
-                .background(bubbleBg)
+                .background(if (bubblePressed) bubbleBg.copy(alpha = 0.86f) else bubbleBg)
                 .combinedClickable(
                     interactionSource = bubbleInteraction,
                     indication = null,
                     onClick = {},
                     onLongClick = {
                         bubbleView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        showReactionPanel = true
                         showMenu = true
                     }
                 )
@@ -245,25 +287,34 @@ fun MessageBubble(
                     }
                 }
 
-                // #21 Reply (4dp #34C759)
+                // Telegram iOS reply quote: accent vertical bar on the left.
                 if (!message.replyToText.isNullOrBlank()) {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF000000).copy(alpha = 0.06f))
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(4.dp).height(30.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF34C759)))
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                IosText(message.replyToSender ?: "Reply", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF34C759), maxLines = 1)
-                                IosText(MarkdownParser.parse(message.replyToText ?: ""), fontSize = 13.sp, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                        Box(Modifier.width(3.dp).height(30.dp).clip(RoundedCornerShape(1.5.dp)).background(replyAccent))
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            IosText(
+                                message.replyToSender ?: "Balasan",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = replyAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IosText(
+                                MarkdownParser.parse(message.replyToText ?: ""),
+                                fontSize = 13.sp,
+                                color = secondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
                 }
 
                 val mediaPayload = remember(message.text) {
@@ -522,14 +573,21 @@ fun MessageBubble(
                     mediaPayload != null -> {
                         EncryptedMediaBubble(payload = mediaPayload, isDark = isDark)
                     }
-                    else -> IosText(
-                        text = remember(message.text) {
-                            MarkdownParser.parse(message.text)
-                        },
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                        color = textColor
-                    )
+                    else -> {
+                        val rawJsonGuard = remember(message.text) {
+                            val t = message.text.trim()
+                            (t.startsWith("{") && t.endsWith("}") && t.contains("\"jayra_media\"")) ||
+                                (t.startsWith("{") && t.endsWith("}") && t.contains("\"key\"") && t.contains("\"iv\""))
+                        }
+                        IosText(
+                            text = if (rawJsonGuard) "Media" else remember(message.text) {
+                                MarkdownParser.parse(message.text)
+                            },
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
+                            color = textColor
+                        )
+                    }
                 }
 
                 // #33 Link preview
@@ -605,19 +663,26 @@ fun MessageBubble(
                     message.status == MessageStatus.FAILED_ENCRYPTION ||
                     message.status == MessageStatus.FAILED_NETWORK
                 ) {
-                    add(IosMenuItem(label = "Kirim ulang", onClick = { onResendClick(); showMenu = false }))
+                    add(IosMenuItem(label = "Kirim ulang", icon = IosSymbols.Forward, onClick = { onResendClick(); showMenu = false }))
                 }
-                add(IosMenuItem(label = "Reply", onClick = { onReplyClick(); showMenu = false }))
-                add(IosMenuItem(label = "Teruskan", onClick = { onForwardClick(); showMenu = false }))
-                add(IosMenuItem(label = "Copy", icon = IosSymbols.Copy, onClick = { onCopyClick(); showMenu = false }))
-                if (isOutgoing) {
-                    add(IosMenuItem(label = "Edit", onClick = { onEditClick(); showMenu = false }))
+                add(IosMenuItem(label = "Balas", icon = IosSymbols.Reply, onClick = { onReplyClick(); showMenu = false }))
+                add(IosMenuItem(label = "Teruskan", icon = IosSymbols.Forward, onClick = { onForwardClick(); showMenu = false }))
+                if (isCopyableText) {
+                    add(IosMenuItem(label = "Salin", icon = IosSymbols.Copy, onClick = { onCopyClick(); showMenu = false }))
                 }
-                add(IosMenuItem(label = "Pin", icon = IosSymbols.Pin, onClick = { onPinClick(); showMenu = false }))
-                add(IosMenuItem(label = "Like", onClick = { onReactionClick("👍"); showMenu = false }))
-                add(IosMenuItem(label = "Heart", onClick = { onReactionClick("❤️"); showMenu = false }))
-                add(IosMenuItem(label = "Fire", onClick = { onReactionClick("🔥"); showMenu = false }))
-                add(IosMenuItem(label = "Delete", isDestructive = true, icon = IosSymbols.Trash, onClick = { onDeleteClick(); showMenu = false }))
+                add(IosMenuItem(
+                    label = if (message.pinned) "Lepas Sematan" else "Sematkan",
+                    icon = if (message.pinned) IosSymbols.PinFill else IosSymbols.Pin,
+                    onClick = { onPinClick(); showMenu = false }
+                ))
+                add(IosMenuItem(label = "Reaksi", icon = IosSymbols.Smiley, onClick = {
+                    showMenu = false
+                    showReactionPanel = true
+                }))
+                if (isEditable) {
+                    add(IosMenuItem(label = "Edit", icon = IosSymbols.Edit, onClick = { onEditClick(); showMenu = false }))
+                }
+                add(IosMenuItem(label = "Hapus", isDestructive = true, icon = IosSymbols.Trash, onClick = { onDeleteClick(); showMenu = false }))
             }
             IosPullDownMenu(
                 expanded = showMenu,
@@ -627,23 +692,221 @@ fun MessageBubble(
             )
     }
 
-        // #22/#23 Reactions
+        // Reaction chips attached to the bottom edge of the bubble.
         if (message.reactions.isNotEmpty()) {
-            Row(Modifier.offset(y = (-6).dp).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.offset(y = (-7).dp).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 message.reactions.forEach { r ->
+                    val accent = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
                     Box(
                         modifier = Modifier
-                            .shadow(1.dp, RoundedCornerShape(12.dp))
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (isDark) Color(0xFF2C2C2E) else Color.White)
+                            .background(
+                                if (r.userReacted) accent.copy(alpha = 0.26f)
+                                else if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.94f) else Color.White
+                            )
+                            .border(
+                                0.5.dp,
+                                if (r.userReacted) accent.copy(alpha = 0.65f)
+                                else if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6),
+                                RoundedCornerShape(12.dp)
+                            )
                             .clickable { onReactionClick(r.emoji) }
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IosText(r.emoji, fontSize = 16.sp)
+                            IosText(r.emoji, fontSize = 15.sp)
                             if (r.count > 1) {
-                                Spacer(Modifier.width(4.dp))
-                                IosText(r.count.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (r.userReacted) Color(0xFF007AFF) else secondary)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                IosText(
+                                    r.count.toString(),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (r.userReacted) accent else if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+        // Floating emoji capsule anchored above the bubble.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showReactionPanel,
+            enter = fadeIn(tween(120)) + androidx.compose.animation.scaleIn(
+                initialScale = 0.82f,
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f)
+            ),
+            exit = fadeOut(tween(100)) + androidx.compose.animation.scaleOut(
+                targetScale = 0.86f,
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
+                animationSpec = tween(100)
+            ),
+            modifier = Modifier
+                .align(if (isOutgoing) Alignment.TopEnd else Alignment.TopStart)
+                .offset(y = (-50).dp)
+        ) {
+            EmojiReactionCapsule(
+                isDark = isDark,
+                onPick = { emoji ->
+                    onReactionClick(emoji)
+                    showReactionPanel = false
+                    showMenu = false
+                },
+                onMore = {
+                    showReactionPanel = false
+                    showMenu = false
+                    showEmojiPicker = true
+                }
+            )
+        }
+
+        // Auto-dismiss the reaction panel shortly after the context menu closes.
+        if (!showMenu && showReactionPanel) {
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(1600L)
+                showReactionPanel = false
+            }
+        }
+    }
+
+    if (showEmojiPicker) {
+        EmojiPickerDialog(
+            isDark = isDark,
+            onDismiss = { showEmojiPicker = false },
+            onPick = { emoji ->
+                onReactionClick(emoji)
+                showEmojiPicker = false
+            }
+        )
+    }
+}
+
+private val QUICK_REACTIONS = listOf("❤️", "👍", "🔥", "😂", "😮", "😢")
+
+private val FULL_EMOJIS = listOf(
+    "❤️", "👍", "👎", "🔥", "😂", "🤣", "😮", "😢", "😍", "🥰", "😘", "😎",
+    "🤔", "🙏", "👏", "💪", "🎉", "🥳", "😡", "🤯", "😴", "🤗", "🫡", "🤝",
+    "👀", "💯", "✨", "💔", "💖", "👌", "✌️", "🤞", "😇", "🥲", "😅", "🙄",
+    "😬", "😱", "🤩", "🥺", "😭", "😤", "🤮", "🤢", "🤒", "🤕", "😷", "🤠"
+)
+
+@Composable
+private fun EmojiReactionCapsule(
+    isDark: Boolean,
+    onPick: (String) -> Unit,
+    onMore: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(30.dp))
+            .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.90f) else Color(0xFFF9F9FB).copy(alpha = 0.96f))
+            .border(
+                0.5.dp,
+                if (isDark) Color(0xFF3A3A3C) else Color(0xFFC6C6C8),
+                RoundedCornerShape(30.dp)
+            )
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        QUICK_REACTIONS.forEach { emoji ->
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .clickable { onPick(emoji) }
+                    .testTag("quick_reaction_$emoji"),
+                contentAlignment = Alignment.Center
+            ) {
+                IosText(emoji, fontSize = 26.sp)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .padding(start = 2.dp)
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f))
+                .clickable { onMore() }
+                .testTag("reaction_more_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            IosIcon(
+                imageVector = CupertinoIcons.Default.Plus,
+                contentDescription = "Semua emoji",
+                tint = if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmojiPickerDialog(
+    isDark: Boolean,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 16.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (isDark) Color(0xFF1C1C1E) else Color(0xFFF9F9FB))
+                    .border(
+                        0.5.dp,
+                        if (isDark) Color(0xFF3A3A3C) else Color(0xFFC6C6C8),
+                        RoundedCornerShape(22.dp)
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
+            ) {
+                IosText(
+                    text = "Pilih Reaksi",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDark) Color.White else Color.Black,
+                    modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
+                )
+                FULL_EMOJIS.chunked(6).forEach { rowEmojis ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        rowEmojis.forEach { emoji ->
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onPick(emoji) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                IosText(emoji, fontSize = 26.sp)
                             }
                         }
                     }
@@ -737,6 +1000,7 @@ fun ChatInputBar(
     onVoiceFinish: (Boolean) -> Unit = {},
     onVoiceLock: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
+    hasPendingAttachment: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
@@ -874,7 +1138,8 @@ fun ChatInputBar(
             onVoiceStart = onVoiceStart,
             onVoiceFinish = onVoiceFinish,
             onVoiceLock = onVoiceLock,
-            config = config
+            config = config,
+            hasPendingAttachment = hasPendingAttachment
         )
     }
 }
@@ -891,6 +1156,7 @@ fun ChatInputBar(
     onSaveEdit: () -> Unit = {},
     onAttachClick: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
+    hasPendingAttachment: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var localFieldValue by remember {
@@ -930,6 +1196,7 @@ fun ChatInputBar(
         onSaveEdit = onSaveEdit,
         onAttachClick = onAttachClick,
         config = config,
+        hasPendingAttachment = hasPendingAttachment,
         modifier = modifier
     )
 }
@@ -1866,14 +2133,24 @@ private fun EncryptedGlyphDownload(tint: Color, modifier: Modifier = Modifier) {
 data class ParsedTaskChecklist(val title: String, val items: List<ChecklistItem>)
 
 fun parseTaskChecklistFromText(text: String, id: String): ParsedTaskChecklist? {
-    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return null
+    // Never treat raw media JSON payloads as a task checklist.
+    if (trimmed.startsWith("{") && trimmed.contains("\"jayra_media\"")) return null
+    val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
     if (lines.isEmpty()) return null
-    val first = lines.first()
-    if (!first.contains("Daftar Tugas", ignoreCase = true)) return null
-    val titleRaw = first.substringAfter(":", first).trim()
-    val title = titleRaw.removePrefix("🗒").removePrefix("☑️").removePrefix("✅").trim().ifBlank { "Daftar Tugas" }
-    val items = lines.drop(1).mapIndexedNotNull { idx, line ->
-        val m = Regex("^\\[([ xX])\\]\\s*(.+)$").find(line) ?: return@mapIndexedNotNull null
+    val headerIdx = lines.indexOfFirst { it.contains("Daftar Tugas", ignoreCase = true) }
+    val title = if (headerIdx >= 0) {
+        lines[headerIdx].substringAfter(":", lines[headerIdx]).trim()
+            .removePrefix("🗒").removePrefix("☑️").removePrefix("✅").trim()
+            .ifBlank { "Daftar Tugas" }
+    } else {
+        "Daftar Tugas"
+    }
+    val candidateLines = if (headerIdx >= 0) lines.drop(headerIdx + 1) else lines
+    val checkboxRegex = Regex("^[-*•]?\\s*\\[([ xX])\\]\\s*(.+)$")
+    val items = candidateLines.mapIndexedNotNull { idx, line ->
+        val m = checkboxRegex.find(line) ?: return@mapIndexedNotNull null
         val done = m.groupValues[1].trim().lowercase() == "x"
         val txt = m.groupValues[2].trim()
         if (txt.isBlank()) null else ChecklistItem(id = "t${idx + 1}", text = txt, isDone = done)

@@ -677,6 +677,15 @@ fun IosPullDownMenu(
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (item.icon != null) {
+                            IosIcon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        }
                         IosText(
                             text = item.label,
                             color = contentColor,
@@ -686,24 +695,18 @@ fun IosPullDownMenu(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (item.icon != null) {
-                            Spacer(Modifier.width(12.dp))
-                            IosIcon(
-                                imageVector = item.icon,
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                     if (index < items.lastIndex) {
-                        val thicker = !item.isDestructive && items[index + 1].isDestructive
+                        val nextIsDestructive = !item.isDestructive && items[index + 1].isDestructive
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(if (thicker) 7.dp else 0.5.dp)
-                                .background(if (thicker) dividerColor.copy(alpha = 0.65f) else dividerColor)
+                                .height(0.5.dp)
+                                .background(dividerColor)
                         )
+                        if (nextIsDestructive) {
+                            Spacer(Modifier.height(6.dp))
+                        }
                     }
                 }
             }
@@ -1643,6 +1646,53 @@ object IosSymbols {
             lineTo(12.0f, 5.6f)
             moveTo(16.5f, 19.5f)
             lineTo(16.5f, 9.5f)
+        }
+    }
+
+    val Reply: ImageVector by lazy {
+        strokeVec("IosReply", 1.7f) {
+            moveTo(9.8f, 5.4f)
+            lineTo(4.2f, 10.5f)
+            lineTo(9.8f, 15.6f)
+            moveTo(4.8f, 10.5f)
+            lineTo(14.2f, 10.5f)
+            curveTo(17.3f, 10.5f, 19.4f, 12.6f, 19.4f, 15.6f)
+            lineTo(19.4f, 18.6f)
+        }
+    }
+
+    val Forward: ImageVector by lazy {
+        strokeVec("IosForward", 1.7f) {
+            moveTo(14.2f, 5.4f)
+            lineTo(19.8f, 10.5f)
+            lineTo(14.2f, 15.6f)
+            moveTo(19.2f, 10.5f)
+            lineTo(9.8f, 10.5f)
+            curveTo(6.7f, 10.5f, 4.6f, 12.6f, 4.6f, 15.6f)
+            lineTo(4.6f, 18.6f)
+        }
+    }
+
+    val Edit: ImageVector by lazy {
+        strokeVec("IosEdit", 1.7f) {
+            moveTo(4.6f, 19.4f)
+            lineTo(8.8f, 18.5f)
+            lineTo(19.0f, 8.3f)
+            lineTo(15.7f, 5.0f)
+            lineTo(5.5f, 15.2f)
+            close()
+            moveTo(13.6f, 7.1f)
+            lineTo(16.9f, 10.4f)
+        }
+    }
+
+    val Smiley: ImageVector by lazy {
+        strokeVec("IosSmiley", 1.7f) {
+            circlePath(12f, 12f, 8.6f)
+            circlePath(9.0f, 9.8f, 0.9f)
+            circlePath(15.0f, 9.8f, 0.9f)
+            moveTo(8.2f, 14.2f)
+            curveTo(9.4f, 16.6f, 14.6f, 16.6f, 15.8f, 14.2f)
         }
     }
 

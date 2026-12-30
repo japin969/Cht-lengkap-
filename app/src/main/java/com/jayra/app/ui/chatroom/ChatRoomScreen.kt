@@ -4,7 +4,9 @@ import com.jayra.app.ui.ios.IosText
 import com.jayra.app.ui.ios.IosPullDownMenu
 import com.jayra.app.ui.ios.IosMenuItem
 import com.jayra.app.ui.ios.IosIcon
+import com.jayra.app.ui.ios.IosSymbols
 import com.jayra.app.ui.ios.IosBottomSheet
+import androidx.compose.foundation.border
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
@@ -260,6 +262,9 @@ fun ChatRoomContent(
     var localUploadPercent by remember { mutableStateOf(-1) }
     var pendingMediaUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var pendingMediaType by remember { mutableStateOf<String?>(null) }
+    var pendingVoicePath by remember { mutableStateOf<String?>(null) }
+    var pendingVoiceDurationMs by remember { mutableStateOf(0L) }
+    var pendingVoiceWaveform by remember { mutableStateOf<List<Float>>(emptyList()) }
     val isUploadingMedia = chatViewModel?.isUploadingMedia?.let { it.collectAsStateWithLifecycle().value } ?: localIsUploadingMedia
     val uploadStage = chatViewModel?.uploadStage?.let { it.collectAsStateWithLifecycle().value } ?: localUploadStage
     val uploadPercent = chatViewModel?.uploadPercent?.let { it.collectAsStateWithLifecycle().value } ?: localUploadPercent
@@ -310,6 +315,8 @@ fun ChatRoomContent(
             voiceRecorder = null
             voiceFile?.delete()
             voiceFile = null
+            pendingVoicePath?.let { path -> runCatching { java.io.File(path).delete() } }
+            pendingVoicePath = null
         }
     }
 
@@ -389,7 +396,11 @@ fun ChatRoomContent(
                     rawWave.subList(st, en.coerceAtMost(rawWave.size)).maxOrNull() ?: 0.3f
                 }
             }
-            onSendVoiceNote?.invoke(file.absolutePath, elapsed, wave)
+            // Show a preview card first; the send button confirms and uploads.
+            pendingVoicePath?.let { old -> runCatching { java.io.File(old).delete() } }
+            pendingVoicePath = file.absolutePath
+            pendingVoiceDurationMs = elapsed
+            pendingVoiceWaveform = wave
             true
         } else {
             file?.delete()
@@ -584,6 +595,7 @@ fun ChatRoomContent(
         }
     }
     val showTopicTabs = currentChat?.isGroup == true && currentChat.hasTopics
+    val pinnedMessage = (uiState as? ChatRoomUiState.Success)?.messages?.lastOrNull { it.pinned }
 
     Column(
         modifier = Modifier
@@ -594,14 +606,14 @@ fun ChatRoomContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isDark) Color(0xFF0E0E11) else topBarBg)
+                    .background(if (isDark) Color(0xFF0E0E11).copy(alpha = 0.96f) else topBarBg.copy(alpha = 0.96f))
                     .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .padding(start = 2.dp, end = 10.dp),
+                        .height(52.dp)
+                        .padding(start = 2.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                 // Back Button (tap target 48dp)
@@ -636,7 +648,7 @@ fun ChatRoomContent(
                     // Avatar 36dp
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(JayraBlue)
                     ) {
@@ -666,16 +678,16 @@ fun ChatRoomContent(
                     Column {
                         IosText(
                             text = contactName,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.2).sp,
+                            letterSpacing = (-0.3).sp,
                             color = headerForeground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         IosText(
                             text = contactStatus,
-                            fontSize = 11.5.sp,
+                            fontSize = 13.sp,
                             color = if (contactStatus.contains("online", ignoreCase = true)) Color(0xFF34C759) else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -885,35 +897,7 @@ fun ChatRoomContent(
                                     )
                                 }
                             }
-                            DateSeparator(dateText = "Today")
-                        }
-
-                        val pinnedMsg = (uiState as? com.jayra.app.model.ChatRoomUiState.Success)?.messages?.firstOrNull { it.pinned }
-                        if (pinnedMsg != null) {
-                            item {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA))
-                                        .clickable { onPinMessage(pinnedMsg) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    BasicText(
-                                        text = "Pesan disematkan",
-                                        style = TextStyle(color = if (isDark) Color.White else Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    BasicText(
-                                        text = pinnedMsg.text.take(40),
-                                        style = TextStyle(color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73), fontSize = 13.sp),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                            DateSeparator(dateText = "Hari Ini")
                         }
                         items(
                             items = uiState.messages,
@@ -972,6 +956,71 @@ fun ChatRoomContent(
                 }
             }
 
+            // Pinned banner: tap scrolls to the message, X unpins it.
+            if (uiState is ChatRoomUiState.Success && pinnedMessage != null) {
+                val pinnedIdx = uiState.messages.indexOfFirst { it.id == pinnedMessage.id }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.96f))
+                        .border(
+                            0.5.dp,
+                            if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            if (pinnedIdx >= 0) {
+                                scope.launch {
+                                    listState.animateScrollToItem((pinnedIdx + 1).coerceAtLeast(0))
+                                }
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IosIcon(
+                        imageVector = IosSymbols.Pin,
+                        contentDescription = null,
+                        tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        IosText(
+                            text = "Pesan disematkan",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+                        )
+                        IosText(
+                            text = EncryptedMediaHelper.formatMediaPreview(pinnedMessage.text).take(80),
+                            fontSize = 13.sp,
+                            color = if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .clickable { onPinMessage(pinnedMessage) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IosIcon(
+                            imageVector = CupertinoIcons.Default.Xmark,
+                            contentDescription = "Lepas sematan",
+                            tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+            }
+
             if (isLoadingOlderMessages) {
                 CupertinoActivityIndicator(
                     modifier = Modifier
@@ -993,23 +1042,24 @@ fun ChatRoomContent(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .shadow(elevation = 2.dp, shape = RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (isDark) JayraSearchDark else Color.White)
+                        .size(36.dp)
+                        .shadow(elevation = 2.dp, shape = CircleShape)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.92f))
+                        .border(0.5.dp, if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6), CircleShape)
                         .clickable {
                             val count = (uiState as? ChatRoomUiState.Success)?.messages?.size ?: 0
                             if (count > 0) {
-                                scope.launch { listState.animateScrollToItem(count - 1) }
+                                scope.launch { listState.animateScrollToItem(count) }
                             }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     IosIcon(
                         imageVector = CupertinoIcons.Default.ChevronDown,
-                        contentDescription = "Scroll to bottom",
-                        tint = JayraBlue,
-                        modifier = Modifier.size(24.dp)
+                        contentDescription = "Scroll ke bawah",
+                        tint = if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -1025,10 +1075,11 @@ fun ChatRoomContent(
             ) {
                 Column {
                     val pendingUri = pendingMediaUri
-                    if (pendingUri != null) {
+                    val pendingVoice = pendingVoicePath
+                    if (pendingUri != null || pendingVoice != null) {
                         val pendingType = pendingMediaType.orEmpty()
                         val pendingName = remember(pendingUri) {
-                            runCatching {
+                            if (pendingUri == null) "" else runCatching {
                                 context.contentResolver.query(
                                     pendingUri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
                                 )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
@@ -1037,47 +1088,111 @@ fun ChatRoomContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isDark) Color(0xFF1C1C1E) else Color.White)
+                                .border(
+                                    0.5.dp,
+                                    if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6),
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (pendingType == "image" || pendingType == "video") {
-                                coil.compose.AsyncImage(
-                                    model = pendingUri,
-                                    contentDescription = pendingType,
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    BasicText(
-                                        text = if (pendingType == "audio") "VN" else "FILE",
-                                        style = TextStyle(color = if (isDark) Color.White else Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    )
+                            when {
+                                pendingVoice != null -> {
+                                    val wave = pendingVoiceWaveform
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        androidx.compose.foundation.Canvas(modifier = Modifier.size(width = 44.dp, height = 24.dp)) {
+                                            val bars = if (wave.isEmpty()) List(16) { 0.4f } else wave.take(24)
+                                            val gap = size.width / (bars.size * 2f)
+                                            bars.forEachIndexed { i, amp ->
+                                                val h = (amp.coerceIn(0.12f, 1f)) * size.height
+                                                drawRoundRect(
+                                                    color = Color(0xFF0A84FF),
+                                                    topLeft = androidx.compose.ui.geometry.Offset(i * gap * 2f + gap, (size.height - h) / 2f),
+                                                    size = androidx.compose.ui.geometry.Size(gap, h),
+                                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(gap / 2f, gap / 2f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                pendingType == "image" || pendingType == "video" -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    ) {
+                                        coil.compose.AsyncImage(
+                                            model = pendingUri,
+                                            contentDescription = pendingType,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (pendingType == "video") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .align(Alignment.Center)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                com.jayra.app.ui.ios.IosGlyphIcon(
+                                                    com.jayra.app.ui.ios.IosGlyph.PLAY,
+                                                    Color.White,
+                                                    Modifier.size(10.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                pendingType == "audio" -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF0A84FF).copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        com.jayra.app.ui.ios.IosGlyphIcon(
+                                            com.jayra.app.ui.ios.IosGlyph.PLAY,
+                                            Color(0xFF0A84FF),
+                                            Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    PendingDocBadge(isDark = isDark, modifier = Modifier.size(56.dp))
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                BasicText(
-                                    text = pendingName,
-                                    style = TextStyle(color = if (isDark) Color.White else Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                                IosText(
+                                    text = if (pendingVoice != null) "Pesan suara" else pendingName,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDark) Color.White else Color.Black,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                BasicText(
-                                    text = when (pendingType) {
-                                        "image" -> "Foto"
-                                        "video" -> "Video"
-                                        "audio" -> "Voice Note / Audio"
+                                IosText(
+                                    text = when {
+                                        pendingVoice != null -> "${com.jayra.app.util.AudioWaveTrimmer.formatCompactDurationMillis(pendingVoiceDurationMs)} • siap dikirim"
+                                        pendingType == "image" -> "Foto"
+                                        pendingType == "video" -> "Video"
+                                        pendingType == "audio" -> "Audio"
                                         else -> "Dokumen"
                                     },
-                                    style = TextStyle(color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73), fontSize = 12.sp)
+                                    fontSize = 12.sp,
+                                    color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
                                 )
                             }
                             Box(
@@ -1091,13 +1206,18 @@ fun ChatRoomContent(
                                         onClick = {
                                             pendingMediaUri = null
                                             pendingMediaType = null
+                                            pendingVoice?.let { path -> runCatching { java.io.File(path).delete() } }
+                                            pendingVoicePath = null
+                                            pendingVoiceDurationMs = 0L
+                                            pendingVoiceWaveform = emptyList()
                                         }
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                BasicText(
-                                    text = "×",
-                                    style = TextStyle(color = if (isDark) Color.White else Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                com.jayra.app.ui.ios.IosGlyphIcon(
+                                    glyph = com.jayra.app.ui.ios.IosGlyph.CLOSE,
+                                    tint = if (isDark) Color.White else Color.Black,
+                                    modifier = Modifier.size(12.dp)
                                 )
                             }
                         }
@@ -1110,9 +1230,18 @@ fun ChatRoomContent(
                     val text = activeEditorValue.text
                     val pending = pendingMediaUri
                     val pendingType = pendingMediaType
+                    val pendingVoice = pendingVoicePath
                     if (editingMessage != null) {
-                        handleEditorChange(TextFieldValue(""))
+                        // ViewModel reads the editor text and clears it after saving.
                         onSaveEdit()
+                    } else if (pendingVoice != null) {
+                        val dur = pendingVoiceDurationMs
+                        val wave = pendingVoiceWaveform
+                        pendingVoicePath = null
+                        pendingVoiceDurationMs = 0L
+                        pendingVoiceWaveform = emptyList()
+                        handleEditorChange(TextFieldValue(""))
+                        onSendVoiceNote?.invoke(pendingVoice, dur, wave)
                     } else if (pending != null && pendingType != null) {
                         pendingMediaUri = null
                         pendingMediaType = null
@@ -1125,7 +1254,7 @@ fun ChatRoomContent(
                     }
                     scope.launch {
                         listState.animateScrollToItem(
-                            ((uiState as? ChatRoomUiState.Success)?.messages?.size ?: 1)
+                            ((uiState as? ChatRoomUiState.Success)?.messages?.size ?: 0) + 1
                         )
                     }
                 },
@@ -1150,7 +1279,8 @@ fun ChatRoomContent(
                     }
                 },
                 onVoiceLock = { isVoiceLocked = true },
-                config = editorConfig
+                config = editorConfig,
+                hasPendingAttachment = pendingMediaUri != null || pendingVoicePath != null
             )
                 }
             }
@@ -1293,6 +1423,50 @@ private fun AttachmentOptionItem(
             fontWeight = FontWeight.Medium,
             color = JayraSubtext
         )
+    }
+}
+
+@Composable
+private fun PendingDocBadge(isDark: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF5E5CE6).copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.size(24.dp)) {
+            val w = size.width
+            val h = size.height
+            val sw = 1.8.dp.toPx()
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = sw,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+            val doc = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.22f, h * 0.08f)
+                lineTo(w * 0.60f, h * 0.08f)
+                lineTo(w * 0.80f, h * 0.28f)
+                lineTo(w * 0.80f, h * 0.92f)
+                lineTo(w * 0.22f, h * 0.92f)
+                close()
+            }
+            drawPath(doc, Color(0xFF5E5CE6), style = stroke)
+            drawLine(
+                Color(0xFF5E5CE6),
+                androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.52f),
+                androidx.compose.ui.geometry.Offset(w * 0.68f, h * 0.52f),
+                sw,
+                androidx.compose.ui.graphics.StrokeCap.Round
+            )
+            drawLine(
+                Color(0xFF5E5CE6),
+                androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.70f),
+                androidx.compose.ui.geometry.Offset(w * 0.60f, h * 0.70f),
+                sw,
+                androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        }
     }
 }
 

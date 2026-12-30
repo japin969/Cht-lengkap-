@@ -95,5 +95,20 @@ data class MessageEntity(
     val disappearingSeconds: Long? = null,
 
     @ColumnInfo(name = "errorMessage")
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+
+    @ColumnInfo(name = "reactions", defaultValue = "''")
+    val reactions: String = "",
+
+    @ColumnInfo(name = "pinned", defaultValue = "0")
+    val pinned: Boolean = false,
+
+    @ColumnInfo(name = "pinnedAt", defaultValue = "0")
+    val pinnedAt: Long = 0L,
+
+    @ColumnInfo(name = "edited", defaultValue = "0")
+    val edited: Boolean = false,
+
+    @ColumnInfo(name = "editedAt", defaultValue = "0")
+    val editedAt: Long = 0L
 )

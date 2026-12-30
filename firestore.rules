@@ -421,13 +421,25 @@ service cloud.firestore {
                            ) ||
                            (
                              request.auth.uid in existing().participants &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['pinned']) &&
-                             incoming().pinned is bool
+                             incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedAt']) &&
+                             incoming().pinned is bool &&
+                             (!('pinnedAt' in incoming()) || (incoming().pinnedAt is int && incoming().pinnedAt >= 0))
                            ) ||
                            (
                              existing().senderId == request.auth.uid &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['cipherText', 'senderCipherText', 'senderIv', 'iv', 'edited', 'editedAt']) &&
-                             incoming().cipherText is string && incoming().cipherText.size() >= 1 && incoming().cipherText.size() <= 16384
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'cipherText', 'senderCipherText', 'senderIv', 'iv', 'edited', 'editedAt',
+                               'recipientVaultCipher', 'recipientVaultIv', 'recipientVaultEphemeralPub'
+                             ]) &&
+                             incoming().cipherText is string && incoming().cipherText.size() >= 1 && incoming().cipherText.size() <= 16384 &&
+                             (!('iv' in incoming()) || (incoming().iv is string && incoming().iv.size() <= 256)) &&
+                             (!('senderCipherText' in incoming()) || (incoming().senderCipherText is string && incoming().senderCipherText.size() >= 1 && incoming().senderCipherText.size() <= 16384)) &&
+                             (!('senderIv' in incoming()) || (incoming().senderIv is string && incoming().senderIv.size() >= 1 && incoming().senderIv.size() <= 256)) &&
+                             (!('edited' in incoming()) || incoming().edited is bool) &&
+                             (!('editedAt' in incoming()) || (incoming().editedAt is int && incoming().editedAt >= 0)) &&
+                             (!('recipientVaultCipher' in incoming()) || (incoming().recipientVaultCipher is string && incoming().recipientVaultCipher.size() >= 1 && incoming().recipientVaultCipher.size() <= 16384)) &&
+                             (!('recipientVaultIv' in incoming()) || (incoming().recipientVaultIv is string && incoming().recipientVaultIv.size() >= 1 && incoming().recipientVaultIv.size() <= 256)) &&
+                             (!('recipientVaultEphemeralPub' in incoming()) || (incoming().recipientVaultEphemeralPub is string && incoming().recipientVaultEphemeralPub.size() >= 1 && incoming().recipientVaultEphemeralPub.size() <= 512))
                            )
                          );
 

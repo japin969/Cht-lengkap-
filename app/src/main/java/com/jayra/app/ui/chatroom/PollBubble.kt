@@ -62,7 +62,7 @@ fun PollBubble(
 ) {
     val haptic = LocalHapticFeedback.current
     val isDark = IosColors.isDark
-    val cardBg = if (isDark) Color(0xFF1C2733) else Color.White
+    val cardBg = if (isDark) Color(0xFF1C1C1E) else Color.White
     val progressTrack = if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFFE5E5EA)
 
     val myInitialVotes = if (currentUserId != null) {
@@ -99,14 +99,14 @@ fun PollBubble(
             )
             IosText(
                 text = when {
-                    poll.isQuiz -> "KUIS"
-                    poll.isAnonymous -> "POLING ANONIM"
-                    else -> "POLING"
+                    poll.isQuiz -> "Kuis"
+                    poll.isAnonymous -> "Polling Anonim"
+                    else -> "Polling"
                 },
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = IosColors.blue,
-                letterSpacing = 0.6.sp
+                letterSpacing = (-0.1).sp
             )
         }
 

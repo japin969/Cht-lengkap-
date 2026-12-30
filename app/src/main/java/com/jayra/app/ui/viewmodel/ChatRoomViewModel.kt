@@ -99,6 +99,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
     val uploadPercent: StateFlow<Int> = _uploadPercent.asStateFlow()
 
     private var uploadJob: Job? = null
+    private var uploadSession: Any? = null
     private var currentChatId: String = ""
     private var cachedContact: Contact? = null
     private var allMessagesForChat: List<Message> = emptyList()
@@ -424,7 +425,13 @@ class ChatRoomViewModel @JvmOverloads constructor(
         } else {
             ChatTopic.GENERAL_TOPIC_ID
         }
-        viewModelScope.launch {
+        uploadJob?.cancel()
+        val session = Any()
+        uploadSession = session
+        uploadJob = viewModelScope.launch {
+            _isUploadingMedia.value = true
+            _uploadStage.value = "Menyiapkan..."
+            _uploadPercent.value = -1
             try {
                 chatRepository.sendVoiceNoteMessage(
                     chatId = currentChatId,
@@ -433,8 +440,16 @@ class ChatRoomViewModel @JvmOverloads constructor(
                     waveform = waveform,
                     topicId = activeTopicId
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 surfaceSendError(e)
+            } finally {
+                if (uploadSession === session) {
+                    _isUploadingMedia.value = false
+                    _uploadStage.value = "Menyiapkan..."
+                    _uploadPercent.value = -1
+                }
             }
         }
     }
@@ -502,6 +517,8 @@ class ChatRoomViewModel @JvmOverloads constructor(
 
     fun onEditMessage(message: Message) {
         if (currentChatId.isBlank()) return
+        // Only the sender may edit their own text message.
+        if (!message.isMine && message.senderId != chatRepository.currentUserId) return
         _editingMessage.value = message
         _editorValue.value = TextFieldValue(message.text)
     }
@@ -515,6 +532,10 @@ class ChatRoomViewModel @JvmOverloads constructor(
         val message = _editingMessage.value ?: return
         val newText = _editorValue.value.text.trim()
         if (newText.isBlank()) return
+        if (!message.isMine && message.senderId != chatRepository.currentUserId) {
+            _sendError.value = "Hanya pengirim yang dapat mengedit pesan."
+            return
+        }
         viewModelScope.launch {
             try {
                 chatRepository.editMessage(currentChatId, message.id, newText)
@@ -539,8 +560,15 @@ class ChatRoomViewModel @JvmOverloads constructor(
     }
 
     fun onReaction(messageId: String, emoji: String) {
+        if (currentChatId.isBlank()) return
         viewModelScope.launch {
-            try { chatRepository.addReaction(currentChatId, messageId, emoji) } catch (_: Exception) {}
+            try {
+                chatRepository.addReaction(currentChatId, messageId, emoji)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _sendError.value = e.message ?: "Gagal memberi reaksi"
+            }
         }
     }
 
@@ -566,8 +594,15 @@ class ChatRoomViewModel @JvmOverloads constructor(
     }
 
     fun onDelete(messageId: String) {
+        if (currentChatId.isBlank()) return
         viewModelScope.launch {
-            try { chatRepository.deleteMessage(currentChatId, messageId) } catch (_: Exception) {}
+            try {
+                chatRepository.deleteMessage(currentChatId, messageId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _sendError.value = e.message ?: "Gagal menghapus pesan"
+            }
         }
     }
 
@@ -584,6 +619,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
     }
 
     fun cancelUpload() {
+        uploadSession = null
         uploadJob?.cancel()
         uploadJob = null
         _isUploadingMedia.value = false
@@ -598,6 +634,8 @@ class ChatRoomViewModel @JvmOverloads constructor(
         onResult: (MediaUploadResult) -> Unit
     ) {
         uploadJob?.cancel()
+        val session = Any()
+        uploadSession = session
         uploadJob = viewModelScope.launch {
             _isUploadingMedia.value = true
             _uploadStage.value = "Menyiapkan..."
@@ -608,15 +646,25 @@ class ChatRoomViewModel @JvmOverloads constructor(
                     uri = uri,
                     type = mediaType,
                     onProgress = { stage, pct ->
-                        _uploadStage.value = stage
-                        _uploadPercent.value = pct
+                        if (uploadSession === session) {
+                            _uploadStage.value = stage
+                            _uploadPercent.value = pct
+                        }
                     }
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } finally {
-                _isUploadingMedia.value = false
-                _uploadPercent.value = -1
+                if (uploadSession === session) {
+                    _isUploadingMedia.value = false
+                    _uploadPercent.value = -1
+                    _uploadStage.value = "Menyiapkan..."
+                }
             }
-            onResult(result)
+            if (uploadSession === session) {
+                uploadSession = null
+                onResult(result)
+            }
         }
     }
 

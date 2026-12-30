@@ -135,12 +135,13 @@ fun RichTextEditor(
     onVoiceFinish: (Boolean) -> Unit = {},
     onVoiceLock: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
+    hasPendingAttachment: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = IosColors.isDark
     val containerBg = if (isDark) Color(0xFF000000) else Color(0xFFF6F6F8)
     val pillBg = if (isDark) Color(0xFF1C1C1E) else Color.White
-    val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.09f)
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
     val accentBlue = IosColors.blue
 
     val showFormattedPreview = remember(value.text) {
@@ -154,11 +155,9 @@ fun RichTextEditor(
         modifier = modifier
             .fillMaxWidth()
             .background(containerBg)
-            .padding(bottom = 6.dp)
+            .padding(top = 2.dp, bottom = 6.dp)
             .testTag("rich_text_editor_root")
     ) {
-        IosDivider()
-
         AnimatedVisibility(
             visible = showFormattedPreview && parsedPreview != null,
             enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(140)),
@@ -198,7 +197,7 @@ fun RichTextEditor(
             }
         }
 
-        val showSend = value.text.isNotBlank() || isVoiceLocked
+        val showSend = value.text.isNotBlank() || isVoiceLocked || hasPendingAttachment
         val showMic = !showSend && showVoiceButton
         val latestStart by rememberUpdatedState(onVoiceStart)
         val latestFinish by rememberUpdatedState(onVoiceFinish)

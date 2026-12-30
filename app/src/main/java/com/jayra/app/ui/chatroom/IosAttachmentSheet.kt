@@ -134,9 +134,9 @@ fun IosAttachmentSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(cardBg)
-                        .border(0.5.dp, hairline, RoundedCornerShape(20.dp))
+                        .border(0.5.dp, hairline, RoundedCornerShape(22.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -170,9 +170,9 @@ fun IosAttachmentSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(if (cancelPressed) cancelPressedBg else cardBg)
-                        .border(0.5.dp, hairline, RoundedCornerShape(20.dp))
+                        .border(0.5.dp, hairline, RoundedCornerShape(22.dp))
                         .clickable(
                             interactionSource = cancelInteraction,
                             indication = null,
@@ -229,7 +229,7 @@ private fun IosAttachmentRow(
         Box(
             modifier = Modifier
                 .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(9.dp))
                 .background(item.badgeColor),
             contentAlignment = Alignment.Center
         ) {
@@ -503,13 +503,10 @@ fun IosUploadOverlay(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        BasicText(
-                            text = "×",
-                            style = TextStyle(
-                                color = if (isDark) Color.White else Color.Black,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        com.jayra.app.ui.ios.IosGlyphIcon(
+                            glyph = com.jayra.app.ui.ios.IosGlyph.CLOSE,
+                            tint = if (isDark) Color.White else Color.Black,
+                            modifier = Modifier.size(11.dp)
                         )
                     }
                 }
