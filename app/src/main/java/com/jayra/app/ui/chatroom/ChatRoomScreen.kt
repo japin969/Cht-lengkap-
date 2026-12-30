@@ -15,7 +15,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -108,6 +113,7 @@ import com.jayra.app.util.glassSurface
 import com.jayra.app.util.glassSurfaceV2
 import com.jayra.app.util.GlassEffectPrefs
 import com.jayra.app.ui.theme.LiquidGlassSpecV2
+import com.jayra.app.ui.theme.iosBounceClickable
 
 @Composable
 fun ChatRoomScreen(
@@ -119,6 +125,7 @@ fun ChatRoomScreen(
     onNavigateToVoiceTrimmer: (String) -> Unit = {},
     onNavigateToContact: (String) -> Unit = {},
     onForwardMessage: (String, String) -> Unit = { _, _ -> },
+    onOpenAssistant: () -> Unit = {},
     viewModel: ChatRoomViewModel = viewModel()
 ) {
     BackHandler { onBack() }
@@ -179,6 +186,7 @@ fun ChatRoomScreen(
         onNavigateToVoiceTrimmer = onNavigateToVoiceTrimmer,
         onNavigateToContact = onNavigateToContact,
         onForwardMessage = onForwardMessage,
+        onOpenAssistant = onOpenAssistant,
         onSeedDemo = { viewModel.seedDemoMessages() },
         chatViewModel = viewModel,
         onLoadOlderMessages = viewModel::loadOlderMessages,
@@ -226,6 +234,7 @@ fun ChatRoomContent(
     onNavigateToVoiceTrimmer: (String) -> Unit = {},
     onNavigateToContact: (String) -> Unit = {},
     onForwardMessage: (String, String) -> Unit = { _, _ -> },
+    onOpenAssistant: () -> Unit = {},
     onSeedDemo: () -> Unit = {},
     onLoadOlderMessages: () -> Unit = {},
     isLoadingOlderMessages: Boolean = false,
@@ -621,11 +630,7 @@ fun ChatRoomContent(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null,
-                            onClick = onBack
-                        )
+                        .iosBounceClickable(scaleDown = 0.88f, onClick = onBack)
                         .testTag("chat_room_back"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -697,7 +702,7 @@ fun ChatRoomContent(
 
                 // Action Icons (Telegram x WhatsApp iOS style)
                 val iosActionTint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-                Box(modifier = Modifier.size(38.dp).clip(CircleShape).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = { /* Video Call */ }), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(38.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { /* Video Call */ }, contentAlignment = Alignment.Center) {
                     IosIcon(
                         imageVector = CupertinoIcons.Default.Video,
                         contentDescription = "Video call",
@@ -705,7 +710,7 @@ fun ChatRoomContent(
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                Box(modifier = Modifier.size(38.dp).clip(CircleShape).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = { /* Voice Call */ }), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(38.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { /* Voice Call */ }, contentAlignment = Alignment.Center) {
                     IosIcon(
                         imageVector = CupertinoIcons.Default.Phone,
                         contentDescription = "Voice call",
@@ -714,7 +719,7 @@ fun ChatRoomContent(
                     )
                 }
                 Box {
-                    Box(modifier = Modifier.size(38.dp).clip(CircleShape).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = { showTopMenu = true }), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(38.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { showTopMenu = true }, contentAlignment = Alignment.Center) {
                         IosIcon(
                             imageVector = CupertinoIcons.Default.Ellipsis,
                             contentDescription = "Menu",
@@ -959,11 +964,24 @@ fun ChatRoomContent(
             // Pinned banner: tap scrolls to the message, X unpins it.
             if (uiState is ChatRoomUiState.Success && pinnedMessage != null) {
                 val pinnedIdx = uiState.messages.indexOfFirst { it.id == pinnedMessage.id }
+                val pinInteraction = remember { MutableInteractionSource() }
+                val pinPressed by pinInteraction.collectIsPressedAsState()
+                val pinScale by animateFloatAsState(
+                    targetValue = if (pinPressed) 0.96f else 1f,
+                    animationSpec = if (pinPressed) spring(dampingRatio = 0.55f, stiffness = 700f)
+                    else spring(dampingRatio = 0.42f, stiffness = 360f),
+                    label = "pinned_bar_spring"
+                )
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .graphicsLayer {
+                            scaleX = pinScale
+                            scaleY = pinScale
+                        }
+                        .shadow(1.dp, RoundedCornerShape(14.dp))
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.96f))
                         .border(
@@ -971,7 +989,10 @@ fun ChatRoomContent(
                             if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6),
                             RoundedCornerShape(14.dp)
                         )
-                        .clickable {
+                        .clickable(
+                            interactionSource = pinInteraction,
+                            indication = null
+                        ) {
                             if (pinnedIdx >= 0) {
                                 scope.launch {
                                     listState.animateScrollToItem((pinnedIdx + 1).coerceAtLeast(0))
@@ -1264,6 +1285,7 @@ fun ChatRoomContent(
                 onCancelEdit = onCancelEdit,
                 onSaveEdit = onSaveEdit,
                 onAttachClick = { showAttachmentSheet = true },
+                onAiClick = onOpenAssistant,
                 showVoiceButton = onSendVoiceNote != null,
                 isVoiceRecording = isVoiceRecording,
                 isVoiceLocked = isVoiceLocked,

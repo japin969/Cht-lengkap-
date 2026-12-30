@@ -1374,21 +1374,48 @@ object JayraSignalManager {
         )
     }
 
-    fun hasRemoteBundle(targetUid: String, firestore: FirebaseFirestore): Boolean {
+    private fun isCompleteRemoteBundle(snap: com.google.firebase.firestore.DocumentSnapshot?): Boolean {
+        if (snap == null || !snap.exists()) return false
+        // A merely-existing document is not enough: bundles published by
+        // older/broken builds may lack required PQXDH fields, and feeding
+        // those into SessionBuilder fails obscurely. Treat incomplete
+        // bundles as missing so callers surface a clear, retryable error.
+        return !snap.getString("identityKey").isNullOrBlank() &&
+            !snap.getString("signedPreKeyPublic").isNullOrBlank() &&
+            !snap.getString("signedPreKeySignature").isNullOrBlank() &&
+            !snap.getString("kyberPreKeyPublic").isNullOrBlank() &&
+            !snap.getString("kyberPreKeySignature").isNullOrBlank() &&
+            snap.getLong("registrationId") != null &&
+            snap.getLong("deviceId") != null
+    }
+
+    /**
+     * Checks whether the peer has a usable Signal bundle. When the cached copy
+     * is missing or incomplete, performs a fresh async fetch from Firestore
+     * before giving up (`forceRefresh` bypasses the cache entirely). This is
+     * what lets send/edit recover automatically once the peer's app publishes
+     * its keys, instead of failing permanently on a stale cache miss.
+     */
+    fun hasRemoteBundle(
+        targetUid: String,
+        firestore: FirebaseFirestore,
+        forceRefresh: Boolean = false
+    ): Boolean {
+        if (targetUid.isBlank()) return false
         return runCatching {
-            val snap = fetchPeerBundleCached(targetUid, firestore) ?: return false
-            // A merely-existing document is not enough: bundles published by
-            // older/broken builds may lack required PQXDH fields, and feeding
-            // those into SessionBuilder fails obscurely. Treat incomplete
-            // bundles as missing so callers surface a clear, retryable error.
-            snap.exists() &&
-                !snap.getString("identityKey").isNullOrBlank() &&
-                !snap.getString("signedPreKeyPublic").isNullOrBlank() &&
-                !snap.getString("signedPreKeySignature").isNullOrBlank() &&
-                !snap.getString("kyberPreKeyPublic").isNullOrBlank() &&
-                !snap.getString("kyberPreKeySignature").isNullOrBlank() &&
-                snap.getLong("registrationId") != null &&
-                snap.getLong("deviceId") != null
+            if (forceRefresh) {
+                cachedBundleSnaps.remove(targetUid)
+                cachedRemoteVaultPubs.remove(targetUid)
+            }
+            var snap = fetchPeerBundleCached(targetUid, firestore, if (forceRefresh) 0L else 30_000L)
+            if (!isCompleteRemoteBundle(snap)) {
+                // Retry once with a cache-bypassing fetch (peer may have just
+                // published keys while the old cache entry was empty).
+                cachedBundleSnaps.remove(targetUid)
+                cachedRemoteVaultPubs.remove(targetUid)
+                snap = fetchPeerBundleCached(targetUid, firestore, 0L)
+            }
+            isCompleteRemoteBundle(snap)
         }.getOrDefault(false)
     }
 
@@ -1442,9 +1469,17 @@ object JayraSignalManager {
         val s = getOrCreateStore(appCtx, myUid)
 
         lastFirestoreRef = firestore
-        val snap = fetchPeerBundleCached(targetUid, firestore)
-            ?: throw IllegalStateException("Kunci Signal penerima belum tersedia.")
-        require(snap.exists()) { "Kunci Signal penerima belum tersedia." }
+        var snap = fetchPeerBundleCached(targetUid, firestore)
+        if (!isCompleteRemoteBundle(snap)) {
+            // Async refresh before giving up: peer may have just updated keys.
+            cachedBundleSnaps.remove(targetUid)
+            cachedRemoteVaultPubs.remove(targetUid)
+            snap = fetchPeerBundleCached(targetUid, firestore, 0L)
+        }
+        if (!isCompleteRemoteBundle(snap)) {
+            throw IllegalStateException("Kunci Signal penerima belum tersedia.")
+        }
+        snap = snap!!
         snap.getString("vaultEcPub")?.takeIf { it.isNotBlank() }?.let {
             cachedRemoteVaultPubs[targetUid] = it
         }

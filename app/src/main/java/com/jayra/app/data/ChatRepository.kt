@@ -819,7 +819,8 @@ class ChatRepository(
                 val appCtx = JayraApp.appContextOrNull()
                 val hasSignalBundle = receiverId.isNotBlank() &&
                     receiverId != uid &&
-                    JayraSignalManager.hasRemoteBundle(receiverId, firestore)
+                    (JayraSignalManager.hasRemoteBundle(receiverId, firestore) ||
+                        JayraSignalManager.hasRemoteBundle(receiverId, firestore, forceRefresh = true))
                 val canUseSignalV2 = appCtx != null && hasSignalBundle
                 // Legacy fallback encrypts with THIS device's Keystore key: only
                 // readable on this device. It is therefore acceptable only when
@@ -1320,7 +1321,8 @@ class ChatRepository(
         val appCtx = JayraApp.appContextOrNull()
         val hasSignalBundle = receiverId.isNotBlank() &&
             receiverId != uid &&
-            JayraSignalManager.hasRemoteBundle(receiverId, db)
+            (JayraSignalManager.hasRemoteBundle(receiverId, db) ||
+                JayraSignalManager.hasRemoteBundle(receiverId, db, forceRefresh = true))
         val canUseSignalV2 = appCtx != null && hasSignalBundle
         val isSameDeviceAccount = !hasSignalBundle && appCtx != null &&
             receiverId.isNotBlank() && receiverId != uid &&
@@ -2011,20 +2013,44 @@ class ChatRepository(
         if (owner != uid) error("Hanya pengirim yang dapat mengedit pesan.")
         val receiverId = snap.getString("receiverId")?.takeIf { it.isNotBlank() }
             ?: otherUserIdFor(resolvedChatId)
-        val env = encryptEnvelopeForRemote(db, resolvedChatId, uid, receiverId, trimmed)
         val editedAt = System.currentTimeMillis()
+        val appCtx = JayraApp.appContextOrNull()
+        // Refresh the peer's Signal bundle asynchronously before deciding that
+        // re-encryption is impossible. A stale cache must never block an edit.
+        val hasSignalBundle = receiverId.isNotBlank() && receiverId != uid && withContext(Dispatchers.IO) {
+            JayraSignalManager.hasRemoteBundle(receiverId, db) ||
+                JayraSignalManager.hasRemoteBundle(receiverId, db, forceRefresh = true)
+        }
+        val isSameDeviceAccount = !hasSignalBundle && appCtx != null &&
+            receiverId.isNotBlank() && receiverId != uid &&
+            runCatching {
+                com.jayra.app.security.AccountSessionManager.loadAccounts(appCtx)
+                    .any { it.uid == receiverId }
+            }.getOrDefault(false)
+        val canReencryptForPeer = hasSignalBundle || isSameDeviceAccount ||
+            receiverId.isBlank() || receiverId == uid || appCtx == null
         val updates = mutableMapOf<String, Any>(
-            "cipherText" to env.cipherText,
-            "iv" to env.iv,
-            "senderCipherText" to env.senderCipherText,
-            "senderIv" to env.senderIv,
             "edited" to true,
             "editedAt" to editedAt
         )
-        env.recipientVaultTriple?.let { triple ->
-            updates["recipientVaultCipher"] = triple.first
-            updates["recipientVaultIv"] = triple.second
-            updates["recipientVaultEphemeralPub"] = triple.third
+        if (canReencryptForPeer) {
+            val env = encryptEnvelopeForRemote(db, resolvedChatId, uid, receiverId, trimmed)
+            updates["cipherText"] = env.cipherText
+            updates["iv"] = env.iv
+            updates["senderCipherText"] = env.senderCipherText
+            updates["senderIv"] = env.senderIv
+            env.recipientVaultTriple?.let { triple ->
+                updates["recipientVaultCipher"] = triple.first
+                updates["recipientVaultIv"] = triple.second
+                updates["recipientVaultEphemeralPub"] = triple.third
+            }
+        } else {
+            // Peer keys are still unavailable after refresh: do not fail the
+            // edit. Keep the original recipient ciphertext intact and refresh
+            // the sender's own copy so the edited bubble decrypts locally.
+            val (senderCopyCipher, senderCopyIv) = JayraSignalManager.encryptSenderCopy(uid, trimmed)
+            updates["senderCipherText"] = senderCopyCipher
+            updates["senderIv"] = senderCopyIv
         }
         withContext(Dispatchers.IO) { Tasks.await(msgRef.update(updates)) }
         // Immediate local mirror so the sender's bubble updates without a sync round-trip.
@@ -2041,9 +2067,15 @@ class ChatRepository(
         val resolvedChatId = resolveCanonicalChatId(chatId)
         val db = firestore ?: error("Firestore tidak tersedia.")
         val msgRef = db.collection("chats").document(resolvedChatId).collection("messages").document(messageId)
+        val uid = currentUserId
         val pinnedAt = if (pinned) System.currentTimeMillis() else 0L
+        val payload = mapOf<String, Any>(
+            "pinned" to pinned,
+            "pinnedAt" to pinnedAt,
+            "pinnedBy" to if (pinned) uid else ""
+        )
         withContext(Dispatchers.IO) {
-            Tasks.await(msgRef.update(mapOf("pinned" to pinned, "pinnedAt" to pinnedAt)))
+            Tasks.await(msgRef.update(payload))
         }
         val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
         if (entity != null) {

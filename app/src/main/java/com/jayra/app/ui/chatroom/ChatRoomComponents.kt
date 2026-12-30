@@ -224,14 +224,14 @@ fun MessageBubble(
         return
     }
 
-    // Telegram iOS style: 18dp radius with a subtle tail corner.
+    // Telegram iOS style: 20dp radius with a subtle tail corner.
     val bubbleShape = if (isOutgoing) {
-        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 5.dp)
+        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     } else {
-        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
+        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
     val bubbleBg = if (isOutgoing) {
-        if (isDark) Color(0xFF34C759) else Color(0xFFD9FDD3)
+        if (isDark) Color(0xFF2B5278) else Color(0xFFD9FDD3)
     } else {
         if (isDark) Color(0xFF262628) else Color(0xFFE9E9EB)
     }
@@ -996,6 +996,7 @@ fun ChatInputBar(
     onCancelEdit: () -> Unit = {},
     onSaveEdit: () -> Unit = {},
     onAttachClick: () -> Unit = {},
+    onAiClick: () -> Unit = {},
     showVoiceButton: Boolean = false,
     isVoiceRecording: Boolean = false,
     isVoiceLocked: Boolean = false,
@@ -1023,31 +1024,38 @@ fun ChatInputBar(
             .background(if (isDark) Color(0xFF000000) else Color(0xFFF7F7FA))
             .padding(top = 4.dp, bottom = 6.dp)
     ) {
-        // Edit mode banner
+        val barCardBg = if (isDark) Color(0xFF1C1C1E) else Color.White
+        val barHairline = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+        val barAccent = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+        // Compact iOS edit bar: pencil + label + excerpt + small X + save check.
         if (editingMessage != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(barCardBg)
+                    .border(0.5.dp, barHairline, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .height(32.dp)
-                        .background(Color(0xFF0A84FF))
+                IosIcon(
+                    imageVector = IosSymbols.Edit,
+                    contentDescription = null,
+                    tint = barAccent,
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     IosText(
                         text = "Edit pesan",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0A84FF)
+                        fontWeight = FontWeight.SemiBold,
+                        color = barAccent
                     )
                     IosText(
-                        text = "Ketuk simpan untuk memperbarui",
-                        fontSize = 12.sp,
+                        text = editingMessage.text.ifBlank { " " },
+                        fontSize = 13.sp,
                         color = JayraSubtext,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1055,25 +1063,46 @@ fun ChatInputBar(
                 }
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null,
                             onClick = onCancelEdit
-                        ),
+                        )
+                        .testTag("cancel_edit_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    IosIcon(
-                        imageVector = CupertinoIcons.Default.Xmark,
-                        contentDescription = "Batal edit",
-                        tint = JayraSubtext,
-                        modifier = Modifier.size(18.dp)
+                    IosGlyphIcon(
+                        glyph = com.jayra.app.ui.ios.IosGlyph.CLOSE,
+                        tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(barAccent)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = onSaveEdit
+                        )
+                        .testTag("save_edit_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosGlyphIcon(
+                        glyph = com.jayra.app.ui.ios.IosGlyph.CHECK,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp
                     )
                 }
             }
         }
-        // Reply bar banner
+        // Compact iOS reply bar.
         if (replyTo != null && editingMessage == null) {
             val replyPreviewAnnotated = remember(replyTo.text) {
                 MarkdownParser.parse(replyTo.text)
@@ -1081,26 +1110,33 @@ fun ChatInputBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(barCardBg)
+                    .border(0.5.dp, barHairline, RoundedCornerShape(16.dp))
+                    .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
                         .width(3.dp)
-                        .height(32.dp)
-                        .background(JayraBlue)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(barAccent)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     IosText(
                         text = "${config.replyPrefixLabel} ${replyTo.senderName}",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = JayraBlue
+                        fontWeight = FontWeight.SemiBold,
+                        color = barAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     IosText(
                         text = replyPreviewAnnotated,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         color = JayraSubtext,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1108,7 +1144,7 @@ fun ChatInputBar(
                 }
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1118,11 +1154,10 @@ fun ChatInputBar(
                         .testTag("cancel_reply_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    IosIcon(
-                        imageVector = CupertinoIcons.Default.Xmark,
-                        contentDescription = config.cancelReplyContentDescription,
-                        tint = JayraSubtext,
-                        modifier = Modifier.size(18.dp)
+                    IosGlyphIcon(
+                        glyph = com.jayra.app.ui.ios.IosGlyph.CLOSE,
+                        tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                        modifier = Modifier.size(12.dp)
                     )
                 }
             }
@@ -1135,6 +1170,7 @@ fun ChatInputBar(
             onFormatSelected = onApplyFormat,
             onSend = onSend,
             onAttachClick = onAttachClick,
+            onAiClick = onAiClick,
             showVoiceButton = showVoiceButton,
             isVoiceRecording = isVoiceRecording,
             isVoiceLocked = isVoiceLocked,
@@ -1159,6 +1195,7 @@ fun ChatInputBar(
     onCancelEdit: () -> Unit = {},
     onSaveEdit: () -> Unit = {},
     onAttachClick: () -> Unit = {},
+    onAiClick: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
     hasPendingAttachment: Boolean = false,
     modifier: Modifier = Modifier
@@ -1199,6 +1236,7 @@ fun ChatInputBar(
         onCancelEdit = onCancelEdit,
         onSaveEdit = onSaveEdit,
         onAttachClick = onAttachClick,
+        onAiClick = onAiClick,
         config = config,
         hasPendingAttachment = hasPendingAttachment,
         modifier = modifier

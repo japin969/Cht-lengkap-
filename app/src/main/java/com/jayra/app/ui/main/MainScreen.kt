@@ -1277,7 +1277,8 @@ private fun MainNavigationGraph(
                 onNavigateToContact = { cId -> navController.navigate("contact_sharing/$cId") },
                 onForwardMessage = { srcChatId, msgId ->
                     navController.navigate("forward/$srcChatId/$msgId")
-                }
+                },
+                onOpenAssistant = { navController.navigate("assistant") }
             )
         }
 

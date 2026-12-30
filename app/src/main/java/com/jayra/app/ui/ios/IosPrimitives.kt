@@ -1696,6 +1696,29 @@ object IosSymbols {
         }
     }
 
+    val Sparkle: ImageVector by lazy {
+        strokeVec("IosSparkle", 1.6f) {
+            moveTo(11.0f, 3.4f)
+            lineTo(12.7f, 8.6f)
+            lineTo(18.0f, 10.3f)
+            lineTo(12.7f, 12.0f)
+            lineTo(11.0f, 17.2f)
+            lineTo(9.3f, 12.0f)
+            lineTo(4.0f, 10.3f)
+            lineTo(9.3f, 8.6f)
+            close()
+            moveTo(18.2f, 14.6f)
+            lineTo(18.9f, 16.6f)
+            lineTo(20.8f, 17.3f)
+            lineTo(18.9f, 18.0f)
+            lineTo(18.2f, 20.0f)
+            lineTo(17.5f, 18.0f)
+            lineTo(15.6f, 17.3f)
+            lineTo(17.5f, 16.6f)
+            close()
+        }
+    }
+
     val Copy: ImageVector by lazy {
         strokeVec("IosCopy", 1.7f) {
             moveTo(9.0f, 8.2f)

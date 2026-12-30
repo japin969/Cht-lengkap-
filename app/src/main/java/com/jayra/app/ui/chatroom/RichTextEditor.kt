@@ -127,6 +127,7 @@ fun RichTextEditor(
     },
     onSend: () -> Unit,
     onAttachClick: () -> Unit = {},
+    onAiClick: () -> Unit = {},
     showVoiceButton: Boolean = false,
     isVoiceRecording: Boolean = false,
     isVoiceLocked: Boolean = false,
@@ -139,10 +140,13 @@ fun RichTextEditor(
     modifier: Modifier = Modifier
 ) {
     val isDark = IosColors.isDark
-    val containerBg = if (isDark) Color(0xFF000000) else Color(0xFFF6F6F8)
+    val containerBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
     val pillBg = if (isDark) Color(0xFF1C1C1E) else Color.White
-    val pillBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
+    val bubbleTint = if (isDark) Color(0xFF1C1C1E) else Color.White
     val accentBlue = IosColors.blue
+    var messageLineCount by remember { mutableStateOf(1) }
+    val showDynamicTools = value.text.isNotBlank() && messageLineCount > 2
 
     val showFormattedPreview = remember(value.text) {
         MarkdownParser.hasMarkdownSyntax(value.text)
@@ -209,120 +213,189 @@ fun RichTextEditor(
         var dragX by remember { mutableStateOf(0f) }
         var dragY by remember { mutableStateOf(0f) }
 
+        // GorillaGram-style 3-bubble floating chat bar: attach bubble | input pill | send/mic bubble.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.Bottom
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (isVoiceRecording) {
-                if (isVoiceLocked) {
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 1.dp)
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(pillBg)
-                            .border(0.5.dp, pillBorder, CircleShape)
-                            .clickable { onVoiceFinish(false) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IosGlyphIcon(IosGlyph.TRASH, Color(0xFFFF3B30), Modifier.size(17.dp))
+            // LEFT BUBBLE: circular attach control (44dp, spring bounce).
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (isVoiceLocked) Color(0xFFFF3B30) else bubbleTint)
+                    .border(0.5.dp, if (isVoiceLocked) Color.Transparent else pillBorder, CircleShape)
+                    .iosBounceClickable(scaleDown = 0.88f) {
+                        if (isVoiceLocked) onVoiceFinish(false) else onAttachClick()
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                val sec = (voiceDurationMs / 1000L).coerceAtLeast(0L)
-                val hint = when {
-                    isVoiceLocked -> "Terkunci"
-                    dragX < -cancelPx * 0.6f -> "Lepas untuk batal"
-                    dragY < -lockPx * 0.6f -> "Lepas untuk kunci"
-                    else -> "‹ Batal  ↑ Kunci"
-                }
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 36.dp)
-                        .clip(RoundedCornerShape(19.dp))
-                        .background(pillBg)
-                        .border(0.5.dp, Color(0xFFFF3B30).copy(alpha = 0.45f), RoundedCornerShape(19.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF3B30)))
-                    Spacer(Modifier.width(8.dp))
-                    IosText(
-                        text = "%d:%02d".format(sec / 60L, sec % 60L),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = IosColors.label
-                    )
-                    Spacer(Modifier.weight(1f))
-                    IosText(
-                        text = hint,
-                        fontSize = 13.sp,
-                        color = if (dragX < -cancelPx * 0.6f) Color(0xFFFF3B30) else IosColors.secondaryLabel,
-                        maxLines = 1
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .padding(bottom = 1.dp)
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(pillBg)
-                        .border(0.5.dp, pillBorder, CircleShape)
-                        .iosBounceClickable(scaleDown = 0.88f, onClick = onAttachClick)
-                        .testTag("attach_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    IosIcon(CupertinoIcons.Default.Plus, config.attachContentDescription, tint = accentBlue, modifier = Modifier.size(19.dp))
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 36.dp)
-                        .clip(RoundedCornerShape(19.dp))
-                        .background(pillBg)
-                        .border(0.5.dp, pillBorder, RoundedCornerShape(19.dp))
-                        .animateContentSize(spring(dampingRatio = 0.86f, stiffness = 440f))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        modifier = Modifier.fillMaxWidth().testTag("chat_input_textfield"),
-                        textStyle = TextStyle(fontSize = 16.sp, lineHeight = 20.sp, color = IosColors.label, fontFamily = SFProFontFamily),
-                        cursorBrush = SolidColor(accentBlue),
-                        singleLine = false,
-                        maxLines = 5,
-                        decorationBox = { inner ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (value.text.isEmpty()) {
-                                    IosText(config.placeholderText, fontSize = 16.sp, color = IosColors.secondaryLabel, maxLines = 1)
-                                }
-                                inner()
-                            }
-                        }
-                    )
+                    .testTag("attach_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isVoiceLocked) {
+                    IosGlyphIcon(IosGlyph.TRASH, Color.White, Modifier.size(18.dp))
+                } else {
+                    IosIcon(CupertinoIcons.Default.Plus, config.attachContentDescription, tint = accentBlue, modifier = Modifier.size(20.dp))
                 }
             }
 
+            // MAIN INPUT PILL: rounded iOS bar with optional dynamic AI + formatting tools.
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(pillBg)
+                    .border(0.5.dp, if (isVoiceRecording) Color(0xFFFF3B30).copy(alpha = 0.5f) else pillBorder, RoundedCornerShape(22.dp))
+                    .animateContentSize(spring(dampingRatio = 0.86f, stiffness = 440f))
+            ) {
+                if (isVoiceRecording) {
+                    val sec = (voiceDurationMs / 1000L).coerceAtLeast(0L)
+                    val hint = when {
+                        isVoiceLocked -> "Terkunci"
+                        dragX < -cancelPx * 0.6f -> "Lepas untuk batal"
+                        dragY < -lockPx * 0.6f -> "Lepas untuk kunci"
+                        else -> "‹ Batal  ↑ Kunci"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 44.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF3B30)))
+                        Spacer(Modifier.width(8.dp))
+                        IosText(
+                            text = "%d:%02d".format(sec / 60L, sec % 60L),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = IosColors.label
+                        )
+                        Spacer(Modifier.weight(1f))
+                        IosText(
+                            text = hint,
+                            fontSize = 13.sp,
+                            color = if (dragX < -cancelPx * 0.6f) Color(0xFFFF3B30) else IosColors.secondaryLabel,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 44.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        BasicTextField(
+                            value = value,
+                            onValueChange = onValueChange,
+                            modifier = Modifier.fillMaxWidth().testTag("chat_input_textfield"),
+                            textStyle = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, color = IosColors.label, fontFamily = SFProFontFamily),
+                            cursorBrush = SolidColor(accentBlue),
+                            singleLine = false,
+                            maxLines = 5,
+                            onTextLayout = { result ->
+                                val lines = result.lineCount.coerceAtLeast(1)
+                                if (lines != messageLineCount) messageLineCount = lines
+                            },
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (value.text.isEmpty()) {
+                                        IosText(config.placeholderText, fontSize = 16.sp, color = IosColors.secondaryLabel, maxLines = 1)
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
+                    }
+
+                    // Dynamic AI + formatting tools appear automatically when text exceeds 2 lines.
+                    AnimatedVisibility(
+                        visible = showDynamicTools,
+                        enter = expandVertically(spring(dampingRatio = 0.82f, stiffness = 420f)) + fadeIn(tween(130)),
+                        exit = shrinkVertically(tween(130)) + fadeOut(tween(100))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .height(0.5.dp)
+                                    .background(pillBorder)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    config.formatOptions.forEach { option ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 34.dp, height = 30.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f))
+                                                .iosBounceClickable(scaleDown = 0.88f, haptic = false) { onFormatSelected(option) }
+                                                .testTag("format_btn_${option.type.name.lowercase()}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            IosIcon(
+                                                imageVector = iconForFormatType(option.type),
+                                                contentDescription = option.label,
+                                                tint = IosColors.label,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(accentBlue.copy(alpha = 0.16f))
+                                        .iosBounceClickable(scaleDown = 0.86f) { onAiClick() }
+                                        .testTag("ai_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    IosIcon(
+                                        imageVector = IosSymbols.Sparkle,
+                                        contentDescription = "AI",
+                                        tint = accentBlue,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // RIGHT BUBBLE: circular send or mic control (44dp, spring bounce).
             if (showSend) {
-                Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .padding(bottom = 1.dp)
-                        .size(34.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(accentBlue)
-                        .iosBounceClickable(scaleDown = 0.88f) { if (isVoiceLocked) onVoiceFinish(true) else onSend() }
+                        .iosBounceClickable(scaleDown = 0.86f) { if (isVoiceLocked) onVoiceFinish(true) else onSend() }
                         .testTag("send_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.size(17.dp)) {
+                    Canvas(modifier = Modifier.size(18.dp)) {
                         val w = size.width; val h = size.height
                         val plane = Path().apply {
                             moveTo(w * 0.12f, h * 0.50f)
@@ -335,14 +408,12 @@ fun RichTextEditor(
                     }
                 }
             } else if (showMic) {
-                Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .padding(bottom = 1.dp)
-                        .size(34.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(if (isVoiceRecording) Color(0xFFFF3B30) else pillBg)
-                        .border(0.5.dp, if (isVoiceRecording) Color(0xFFFF3B30) else pillBorder, CircleShape)
+                        .background(if (isVoiceRecording) Color(0xFFFF3B30) else bubbleTint)
+                        .border(0.5.dp, if (isVoiceRecording) Color.Transparent else pillBorder, CircleShape)
                         .pointerInput(showVoiceButton) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -373,7 +444,7 @@ fun RichTextEditor(
                         .testTag("mic_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    IosGlyphIcon(IosGlyph.MIC, if (isVoiceRecording) Color.White else accentBlue, Modifier.size(18.dp))
+                    IosGlyphIcon(IosGlyph.MIC, if (isVoiceRecording) Color.White else accentBlue, Modifier.size(19.dp))
                 }
             }
         }

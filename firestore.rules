@@ -420,10 +420,13 @@ service cloud.firestore {
                              isValidPollVoteUpdate()
                            ) ||
                            (
-                             request.auth.uid in existing().participants &&
-                             incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedAt']) &&
+                             (request.auth.uid in existing().participants ||
+                              existing().senderId == request.auth.uid) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedAt', 'pinnedBy']) &&
                              incoming().pinned is bool &&
-                             (!('pinnedAt' in incoming()) || (incoming().pinnedAt is int && incoming().pinnedAt >= 0))
+                             (!('pinnedAt' in incoming()) || (incoming().pinnedAt is int && incoming().pinnedAt >= 0)) &&
+                             (!('pinnedBy' in incoming()) || (incoming().pinnedBy is string && incoming().pinnedBy.size() <= 128)) &&
+                             (!('pinned' in incoming()) || incoming().pinned == true || !('pinnedBy' in incoming()) || incoming().pinnedBy == '')
                            ) ||
                            (
                              existing().senderId == request.auth.uid &&
