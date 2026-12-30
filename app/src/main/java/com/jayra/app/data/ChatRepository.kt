@@ -2236,7 +2236,7 @@ class ChatRepository(
             }
             val noticeId = "pin_" + UUID.randomUUID().toString()
             val receiverId = otherUserIdFor(resolvedChatId)
-            val participants = resolveRemoteParticipants(resolvedChatId, uid)
+            val participants = resolveRemoteParticipants(resolvedChatId, uid, null)
             val timeString = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(now))
             val topicId = entity?.topicId?.takeIf { it.isNotBlank() } ?: "general"
             val noticeData = mapOf<String, Any?>(
