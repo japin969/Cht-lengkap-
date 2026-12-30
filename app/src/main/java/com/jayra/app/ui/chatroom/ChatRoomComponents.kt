@@ -579,10 +579,9 @@ fun MessageBubble(
                             (t.startsWith("{") && t.endsWith("}") && t.contains("\"jayra_media\"")) ||
                                 (t.startsWith("{") && t.endsWith("}") && t.contains("\"key\"") && t.contains("\"iv\""))
                         }
+                        val parsedBody = remember(message.text) { MarkdownParser.parse(message.text) }
                         IosText(
-                            text = if (rawJsonGuard) "Media" else remember(message.text) {
-                                MarkdownParser.parse(message.text)
-                            },
+                            text = if (rawJsonGuard) androidx.compose.ui.text.AnnotatedString("Media") else parsedBody,
                             fontSize = 17.sp,
                             lineHeight = 22.sp,
                             color = textColor
@@ -632,13 +631,18 @@ fun MessageBubble(
                             MessageStatus.READ -> IosIcon(painterResource(R.drawable.ic_double_check), "Read", tint = readTint, modifier = Modifier.size(16.dp))
                             MessageStatus.FAILED,
                             MessageStatus.FAILED_ENCRYPTION,
-                            MessageStatus.FAILED_NETWORK -> IosText(
-                                "!",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFF3B30),
-                                modifier = Modifier.clickable { onFailedStatusClick() }
-                            )
+                            MessageStatus.FAILED_NETWORK -> Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { onFailedStatusClick() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                com.jayra.app.ui.ios.IosGlyphIcon(
+                                    com.jayra.app.ui.ios.IosGlyph.WARNING,
+                                    Color(0xFFFF3B30),
+                                    Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
