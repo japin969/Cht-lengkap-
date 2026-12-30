@@ -99,7 +99,7 @@ fun IosAttachmentSheet(
     val cardBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF9F9FB)
     val cancelPressedBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
     val hairline = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
-    val dividerColor = if (isDark) Color(0xFF38383A) else Color(0xFFC6C6C8)
+    val dividerColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFC6C6C8)
 
     AnimatedVisibility(
         visible = visible,
@@ -134,9 +134,9 @@ fun IosAttachmentSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(cardBg)
-                        .border(0.5.dp, hairline, RoundedCornerShape(14.dp))
+                        .border(0.5.dp, hairline, RoundedCornerShape(20.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -170,9 +170,9 @@ fun IosAttachmentSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(if (cancelPressed) cancelPressedBg else cardBg)
-                        .border(0.5.dp, hairline, RoundedCornerShape(14.dp))
+                        .border(0.5.dp, hairline, RoundedCornerShape(20.dp))
                         .clickable(
                             interactionSource = cancelInteraction,
                             indication = null,

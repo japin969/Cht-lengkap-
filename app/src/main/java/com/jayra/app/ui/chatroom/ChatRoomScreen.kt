@@ -166,6 +166,8 @@ fun ChatRoomScreen(
         onToggleChecklistItem = viewModel::onToggleChecklistItem,
         onReply = viewModel::onReply,
         onDelete = viewModel::onDelete,
+        onEditMessage = viewModel::onEditMessage,
+        onPinMessage = viewModel::onPinMessage,
         onNavigateToCreatePoll = onNavigateToCreatePoll,
         onNavigateToCreateChecklist = onNavigateToCreateChecklist,
         onNavigateToVoiceTrimmer = onNavigateToVoiceTrimmer,
@@ -208,6 +210,8 @@ fun ChatRoomContent(
     onEditorValueChange: ((TextFieldValue) -> Unit)? = null,
     onApplyFormat: ((RichTextFormatOption) -> Unit)? = null,
     onToggleChecklistItem: (String, String) -> Unit = { _, _ -> },
+    onEditMessage: (com.jayra.app.model.Message) -> Unit = {},
+    onPinMessage: (com.jayra.app.model.Message) -> Unit = {},
     onNavigateToCreatePoll: (String) -> Unit = {},
     onNavigateToCreateChecklist: (String) -> Unit = {},
     onNavigateToVoiceTrimmer: (String) -> Unit = {},
@@ -889,6 +893,8 @@ fun ChatRoomContent(
                                 onReactionClick = { emoji -> onReaction(msg.id, emoji) },
                                 onReplyClick = { onReply(msg) },
                                 onDeleteClick = { onDelete(msg.id) },
+                                onEditClick = { onEditMessage(msg) },
+                                onPinClick = { onPinMessage(msg) },
                                 onCopyClick = {
                                     SecurityRepository.copyWithAutoClear(
                                         context = context,

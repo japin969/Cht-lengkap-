@@ -404,19 +404,30 @@ service cloud.firestore {
                           (exists(/databases/$(database)/documents/chats/$(chatId)) &&
                            request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants)) &&
                          incoming().senderId == existing().senderId &&
-                         incoming().cipherText == existing().cipherText &&
+                         (incoming().cipherText == existing().cipherText || existing().senderId == request.auth.uid) &&
                          incoming().timestamp == existing().timestamp &&
                          incoming().participants == existing().participants &&
                          (
                            (
                              (existing().senderId == request.auth.uid ||
-                              ('allowOthersToToggle' in existing() && existing().allowOthersToToggle == true)) &&
+                              !('allowOthersToToggle' in existing()) ||
+                              existing().allowOthersToToggle == true) &&
                              incoming().diff(existing()).affectedKeys().hasOnly(['checklistItems', 'reactions']) &&
                              (!('checklistItems' in incoming()) || isValidChecklistItems(incoming().checklistItems))
                            ) ||
                            (
                              incoming().diff(existing()).affectedKeys().hasOnly(['pollVotes']) &&
                              isValidPollVoteUpdate()
+                           ) ||
+                           (
+                             request.auth.uid in existing().participants &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['pinned']) &&
+                             incoming().pinned is bool
+                           ) ||
+                           (
+                             existing().senderId == request.auth.uid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['cipherText', 'senderCipherText', 'senderIv', 'iv', 'edited', 'editedAt']) &&
+                             incoming().cipherText is string && incoming().cipherText.size() >= 1 && incoming().cipherText.size() <= 16384
                            )
                          );
 

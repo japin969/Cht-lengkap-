@@ -3,6 +3,7 @@ import com.jayra.app.ui.ios.IosText
 import com.jayra.app.ui.ios.IosPullDownMenu
 import com.jayra.app.ui.ios.IosMenuItem
 import com.jayra.app.ui.ios.IosIcon
+import com.jayra.app.ui.ios.IosSymbols
 
 import com.jayra.app.ui.ios.IosUiColors
 
@@ -73,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jayra.app.model.Message
 import com.jayra.app.model.MessageStatus
+import com.jayra.app.model.Checklist
+import com.jayra.app.model.ChecklistItem
 import com.jayra.app.model.Reaction
 import com.jayra.app.model.RichTextEditorConfig
 import com.jayra.app.model.RichTextFormatOption
@@ -142,6 +145,8 @@ fun MessageBubble(
     onReplyClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onCopyClick: () -> Unit,
+    onEditClick: () -> Unit = {},
+    onPinClick: () -> Unit = {},
     onForwardClick: () -> Unit = {},
     onToggleChecklistItem: (String) -> Unit = {},
     onReactionLongClick: (String) -> Unit = {},
@@ -270,7 +275,8 @@ fun MessageBubble(
                 } else {
                     ""
                 }
-                val isChecklist = message.checklistItems.isNotEmpty()
+                val parsedTaskChecklist = remember(message.text, message.id) { parseTaskChecklistFromText(message.text, message.id) }
+                val isChecklist = message.checklistItems.isNotEmpty() || parsedTaskChecklist != null
                 val isVoice = message.voiceDurationMillis != null ||
                     mediaPayload?.type == "audio" ||
                     rawTrim.startsWith("[Voice Note") ||
@@ -306,8 +312,8 @@ fun MessageBubble(
                     isChecklist -> ChecklistBubble(
                         checklist = com.jayra.app.model.Checklist(
                             id = message.id,
-                            title = message.checklistTitle ?: "Daftar Tugas",
-                            items = message.checklistItems,
+                            title = (message.checklistTitle ?: parsedTaskChecklist?.title ?: "Daftar Tugas"),
+                            items = if (message.checklistItems.isNotEmpty()) message.checklistItems else (parsedTaskChecklist?.items ?: emptyList()),
                             allowOthersToToggle = message.allowOthersToToggle
                         ),
                         onToggleItem = onToggleChecklistItem
@@ -599,11 +605,15 @@ fun MessageBubble(
                 }
                 add(IosMenuItem(label = "Reply", onClick = { onReplyClick(); showMenu = false }))
                 add(IosMenuItem(label = "Teruskan", onClick = { onForwardClick(); showMenu = false }))
-                add(IosMenuItem(label = "Copy", onClick = { onCopyClick(); showMenu = false }))
-                add(IosMenuItem(label = "👍 Like", onClick = { onReactionClick("👍"); showMenu = false }))
-                add(IosMenuItem(label = "❤️ Heart", onClick = { onReactionClick("❤️"); showMenu = false }))
-                add(IosMenuItem(label = "🔥 Fire", onClick = { onReactionClick("🔥"); showMenu = false }))
-                add(IosMenuItem(label = "Delete", isDestructive = true, onClick = { onDeleteClick(); showMenu = false }))
+                add(IosMenuItem(label = "Copy", icon = IosSymbols.Copy, onClick = { onCopyClick(); showMenu = false }))
+                if (isOutgoing) {
+                    add(IosMenuItem(label = "Edit", onClick = { onEditClick(); showMenu = false }))
+                }
+                add(IosMenuItem(label = "Pin", icon = IosSymbols.Pin, onClick = { onPinClick(); showMenu = false }))
+                add(IosMenuItem(label = "Like", onClick = { onReactionClick("👍"); showMenu = false }))
+                add(IosMenuItem(label = "Heart", onClick = { onReactionClick("❤️"); showMenu = false }))
+                add(IosMenuItem(label = "Fire", onClick = { onReactionClick("🔥"); showMenu = false }))
+                add(IosMenuItem(label = "Delete", isDestructive = true, icon = IosSymbols.Trash, onClick = { onDeleteClick(); showMenu = false }))
             }
             IosPullDownMenu(
                 expanded = showMenu,
@@ -622,7 +632,7 @@ fun MessageBubble(
                             .shadow(1.dp, RoundedCornerShape(12.dp))
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (isDark) Color(0xFF2C2C2E) else Color.White)
-                            .clickable { onReactionLongClick(r.emoji) }
+                            .clickable { onReactionClick(r.emoji) }
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1788,4 +1798,23 @@ private fun EncryptedGlyphDownload(tint: Color, modifier: Modifier = Modifier) {
             cap
         )
     }
+}
+
+data class ParsedTaskChecklist(val title: String, val items: List<ChecklistItem>)
+
+fun parseTaskChecklistFromText(text: String, id: String): ParsedTaskChecklist? {
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (lines.isEmpty()) return null
+    val first = lines.first()
+    if (!first.contains("Daftar Tugas", ignoreCase = true)) return null
+    val titleRaw = first.substringAfter(":", first).trim()
+    val title = titleRaw.removePrefix("🗒").removePrefix("☑️").removePrefix("✅").trim().ifBlank { "Daftar Tugas" }
+    val items = lines.drop(1).mapIndexedNotNull { idx, line ->
+        val m = Regex("^\\[([ xX])\\]\\s*(.+)$").find(line) ?: return@mapIndexedNotNull null
+        val done = m.groupValues[1].trim().lowercase() == "x"
+        val txt = m.groupValues[2].trim()
+        if (txt.isBlank()) null else ChecklistItem(id = "t${idx + 1}", text = txt, isDone = done)
+    }
+    if (items.isEmpty()) return null
+    return ParsedTaskChecklist(title = title, items = items)
 }

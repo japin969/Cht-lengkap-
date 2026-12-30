@@ -1797,6 +1797,8 @@ class ChatRepository(
             topicId = (data["topicId"] as? String)?.takeIf { it.isNotBlank() } ?: "general",
             checklistTitle = (data["checklistTitle"] as? String)?.takeIf { it.isNotBlank() },
             checklistItems = parseChecklistItemsFromRaw(data["checklistItems"]),
+            reactions = parseReactionsFromRaw(data["reactions"]),
+            pinned = (data["pinned"] as? Boolean) ?: false,
             allowOthersToToggle = (data["allowOthersToToggle"] as? Boolean) ?: true,
             voiceDurationMillis = (data["voiceDurationMillis"] as? Number)?.toLong(),
             voiceWaveform = parseVoiceWaveformFromRaw(data["voiceWaveform"])
@@ -1821,6 +1823,16 @@ class ChatRepository(
         fun buildVoiceNoteSummaryText(durationMillis: Long): String {
             val compact = com.jayra.app.util.AudioWaveTrimmer.formatCompactDurationMillis(durationMillis)
             return "🎤 [Voice Note $compact]"
+        }
+
+        fun parseReactionsFromRaw(raw: Any?): List<Reaction> {
+            val map = raw as? Map<*, *> ?: return emptyList()
+            val currentUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+            return map.mapNotNull { (k, v) ->
+                val emoji = k as? String ?: return@mapNotNull null
+                val ids = (v as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+                Reaction(emoji = emoji, count = ids.size, userReacted = currentUid in ids, userIds = ids)
+            }
         }
 
         fun parseChecklistItemsFromRaw(raw: Any?): List<ChecklistItem> {
@@ -1892,12 +1904,50 @@ class ChatRepository(
     }
 
     suspend fun addReaction(chatId: String, messageId: String, emoji: String) {
-        scope.launch {
+        val db = firestore ?: return
+        val msgRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        withContext(Dispatchers.IO) {
             try {
-                if (firestore != null) {
-                    // Placeholder: reaksi tidak disimpan Room pada iterasi ini.
+                val snap = Tasks.await(msgRef.get())
+                val raw = snap.get("reactions") as? Map<*, *> ?: emptyMap<Any, Any>()
+                val currentUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+                val map = linkedMapOf<String, MutableList<String>>()
+                raw.forEach { (k, v) ->
+                    val e = k as? String ?: return@forEach
+                    val ids = (v as? List<*>)?.mapNotNull { it as? String }?.toMutableList() ?: mutableListOf()
+                    map[e] = ids
                 }
-            } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
+                val ids = map.getOrPut(emoji) { mutableListOf() }
+                if (currentUid in ids) ids.remove(currentUid) else ids.add(currentUid)
+                if (ids.isEmpty()) map.remove(emoji)
+                Tasks.await(msgRef.update("reactions", map))
+            } catch (e: Exception) {
+                Log.e("FirebaseError", e.message ?: e.toString(), e)
+            }
+        }
+    }
+
+    suspend fun editMessage(chatId: String, messageId: String, newText: String) {
+        val db = firestore ?: return
+        val msgRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        withContext(Dispatchers.IO) {
+            try {
+                Tasks.await(msgRef.update("cipherText", newText))
+            } catch (e: Exception) {
+                Log.e("FirebaseError", e.message ?: e.toString(), e)
+            }
+        }
+    }
+
+    suspend fun pinMessage(chatId: String, messageId: String, pinned: Boolean) {
+        val db = firestore ?: return
+        val msgRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        withContext(Dispatchers.IO) {
+            try {
+                Tasks.await(msgRef.update("pinned", pinned))
+            } catch (e: Exception) {
+                Log.e("FirebaseError", e.message ?: e.toString(), e)
+            }
         }
     }
 

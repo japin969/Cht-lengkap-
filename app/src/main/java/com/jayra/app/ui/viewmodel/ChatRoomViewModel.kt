@@ -496,6 +496,28 @@ class ChatRoomViewModel @JvmOverloads constructor(
         }
     }
 
+    fun onEditMessage(message: Message) {
+        if (currentChatId.isBlank()) return
+        viewModelScope.launch {
+            try {
+                chatRepository.editMessage(currentChatId, message.id, message.text)
+            } catch (e: Exception) {
+                _sendError.value = e.message ?: "Gagal mengedit pesan"
+            }
+        }
+    }
+
+    fun onPinMessage(message: Message) {
+        if (currentChatId.isBlank()) return
+        viewModelScope.launch {
+            try {
+                chatRepository.pinMessage(currentChatId, message.id, true)
+            } catch (e: Exception) {
+                _sendError.value = e.message ?: "Gagal menyematkan pesan"
+            }
+        }
+    }
+
     fun onReaction(messageId: String, emoji: String) {
         viewModelScope.launch {
             try { chatRepository.addReaction(currentChatId, messageId, emoji) } catch (_: Exception) {}
