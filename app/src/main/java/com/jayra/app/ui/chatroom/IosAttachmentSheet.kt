@@ -91,7 +91,7 @@ fun IosAttachmentSheet(
             IosAttachItem(IosAttachIcon.AUDIO, Color(0xFFFF375F), "Audio & Musik", "MP3, M4A, WAV • Maks " + EncryptedMediaHelper.formatFileSize(EncryptedMediaHelper.maxBytesForType("audio")), onPickAudio),
             IosAttachItem(IosAttachIcon.VOICE, Color(0xFFFF9F0A), "Pesan Suara (VN)", null, onVoiceNote),
             IosAttachItem(IosAttachIcon.POLL, Color(0xFF32ADE6), "Poling", null, onPoll),
-            IosAttachItem(IosAttachIcon.CHECKLIST, Color(0xFFBF5AF2), "Tugas", null, onChecklist),
+            IosAttachItem(IosAttachIcon.CHECKLIST, Color(0xFF34C759), "Tugas", null, onChecklist),
             IosAttachItem(IosAttachIcon.CONTACT, Color(0xFF8E8E93), "Kontak", null, onContact)
         )
     }
@@ -212,7 +212,7 @@ private fun IosAttachmentRow(
     }
     val titleColor = if (isDark) Color.White else Color.Black
     val subColor = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
-    val chevronColor = if (isDark) Color(0xFF48484A) else Color(0xFFC7C7CC)
+    val chevronColor = Color(0xFF636366)
 
     Row(
         modifier = Modifier
@@ -246,8 +246,8 @@ private fun IosAttachmentRow(
                 style = TextStyle(
                     fontFamily = IosSfPro,
                     color = titleColor,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.3).sp
                 ),
                 maxLines = 1
@@ -259,7 +259,7 @@ private fun IosAttachmentRow(
                     style = TextStyle(
                         fontFamily = IosSfPro,
                         color = subColor,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Normal,
                         letterSpacing = (-0.1).sp
                     ),

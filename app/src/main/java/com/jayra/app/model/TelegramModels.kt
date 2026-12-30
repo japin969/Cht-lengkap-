@@ -102,6 +102,7 @@ data class Message(
     val replyToSender: String? = null,
     val reactions: List<Reaction> = emptyList(),
     val pinned: Boolean = false,
+    val edited: Boolean = false,
     val forwardedFrom: String? = null,
     val topicId: String = "general",
     val checklistTitle: String? = null,

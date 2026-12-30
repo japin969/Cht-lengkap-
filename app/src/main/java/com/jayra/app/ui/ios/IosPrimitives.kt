@@ -617,9 +617,10 @@ fun IosPullDownMenu(
 
     val density = LocalDensity.current
     val offsetYPx = with(density) { offsetY.roundToPx() }
-    val menuBg = IosColors.elevatedSurface
-    val menuBorder = IosColors.hairlineBorder
-    val dividerColor = if (IosColors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val isDarkMenu = IosColors.isDark
+    val menuBg = if (isDarkMenu) Color(0xFF1C1C1E).copy(alpha = 0.95f) else Color(0xFFFFFFFF).copy(alpha = 0.95f)
+    val menuBorder = if (isDarkMenu) Color(0xFF3A3A3C) else Color(0xFFC6C6C8)
+    val dividerColor = if (isDarkMenu) Color(0xFF3A3A3C) else Color(0xFFC6C6C8)
     val origin = if (alignment == Alignment.TopStart || alignment == Alignment.BottomStart) {
         TransformOrigin(0f, 0f)
     } else {
@@ -648,9 +649,9 @@ fun IosPullDownMenu(
             Column(
                 modifier = Modifier
                     .width(menuWidth)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(menuBg)
-                    .border(0.5.dp, menuBorder, RoundedCornerShape(14.dp))
+                    .border(0.5.dp, menuBorder, RoundedCornerShape(18.dp))
             ) {
                 items.forEachIndexed { index, item ->
                     val interaction = remember { MutableInteractionSource() }
@@ -664,7 +665,7 @@ fun IosPullDownMenu(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(50.dp)
                             .background(rowHighlight)
                             .clickable(
                                 interactionSource = interaction,

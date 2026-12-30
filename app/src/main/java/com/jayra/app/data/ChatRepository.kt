@@ -1799,6 +1799,7 @@ class ChatRepository(
             checklistItems = parseChecklistItemsFromRaw(data["checklistItems"]),
             reactions = parseReactionsFromRaw(data["reactions"]),
             pinned = (data["pinned"] as? Boolean) ?: false,
+            edited = (data["edited"] as? Boolean) ?: false,
             allowOthersToToggle = (data["allowOthersToToggle"] as? Boolean) ?: true,
             voiceDurationMillis = (data["voiceDurationMillis"] as? Number)?.toLong(),
             voiceWaveform = parseVoiceWaveformFromRaw(data["voiceWaveform"])
@@ -1932,7 +1933,12 @@ class ChatRepository(
         val msgRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
         withContext(Dispatchers.IO) {
             try {
-                Tasks.await(msgRef.update("cipherText", newText))
+                Tasks.await(msgRef.update(
+                    mapOf(
+                        "cipherText" to newText,
+                        "edited" to true
+                    )
+                ))
             } catch (e: Exception) {
                 Log.e("FirebaseError", e.message ?: e.toString(), e)
             }
@@ -1952,13 +1958,25 @@ class ChatRepository(
     }
 
     suspend fun deleteMessage(chatId: String, messageId: String) {
-        scope.launch {
+        val resolvedChatId = resolveCanonicalChatId(chatId)
+        val uid = currentUserId
+        val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
+        val isOwner = entity?.senderId == uid
+        if (isOwner && firestore != null) {
             try {
-                if (firestore != null) {
-                    firestore.collection("chats").document(chatId)
-                        .collection("messages").document(messageId).delete()
+                withContext(Dispatchers.IO) {
+                    Tasks.await(
+                        firestore.collection("chats").document(resolvedChatId)
+                            .collection("messages").document(messageId).delete()
+                    )
                 }
-            } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) }
+            } catch (e: Exception) {
+                Log.e("FirebaseError", e.message ?: e.toString(), e)
+            }
+        }
+        // Delete for me (and fallback when not owner / no permission): remove locally.
+        withContext(Dispatchers.IO) {
+            runCatching { messageDao.deleteMessage(resolvedChatId, messageId) }
         }
     }
 

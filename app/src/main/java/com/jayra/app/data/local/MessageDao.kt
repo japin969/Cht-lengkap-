@@ -39,6 +39,9 @@ interface MessageDao {
     )
     suspend fun getFailedMessages(): List<MessageEntity>
 
+    @Query("DELETE FROM messages WHERE chatId = :chatId AND id = :messageId")
+    suspend fun deleteMessage(chatId: String, messageId: String)
+
     @Query("DELETE FROM messages WHERE chatId = :chatId")
     suspend fun deleteMessagesForChat(chatId: String)
 }

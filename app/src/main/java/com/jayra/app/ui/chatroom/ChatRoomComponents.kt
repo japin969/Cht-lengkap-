@@ -558,6 +558,10 @@ fun MessageBubble(
                         IosIcon(painterResource(R.drawable.ic_pending_clock), "Timer", tint = secondary, modifier = Modifier.size(11.dp))
                         Spacer(Modifier.width(3.dp))
                     }
+                    if (message.edited) {
+                        IosText("diedit", fontSize = 12.sp, color = secondary)
+                        Spacer(Modifier.width(4.dp))
+                    }
                     IosText(message.timestamp, fontSize = 13.sp, color = secondary)
                     if (isOutgoing) {
                         Spacer(Modifier.width(4.dp))
@@ -721,6 +725,9 @@ fun ChatInputBar(
     onSend: () -> Unit,
     replyTo: Message?,
     onCancelReply: () -> Unit,
+    editingMessage: Message? = null,
+    onCancelEdit: () -> Unit = {},
+    onSaveEdit: () -> Unit = {},
     onAttachClick: () -> Unit = {},
     showVoiceButton: Boolean = false,
     isVoiceRecording: Boolean = false,
@@ -748,8 +755,58 @@ fun ChatInputBar(
             .background(if (isDark) Color(0xFF000000) else Color(0xFFF7F7FA))
             .padding(top = 4.dp, bottom = 6.dp)
     ) {
+        // Edit mode banner
+        if (editingMessage != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(32.dp)
+                        .background(Color(0xFF0A84FF))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    IosText(
+                        text = "Edit pesan",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0A84FF)
+                    )
+                    IosText(
+                        text = "Ketuk simpan untuk memperbarui",
+                        fontSize = 12.sp,
+                        color = JayraSubtext,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = onCancelEdit
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosIcon(
+                        imageVector = CupertinoIcons.Default.Xmark,
+                        contentDescription = "Batal edit",
+                        tint = JayraSubtext,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
         // Reply bar banner
-        if (replyTo != null) {
+        if (replyTo != null && editingMessage == null) {
             val replyPreviewAnnotated = remember(replyTo.text) {
                 MarkdownParser.parse(replyTo.text)
             }
@@ -829,6 +886,9 @@ fun ChatInputBar(
     onSend: () -> Unit,
     replyTo: Message?,
     onCancelReply: () -> Unit,
+    editingMessage: Message? = null,
+    onCancelEdit: () -> Unit = {},
+    onSaveEdit: () -> Unit = {},
     onAttachClick: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
     modifier: Modifier = Modifier
@@ -865,6 +925,9 @@ fun ChatInputBar(
         onSend = onSend,
         replyTo = replyTo,
         onCancelReply = onCancelReply,
+        editingMessage = editingMessage,
+        onCancelEdit = onCancelEdit,
+        onSaveEdit = onSaveEdit,
         onAttachClick = onAttachClick,
         config = config,
         modifier = modifier

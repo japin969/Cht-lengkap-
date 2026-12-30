@@ -12,6 +12,7 @@ import com.jayra.app.di.AppModule
 import com.jayra.app.model.Chat
 import com.jayra.app.model.ChatRoomUiState
 import com.jayra.app.security.EncryptedMediaHelper
+import com.jayra.app.ui.chatroom.parseTaskChecklistFromText
 import com.jayra.app.security.MediaUploadResult
 import com.jayra.app.model.ChatTopic
 import com.jayra.app.model.Contact
@@ -87,6 +88,9 @@ class ChatRoomViewModel @JvmOverloads constructor(
 
     private val _isUploadingMedia = MutableStateFlow(false)
     val isUploadingMedia: StateFlow<Boolean> = _isUploadingMedia.asStateFlow()
+
+    private val _editingMessage = MutableStateFlow<Message?>(null)
+    val editingMessage: StateFlow<Message?> = _editingMessage.asStateFlow()
 
     private val _uploadStage = MutableStateFlow("Menyiapkan...")
     val uploadStage: StateFlow<String> = _uploadStage.asStateFlow()
@@ -498,9 +502,24 @@ class ChatRoomViewModel @JvmOverloads constructor(
 
     fun onEditMessage(message: Message) {
         if (currentChatId.isBlank()) return
+        _editingMessage.value = message
+        _editorValue.value = TextFieldValue(message.text)
+    }
+
+    fun cancelEditMessage() {
+        _editingMessage.value = null
+        _editorValue.value = TextFieldValue("")
+    }
+
+    fun saveEditMessage() {
+        val message = _editingMessage.value ?: return
+        val newText = _editorValue.value.text.trim()
+        if (newText.isBlank()) return
         viewModelScope.launch {
             try {
-                chatRepository.editMessage(currentChatId, message.id, message.text)
+                chatRepository.editMessage(currentChatId, message.id, newText)
+                _editingMessage.value = null
+                _editorValue.value = TextFieldValue("")
             } catch (e: Exception) {
                 _sendError.value = e.message ?: "Gagal mengedit pesan"
             }
@@ -509,9 +528,10 @@ class ChatRoomViewModel @JvmOverloads constructor(
 
     fun onPinMessage(message: Message) {
         if (currentChatId.isBlank()) return
+        val newPinned = !message.pinned
         viewModelScope.launch {
             try {
-                chatRepository.pinMessage(currentChatId, message.id, true)
+                chatRepository.pinMessage(currentChatId, message.id, newPinned)
             } catch (e: Exception) {
                 _sendError.value = e.message ?: "Gagal menyematkan pesan"
             }
@@ -527,7 +547,21 @@ class ChatRoomViewModel @JvmOverloads constructor(
     fun onToggleChecklistItem(messageId: String, itemId: String) {
         if (currentChatId.isBlank()) return
         viewModelScope.launch {
-            chatRepository.toggleChecklistItem(currentChatId, messageId, itemId)
+            try {
+                val msg = allMessagesForChat.firstOrNull { it.id == messageId }
+                val baseItems = if (!msg?.checklistItems.isNullOrEmpty()) {
+                    msg!!.checklistItems
+                } else {
+                    parseTaskChecklistFromText(msg?.text.orEmpty(), messageId)?.items.orEmpty()
+                }
+                if (baseItems.isEmpty()) return@launch
+                val toggled = baseItems.map { item ->
+                    if (item.id == itemId) item.copy(isDone = !item.isDone) else item
+                }
+                chatRepository.toggleChecklistItem(currentChatId, messageId, itemId, toggled)
+            } catch (e: Exception) {
+                _sendError.value = e.message ?: "Gagal memperbarui tugas"
+            }
         }
     }
 

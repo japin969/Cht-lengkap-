@@ -137,6 +137,7 @@ fun ChatRoomScreen(
         }
     }
     val editorValue by viewModel.editorValue.collectAsStateWithLifecycle()
+    val editingMessage by viewModel.editingMessage.collectAsStateWithLifecycle()
     val editorConfig by viewModel.editorConfig.collectAsStateWithLifecycle()
     val currentChat by viewModel.currentChat.collectAsStateWithLifecycle()
     val topics by viewModel.topics.collectAsStateWithLifecycle()
@@ -168,6 +169,9 @@ fun ChatRoomScreen(
         onDelete = viewModel::onDelete,
         onEditMessage = viewModel::onEditMessage,
         onPinMessage = viewModel::onPinMessage,
+        editingMessage = editingMessage,
+        onCancelEdit = viewModel::cancelEditMessage,
+        onSaveEdit = viewModel::saveEditMessage,
         onNavigateToCreatePoll = onNavigateToCreatePoll,
         onNavigateToCreateChecklist = onNavigateToCreateChecklist,
         onNavigateToVoiceTrimmer = onNavigateToVoiceTrimmer,
@@ -212,6 +216,9 @@ fun ChatRoomContent(
     onToggleChecklistItem: (String, String) -> Unit = { _, _ -> },
     onEditMessage: (com.jayra.app.model.Message) -> Unit = {},
     onPinMessage: (com.jayra.app.model.Message) -> Unit = {},
+    editingMessage: com.jayra.app.model.Message? = null,
+    onCancelEdit: () -> Unit = {},
+    onSaveEdit: () -> Unit = {},
     onNavigateToCreatePoll: (String) -> Unit = {},
     onNavigateToCreateChecklist: (String) -> Unit = {},
     onNavigateToVoiceTrimmer: (String) -> Unit = {},
@@ -881,6 +888,33 @@ fun ChatRoomContent(
                             DateSeparator(dateText = "Today")
                         }
 
+                        val pinnedMsg = (uiState as? com.jayra.app.model.ChatRoomUiState.Success)?.messages?.firstOrNull { it.pinned }
+                        if (pinnedMsg != null) {
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA))
+                                        .clickable { onPinMessage(pinnedMsg) }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    BasicText(
+                                        text = "Pesan disematkan",
+                                        style = TextStyle(color = if (isDark) Color.White else Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    BasicText(
+                                        text = pinnedMsg.text.take(40),
+                                        style = TextStyle(color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73), fontSize = 13.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                         items(
                             items = uiState.messages,
                             key = { it.id },
@@ -1076,7 +1110,10 @@ fun ChatRoomContent(
                     val text = activeEditorValue.text
                     val pending = pendingMediaUri
                     val pendingType = pendingMediaType
-                    if (pending != null && pendingType != null) {
+                    if (editingMessage != null) {
+                        handleEditorChange(TextFieldValue(""))
+                        onSaveEdit()
+                    } else if (pending != null && pendingType != null) {
                         pendingMediaUri = null
                         pendingMediaType = null
                         handleEditorChange(TextFieldValue(""))
@@ -1094,6 +1131,9 @@ fun ChatRoomContent(
                 },
                 replyTo = replyToMsg,
                 onCancelReply = { onReply(null) },
+                editingMessage = editingMessage,
+                onCancelEdit = onCancelEdit,
+                onSaveEdit = onSaveEdit,
                 onAttachClick = { showAttachmentSheet = true },
                 showVoiceButton = onSendVoiceNote != null,
                 isVoiceRecording = isVoiceRecording,
