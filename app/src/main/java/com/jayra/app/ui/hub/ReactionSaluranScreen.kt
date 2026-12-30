@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
@@ -80,6 +82,70 @@ private fun Modifier.iosNoRippleClick(
     return this
         .alpha(if (!enabled) 0.45f else if (pressed) pressedAlpha else 1f)
         .clickable(enabled = enabled, interactionSource = src, indication = null, onClick = onClick)
+}
+
+@Composable
+private fun ReactionCard(
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF))
+            .border(0.5.dp, if (isDark) Color(0xFF3A3A3C) else Color(0xFFC6C6C8), RoundedCornerShape(22.dp)),
+        content = content
+    )
+}
+
+@Composable
+private fun ReactionHairline(isDark: Boolean, startPadding: Dp = 16.dp) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = startPadding)
+            .height(0.5.dp)
+            .background(Color(0xFF3A3A3C))
+    )
+}
+
+@Composable
+private fun ReactionPillButton(
+    text: String,
+    isDark: Boolean,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val bg = if (enabled) (if (pressed) Color(0xFF0A84FF).copy(alpha = 0.82f) else Color(0xFF0A84FF)) else Color(0xFF2C2C2E)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .clip(RoundedCornerShape(25.dp))
+            .background(bg)
+            .alpha(if (enabled || loading) 1f else 0.75f)
+            .clickable(enabled = enabled && !loading, interactionSource = interactionSource, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (loading) {
+            IosActivityIndicator(color = Color.White, modifier = Modifier.size(20.dp))
+        } else {
+            BasicText(
+                text = text,
+                style = TextStyle(
+                    fontFamily = IosSfPro,
+                    color = if (enabled) Color.White else IosUiColors.secondaryLabel(isDark),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
+    }
 }
 
 @Composable
@@ -178,7 +244,7 @@ fun ReactionSaluranScreen(
                 ) {
                     // Profil Aktif
                     IosSectionHeader(text = "Profil Aktif", isDark = isDark)
-                    IosGroupedCard(isDark = isDark) {
+                    ReactionCard(isDark = isDark) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -246,7 +312,7 @@ fun ReactionSaluranScreen(
 
                     // Status & Kuota Live Server (API-Cloud)
                     IosSectionHeader(text = "Server API-Cloud", isDark = isDark)
-                    IosGroupedCard(isDark = isDark) {
+                    ReactionCard(isDark = isDark) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -285,7 +351,7 @@ fun ReactionSaluranScreen(
                                 )
                             }
                         }
-                        IosHairline(isDark = isDark, startPadding = 16.dp)
+                        ReactionHairline(isDark = isDark, startPadding = 16.dp)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -366,7 +432,7 @@ fun ReactionSaluranScreen(
                                 }
                         )
                     }
-                    IosGroupedCard(isDark = isDark) {
+                    ReactionCard(isDark = isDark) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             IosTextField(
                                 value = linkInput,
@@ -418,7 +484,7 @@ fun ReactionSaluranScreen(
                             modifier = Modifier.padding(end = 16.dp, bottom = 6.dp)
                         )
                     }
-                    IosGroupedCard(isDark = isDark) {
+                    ReactionCard(isDark = isDark) {
                         IosTextField(
                             value = emojiInput,
                             onValueChange = viewModel::onEmojiChange,
@@ -431,7 +497,7 @@ fun ReactionSaluranScreen(
 
                     Spacer(Modifier.height(20.dp))
 
-                    IosPrimaryButton(
+                    ReactionPillButton(
                         text = when {
                             cooldownSec > 0L -> "Jeda ${cooldownSec}d"
                             quota.remaining == 0 -> "Kuota Habis"
@@ -450,7 +516,7 @@ fun ReactionSaluranScreen(
                     if (isSubmitting || lastResult != null) {
                         Spacer(Modifier.height(22.dp))
                         IosSectionHeader(text = "Hasil", isDark = isDark)
-                        IosGroupedCard(isDark = isDark) {
+                        ReactionCard(isDark = isDark) {
                             if (isSubmitting) {
                                 Row(
                                     modifier = Modifier
@@ -503,7 +569,7 @@ fun ReactionSaluranScreen(
                                     BasicText(res.message, style = TextStyle(fontFamily = IosSfPro, color = labelPrimary, fontSize = 14.sp))
                                 }
                                 if (res.rawJson.isNotBlank()) {
-                                    IosHairline(isDark = isDark, startPadding = 16.dp)
+                                    ReactionHairline(isDark = isDark, startPadding = 16.dp)
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()

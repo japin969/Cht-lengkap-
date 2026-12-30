@@ -245,6 +245,8 @@ fun ChatRoomContent(
     var localIsUploadingMedia by remember { mutableStateOf(false) }
     var localUploadStage by remember { mutableStateOf("Menyiapkan...") }
     var localUploadPercent by remember { mutableStateOf(-1) }
+    var pendingMediaUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingMediaType by remember { mutableStateOf<String?>(null) }
     val isUploadingMedia = chatViewModel?.isUploadingMedia?.let { it.collectAsStateWithLifecycle().value } ?: localIsUploadingMedia
     val uploadStage = chatViewModel?.uploadStage?.let { it.collectAsStateWithLifecycle().value } ?: localUploadStage
     val uploadPercent = chatViewModel?.uploadPercent?.let { it.collectAsStateWithLifecycle().value } ?: localUploadPercent
@@ -401,46 +403,54 @@ fun ChatRoomContent(
             }
             showIosToast(msg, true)
         } else {
-            if (chatViewModel != null) {
-                chatViewModel.uploadMedia(context, uri, mediaType) { result ->
-                    when (result) {
-                        is com.jayra.app.security.MediaUploadResult.Success -> onSendMessage(result.payloadJson)
-                        is com.jayra.app.security.MediaUploadResult.Error -> {
-                            showIosToast(result.message, true)
-                        }
+            // Preview sebelum kirim: simpan media pending, tampilkan preview dengan tombol X.
+            pendingMediaUri = uri
+            pendingMediaType = mediaType
+            showAttachmentSheet = false
+            showIosMediaPicker = false
+        }
+    }
+    val sendPendingMedia: (android.net.Uri, String) -> Unit = { uri, mediaType ->
+        if (chatViewModel != null) {
+            chatViewModel.uploadMedia(context, uri, mediaType) { result ->
+                when (result) {
+                    is com.jayra.app.security.MediaUploadResult.Success -> onSendMessage(result.payloadJson)
+                    is com.jayra.app.security.MediaUploadResult.Error -> {
+                        showIosToast(result.message, true)
                     }
                 }
-            } else {
-                scope.launch {
-                    localIsUploadingMedia = true
-                    localUploadStage = "Menyiapkan..."
-                    localUploadPercent = 0
-                    val result = try {
-                        EncryptedMediaHelper.encryptAndUploadAttachmentWithResult(
-                            context = context,
-                            uri = uri,
-                            type = mediaType,
-                            onProgress = { stage, pct ->
-                                mainHandler.post {
-                                    localUploadStage = stage
-                                    localUploadPercent = pct
-                                }
+            }
+        } else {
+            scope.launch {
+                localIsUploadingMedia = true
+                localUploadStage = "Menyiapkan..."
+                localUploadPercent = 0
+                val result = try {
+                    EncryptedMediaHelper.encryptAndUploadAttachmentWithResult(
+                        context = context,
+                        uri = uri,
+                        type = mediaType,
+                        onProgress = { stage, pct ->
+                            mainHandler.post {
+                                localUploadStage = stage
+                                localUploadPercent = pct
                             }
-                        )
-                    } finally {
-                        localIsUploadingMedia = false
-                        localUploadPercent = -1
-                    }
-                    when (result) {
-                        is com.jayra.app.security.MediaUploadResult.Success -> onSendMessage(result.payloadJson)
-                        is com.jayra.app.security.MediaUploadResult.Error -> {
-                            showIosToast(result.message, true)
                         }
+                    )
+                } finally {
+                    localIsUploadingMedia = false
+                    localUploadPercent = -1
+                }
+                when (result) {
+                    is com.jayra.app.security.MediaUploadResult.Success -> onSendMessage(result.payloadJson)
+                    is com.jayra.app.security.MediaUploadResult.Error -> {
+                        showIosToast(result.message, true)
                     }
                 }
             }
         }
     }
+
     val mediaPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: android.net.Uri? ->
@@ -971,14 +981,103 @@ fun ChatRoomContent(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                ChatInputBar(
+                Column {
+                    val pendingUri = pendingMediaUri
+                    if (pendingUri != null) {
+                        val pendingType = pendingMediaType.orEmpty()
+                        val pendingName = remember(pendingUri) {
+                            runCatching {
+                                context.contentResolver.query(
+                                    pendingUri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+                                )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                            }.getOrNull() ?: "media"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (pendingType == "image" || pendingType == "video") {
+                                coil.compose.AsyncImage(
+                                    model = pendingUri,
+                                    contentDescription = pendingType,
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    BasicText(
+                                        text = if (pendingType == "audio") "VN" else "FILE",
+                                        style = TextStyle(color = if (isDark) Color.White else Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                BasicText(
+                                    text = pendingName,
+                                    style = TextStyle(color = if (isDark) Color.White else Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                BasicText(
+                                    text = when (pendingType) {
+                                        "image" -> "Foto"
+                                        "video" -> "Video"
+                                        "audio" -> "Voice Note / Audio"
+                                        else -> "Dokumen"
+                                    },
+                                    style = TextStyle(color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73), fontSize = 12.sp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA))
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            pendingMediaUri = null
+                                            pendingMediaType = null
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                BasicText(
+                                    text = "×",
+                                    style = TextStyle(color = if (isDark) Color.White else Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                    }
+                    ChatInputBar(
                 editorValue = activeEditorValue,
                 onEditorValueChange = handleEditorChange,
                 onApplyFormat = handleApplyFormat,
                 onSend = {
                     val text = activeEditorValue.text
-                    handleEditorChange(TextFieldValue(""))
-                    onSendMessage(text)
+                    val pending = pendingMediaUri
+                    val pendingType = pendingMediaType
+                    if (pending != null && pendingType != null) {
+                        pendingMediaUri = null
+                        pendingMediaType = null
+                        handleEditorChange(TextFieldValue(""))
+                        sendPendingMedia(pending, pendingType)
+                        if (text.isNotBlank()) onSendMessage(text)
+                    } else {
+                        handleEditorChange(TextFieldValue(""))
+                        onSendMessage(text)
+                    }
                     scope.launch {
                         listState.animateScrollToItem(
                             ((uiState as? ChatRoomUiState.Success)?.messages?.size ?: 1)
@@ -1005,6 +1104,7 @@ fun ChatRoomContent(
                 onVoiceLock = { isVoiceLocked = true },
                 config = editorConfig
             )
+                }
             }
 
     }

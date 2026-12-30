@@ -6,6 +6,8 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -314,6 +316,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
                     }
                     var chunkIndex = 0
                     while (pendingLen > 0) {
+                        currentCoroutineContext().ensureActive()
                         totalRead += pendingLen
                         if (totalRead > maxBytes) {
                             return@withContext MediaUploadResult.Error(
@@ -348,6 +351,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
                 }
             }
 
+            currentCoroutineContext().ensureActive()
             val (directUrl, uploadErr) = uploadEncryptedFile(encTmpFile, onProgress)
             if (directUrl.isNullOrBlank()) {
                 return@withContext MediaUploadResult.Error(uploadErr ?: "Upload gagal di semua server")

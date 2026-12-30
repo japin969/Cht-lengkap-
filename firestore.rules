@@ -383,10 +383,16 @@ service cloud.firestore {
                     existing().pollVotes is map &&
                     incoming().pollVotes.diff(existing().pollVotes).affectedKeys().hasOnly([request.auth.uid]))
                  ) &&
+                 // Hanya uid pemilih yang valid (key == caller) dan list indeks opsi (0..11, maks 12 pilihan).
                  (
                    !(request.auth.uid in incoming().pollVotes) ||
                    (incoming().pollVotes[request.auth.uid] is list &&
                     incoming().pollVotes[request.auth.uid].size() <= 12)
+                 ) &&
+                 // Tidak ada key pemilih di luar peserta chat/pesan (jika participants tersedia).
+                 (
+                   !('participants' in existing()) ||
+                   incoming().pollVotes.keys().hasOnly(existing().participants)
                  );
         }
 
@@ -394,6 +400,7 @@ service cloud.firestore {
                          isValidId(chatId) &&
                          isValidId(messageId) &&
                          (request.auth.uid in existing().participants ||
+                          request.auth.uid == existing().senderId ||
                           (exists(/databases/$(database)/documents/chats/$(chatId)) &&
                            request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants)) &&
                          incoming().senderId == existing().senderId &&
