@@ -10,6 +10,7 @@ import com.jayra.app.data.ChatRepository
 import com.jayra.app.data.ContactRepository
 import com.jayra.app.di.AppModule
 import com.jayra.app.model.Chat
+import com.jayra.app.model.ChatRoomUiState
 import com.jayra.app.security.EncryptedMediaHelper
 import com.jayra.app.security.MediaUploadResult
 import com.jayra.app.model.ChatTopic

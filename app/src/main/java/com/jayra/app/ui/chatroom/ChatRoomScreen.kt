@@ -245,9 +245,9 @@ fun ChatRoomContent(
     var localIsUploadingMedia by remember { mutableStateOf(false) }
     var localUploadStage by remember { mutableStateOf("Menyiapkan...") }
     var localUploadPercent by remember { mutableStateOf(-1) }
-    val isUploadingMedia = chatViewModel?.isUploadingMedia?.collectAsStateWithLifecycle()?.value ?: localIsUploadingMedia
-    val uploadStage = chatViewModel?.uploadStage?.collectAsStateWithLifecycle()?.value ?: localUploadStage
-    val uploadPercent = chatViewModel?.uploadPercent?.collectAsStateWithLifecycle()?.value ?: localUploadPercent
+    val isUploadingMedia = chatViewModel?.isUploadingMedia?.let { it.collectAsStateWithLifecycle().value } ?: localIsUploadingMedia
+    val uploadStage = chatViewModel?.uploadStage?.let { it.collectAsStateWithLifecycle().value } ?: localUploadStage
+    val uploadPercent = chatViewModel?.uploadPercent?.let { it.collectAsStateWithLifecycle().value } ?: localUploadPercent
     var iosToastText by remember { mutableStateOf<String?>(null) }
     var iosToastError by remember { mutableStateOf(false) }
     val showIosToast: (String, Boolean) -> Unit = { msg, err ->
