@@ -790,7 +790,8 @@ class ChatRepository(
         val clearedAt = clearedAtFor(resolvedChatId)
         val olderMessages = documents.mapNotNull { doc ->
             if ("$resolvedChatId:${doc.id}" in _deletedIds) return@mapNotNull null
-            val docTs = doc.getTimestamp("timestamp")?.toDate()?.time ?: 0L
+            val rawTs = doc.data["timestamp"] as? com.google.firebase.Timestamp
+            val docTs = rawTs?.toDate()?.time ?: 0L
             if (clearedAt > 0L && docTs > 0L && docTs <= clearedAt) return@mapNotNull null
             val parsed = parseMessageDocument(resolvedChatId, doc) ?: return@mapNotNull null
             val existingLocal = messageDao.getMessageById(resolvedChatId, doc.id)
@@ -1572,7 +1573,8 @@ class ChatRepository(
         val newIncomingIds = mutableListOf<String>()
         val msgs = docs.mapNotNull { doc ->
             if ("$chatId:${doc.id}" in _deletedIds) return@mapNotNull null
-            val docTs = doc.getTimestamp("timestamp")?.toDate()?.time ?: 0L
+            val rawTs = doc.data["timestamp"] as? com.google.firebase.Timestamp
+            val docTs = rawTs?.toDate()?.time ?: 0L
             if (clearedAt > 0L && docTs > 0L && docTs <= clearedAt) return@mapNotNull null
             val parsed = parseMessageDocument(chatId, doc) ?: return@mapNotNull null
             val existingLocal = messageDao.getMessageById(chatId, doc.id)
