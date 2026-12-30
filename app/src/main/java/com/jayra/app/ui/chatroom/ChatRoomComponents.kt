@@ -3,6 +3,7 @@ import com.jayra.app.ui.ios.IosText
 import com.jayra.app.ui.ios.IosPullDownMenu
 import com.jayra.app.ui.ios.IosMenuItem
 import com.jayra.app.ui.ios.IosIcon
+import com.jayra.app.ui.ios.IosGlyphIcon
 import com.jayra.app.ui.ios.IosSymbols
 
 import com.jayra.app.ui.ios.IosUiColors
