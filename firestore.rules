@@ -393,7 +393,9 @@ service cloud.firestore {
         allow update: if isSignedIn() &&
                          isValidId(chatId) &&
                          isValidId(messageId) &&
-                         request.auth.uid in existing().participants &&
+                         (request.auth.uid in existing().participants ||
+                          (exists(/databases/$(database)/documents/chats/$(chatId)) &&
+                           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants)) &&
                          incoming().senderId == existing().senderId &&
                          incoming().cipherText == existing().cipherText &&
                          incoming().timestamp == existing().timestamp &&

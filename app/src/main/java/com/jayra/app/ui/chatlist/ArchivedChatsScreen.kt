@@ -64,6 +64,7 @@ import com.jayra.app.ui.ios.IosActionSheet
 import com.jayra.app.ui.ios.IosActionSheetItemData
 import com.jayra.app.ui.ios.IosAlertDialog
 import com.jayra.app.ui.ios.IosBannerData
+import com.jayra.app.security.EncryptedMediaHelper
 import com.jayra.app.ui.ios.IosColors
 import com.jayra.app.ui.ios.IosDivider
 import com.jayra.app.ui.ios.IosIcon
@@ -469,7 +470,7 @@ private fun ArchivedSwipeRow(
                     Spacer(Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IosText(
-                            text = chat.lastMessage,
+                            text = EncryptedMediaHelper.formatMediaPreview(chat.lastMessage),
                             fontSize = 15.sp,
                             color = IosColors.secondaryLabel,
                             maxLines = 1,

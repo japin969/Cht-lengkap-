@@ -170,6 +170,7 @@ fun ChatRoomScreen(
         onNavigateToContact = onNavigateToContact,
         onForwardMessage = onForwardMessage,
         onSeedDemo = { viewModel.seedDemoMessages() },
+        chatViewModel = viewModel,
         onLoadOlderMessages = viewModel::loadOlderMessages,
         isLoadingOlderMessages = isLoadingOlderMessages,
         hasOlderMessages = hasOlderMessages,
@@ -187,6 +188,7 @@ fun ChatRoomScreen(
 fun ChatRoomContent(
     chatId: String,
     uiState: ChatRoomUiState,
+    chatViewModel: ChatRoomViewModel? = null,
     onBack: () -> Unit,
     onContactInfoClick: () -> Unit,
     onSendMessage: (String) -> Unit,
@@ -240,9 +242,12 @@ fun ChatRoomContent(
     var showTopMenu by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showIosMediaPicker by remember { mutableStateOf(false) }
-    var isUploadingMedia by remember { mutableStateOf(false) }
-    var uploadStage by remember { mutableStateOf("Menyiapkan...") }
-    var uploadPercent by remember { mutableStateOf(-1) }
+    var localIsUploadingMedia by remember { mutableStateOf(false) }
+    var localUploadStage by remember { mutableStateOf("Menyiapkan...") }
+    var localUploadPercent by remember { mutableStateOf(-1) }
+    val isUploadingMedia = chatViewModel?.isUploadingMedia?.collectAsStateWithLifecycle()?.value ?: localIsUploadingMedia
+    val uploadStage = chatViewModel?.uploadStage?.collectAsStateWithLifecycle()?.value ?: localUploadStage
+    val uploadPercent = chatViewModel?.uploadPercent?.collectAsStateWithLifecycle()?.value ?: localUploadPercent
     var iosToastText by remember { mutableStateOf<String?>(null) }
     var iosToastError by remember { mutableStateOf(false) }
     val showIosToast: (String, Boolean) -> Unit = { msg, err ->
@@ -396,30 +401,41 @@ fun ChatRoomContent(
             }
             showIosToast(msg, true)
         } else {
-            scope.launch {
-                isUploadingMedia = true
-                uploadStage = "Menyiapkan..."
-                uploadPercent = 0
-                val result = try {
-                    EncryptedMediaHelper.encryptAndUploadAttachmentWithResult(
-                        context = context,
-                        uri = uri,
-                        type = mediaType,
-                        onProgress = { stage, pct ->
-                            mainHandler.post {
-                                uploadStage = stage
-                                uploadPercent = pct
-                            }
+            if (chatViewModel != null) {
+                chatViewModel.uploadMedia(context, uri, mediaType) { result ->
+                    when (result) {
+                        is com.jayra.app.security.MediaUploadResult.Success -> onSendMessage(result.payloadJson)
+                        is com.jayra.app.security.MediaUploadResult.Error -> {
+                            showIosToast(result.message, true)
                         }
-                    )
-                } finally {
-                    isUploadingMedia = false
-                    uploadPercent = -1
+                    }
                 }
-                when (result) {
-                    is com.jayra.app.security.MediaUploadResult.Success -> onSendMessage(result.payloadJson)
-                    is com.jayra.app.security.MediaUploadResult.Error -> {
-                        showIosToast(result.message, true)
+            } else {
+                scope.launch {
+                    localIsUploadingMedia = true
+                    localUploadStage = "Menyiapkan..."
+                    localUploadPercent = 0
+                    val result = try {
+                        EncryptedMediaHelper.encryptAndUploadAttachmentWithResult(
+                            context = context,
+                            uri = uri,
+                            type = mediaType,
+                            onProgress = { stage, pct ->
+                                mainHandler.post {
+                                    localUploadStage = stage
+                                    localUploadPercent = pct
+                                }
+                            }
+                        )
+                    } finally {
+                        localIsUploadingMedia = false
+                        localUploadPercent = -1
+                    }
+                    when (result) {
+                        is com.jayra.app.security.MediaUploadResult.Success -> onSendMessage(result.payloadJson)
+                        is com.jayra.app.security.MediaUploadResult.Error -> {
+                            showIosToast(result.message, true)
+                        }
                     }
                 }
             }
@@ -1019,7 +1035,13 @@ fun ChatRoomContent(
         visible = isUploadingMedia,
         isDark = isDark,
         statusText = uploadStage,
-        progressPercent = uploadPercent
+        progressPercent = uploadPercent,
+        onCancel = {
+            chatViewModel?.cancelUpload()
+            localIsUploadingMedia = false
+            localUploadStage = "Menyiapkan..."
+            localUploadPercent = -1
+        }
     )
     com.jayra.app.ui.ios.IosToastBanner(
         message = iosToastText,

@@ -415,7 +415,8 @@ fun IosUploadOverlay(
     visible: Boolean,
     isDark: Boolean,
     statusText: String = "Mengenkripsi & mengirim...",
-    progressPercent: Int = -1
+    progressPercent: Int = -1,
+    onCancel: (() -> Unit)? = null
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -436,7 +437,7 @@ fun IosUploadOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(top = 12.dp),
+                .padding(top = 64.dp),
             contentAlignment = Alignment.TopCenter
         ) {
             Row(
@@ -487,6 +488,29 @@ fun IosUploadOverlay(
                                     .background(Color(0xFF0A84FF))
                             )
                         }
+                    }
+                }
+                if (onCancel != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f))
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClick = onCancel
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BasicText(
+                            text = "×",
+                            style = TextStyle(
+                                color = if (isDark) Color.White else Color.Black,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
                     }
                 }
             }

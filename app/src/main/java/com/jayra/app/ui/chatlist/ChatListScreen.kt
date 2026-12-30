@@ -90,6 +90,7 @@ import com.jayra.app.ui.ios.IosActionSheet
 import com.jayra.app.ui.ios.IosActionSheetItemData
 import com.jayra.app.ui.ios.IosAlertDialog
 import com.jayra.app.ui.ios.IosBannerData
+import com.jayra.app.security.EncryptedMediaHelper
 import com.jayra.app.ui.ios.IosColors
 import com.jayra.app.ui.ios.IosDialogTextField
 import com.jayra.app.ui.ios.IosDivider
@@ -1433,7 +1434,7 @@ fun ChatRowContent(
                         IosText("Anda: ", fontSize = 15.sp, color = IosColors.secondaryLabel)
                     }
                     IosText(
-                        text = if (chat.hasDraft) chat.draftText else chat.lastMessage,
+                        text = if (chat.hasDraft) chat.draftText else EncryptedMediaHelper.formatMediaPreview(chat.lastMessage),
                         fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

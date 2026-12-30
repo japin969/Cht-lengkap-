@@ -186,12 +186,14 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
     }
 
     fun formatMediaPreview(text: String): String {
-        val payload = parseMediaPayload(text) ?: return text
+        val payload = parseMediaPayload(text) ?: return if (text.trim().startsWith("{") && text.contains("\"jayra_media\"")) "Media" else text
         return when (payload.type.lowercase(Locale.US)) {
-            "audio", "voice", "vn" -> "Pesan suara"
+            "audio", "voice", "vn" -> "Voice Note"
             "image", "photo" -> "Foto"
             "video" -> "Video"
-            else -> payload.fileName?.takeIf { it.isNotBlank() } ?: "Dokumen"
+            "document", "file" -> "Dokumen"
+            "sticker" -> "Stiker"
+            else -> "Media"
         }
     }
 

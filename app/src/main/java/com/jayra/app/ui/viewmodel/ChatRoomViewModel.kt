@@ -1,6 +1,8 @@
 package com.jayra.app.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.net.Uri
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,7 +10,8 @@ import com.jayra.app.data.ChatRepository
 import com.jayra.app.data.ContactRepository
 import com.jayra.app.di.AppModule
 import com.jayra.app.model.Chat
-import com.jayra.app.model.ChatRoomUiState
+import com.jayra.app.security.EncryptedMediaHelper
+import com.jayra.app.security.MediaUploadResult
 import com.jayra.app.model.ChatTopic
 import com.jayra.app.model.Contact
 import com.jayra.app.model.Message
@@ -81,6 +84,16 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private val _selectedTopicId = MutableStateFlow(ChatTopic.GENERAL_TOPIC_ID)
     val selectedTopicId: StateFlow<String> = _selectedTopicId.asStateFlow()
 
+    private val _isUploadingMedia = MutableStateFlow(false)
+    val isUploadingMedia: StateFlow<Boolean> = _isUploadingMedia.asStateFlow()
+
+    private val _uploadStage = MutableStateFlow("Menyiapkan...")
+    val uploadStage: StateFlow<String> = _uploadStage.asStateFlow()
+
+    private val _uploadPercent = MutableStateFlow(-1)
+    val uploadPercent: StateFlow<Int> = _uploadPercent.asStateFlow()
+
+    private var uploadJob: Job? = null
     private var currentChatId: String = ""
     private var cachedContact: Contact? = null
     private var allMessagesForChat: List<Message> = emptyList()
@@ -510,6 +523,43 @@ class ChatRoomViewModel @JvmOverloads constructor(
     fun onRetry() {
         if (currentChatId.isNotEmpty()) {
             loadMessages(currentChatId)
+        }
+    }
+
+    fun cancelUpload() {
+        uploadJob?.cancel()
+        uploadJob = null
+        _isUploadingMedia.value = false
+        _uploadStage.value = "Menyiapkan..."
+        _uploadPercent.value = -1
+    }
+
+    fun uploadMedia(
+        context: Context,
+        uri: Uri,
+        mediaType: String,
+        onResult: (MediaUploadResult) -> Unit
+    ) {
+        uploadJob?.cancel()
+        uploadJob = viewModelScope.launch {
+            _isUploadingMedia.value = true
+            _uploadStage.value = "Menyiapkan..."
+            _uploadPercent.value = 0
+            val result = try {
+                EncryptedMediaHelper.encryptAndUploadAttachmentWithResult(
+                    context = context,
+                    uri = uri,
+                    type = mediaType,
+                    onProgress = { stage, pct ->
+                        _uploadStage.value = stage
+                        _uploadPercent.value = pct
+                    }
+                )
+            } finally {
+                _isUploadingMedia.value = false
+                _uploadPercent.value = -1
+            }
+            onResult(result)
         }
     }
 
