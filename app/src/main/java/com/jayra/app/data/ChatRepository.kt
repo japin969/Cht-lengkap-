@@ -2132,7 +2132,7 @@ class ChatRepository(
         chatId: String,
         doc: com.google.firebase.firestore.DocumentSnapshot
     ): Message? {
-        val data = doc.data
+        val data = doc.data ?: return null
         val cipherText = data["cipherText"] as? String ?: (data["text"] as? String ?: "")
         val iv = data["iv"] as? String ?: ""
         val senderId = data["senderId"] as? String ?: ""
