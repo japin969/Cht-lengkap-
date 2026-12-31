@@ -84,7 +84,7 @@ import com.jayra.app.ui.ios.IosSymbols
 import com.jayra.app.ui.ios.IosText
 import com.jayra.app.ui.ios.IosToggle
 import com.jayra.app.ui.ios.IosToastBanner
-import com.jayra.app.ui.ios.iosBounceClickable
+import com.jayra.app.ui.theme.iosBounceClickable
 import com.jayra.app.ui.theme.JayraTheme
 import com.jayra.app.ui.viewmodel.ContactInfoViewModel
 import kotlinx.coroutines.launch

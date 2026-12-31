@@ -50,7 +50,7 @@ import com.jayra.app.ui.ios.IosGlyphIcon
 import com.jayra.app.ui.ios.IosIcon
 import com.jayra.app.ui.ios.IosSfPro
 import com.jayra.app.ui.ios.IosSymbols
-import com.jayra.app.ui.ios.iosBounceClickable
+import com.jayra.app.ui.theme.iosBounceClickable
 import com.jayra.app.ui.theme.AppleEmojiFont
 import com.jayra.app.util.EmojiParser
 
