@@ -62,15 +62,14 @@ object MessageStarRepository {
                         Log.e("FirebaseError", error?.message ?: "starred listener failed")
                         return@addSnapshotListener
                     }
-                    val grouped = mutableMapOf<String, MutableSet<String>>()
-                    snapshot.documents.forEach { doc ->
-                        val chatId = doc.getString("chatId").orEmpty()
-                        val messageId = doc.getString("messageId")?.takeIf { it.isNotBlank() } ?: doc.id
-                        if (chatId.isNotBlank() && messageId.isNotBlank()) {
-                            grouped.getOrPut(chatId) { mutableSetOf() }.add(messageId)
+                    val grouped = com.jayra.app.model.StarLogic.group(
+                        snapshot.documents.mapNotNull { doc ->
+                            val chatId = doc.getString("chatId").orEmpty()
+                            val messageId = doc.getString("messageId")?.takeIf { it.isNotBlank() } ?: doc.id
+                            if (chatId.isNotBlank() && messageId.isNotBlank()) chatId to messageId else null
                         }
-                    }
-                    _stars.value = grouped.mapValues { it.value.toSet() }
+                    )
+                    _stars.value = grouped
                 }
         } catch (e: Exception) {
             Log.e("FirebaseError", e.message ?: e.toString(), e)
@@ -101,8 +100,7 @@ object MessageStarRepository {
     fun toggle(chatId: String, messageId: String): Boolean {
         if (chatId.isBlank() || messageId.isBlank()) return false
         val current = idsFor(chatId)
-        val nowStarred = !current.contains(messageId)
-        val next = if (nowStarred) current + messageId else current - messageId
+        val (next, nowStarred) = com.jayra.app.model.StarLogic.toggle(current, messageId)
         _stars.value = _stars.value + (chatId to next)
         prefs()?.edit()?.putString(key(chatId), next.joinToString(SEPARATOR))?.apply()
         val currentUid = uid()

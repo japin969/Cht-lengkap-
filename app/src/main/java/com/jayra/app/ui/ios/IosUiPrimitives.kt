@@ -579,6 +579,63 @@ fun IosActivityIndicator(
     }
 }
 
+/** Compact iOS snackbar with message + action in one tight row (no Material Snackbar). */
+@Composable
+fun IosUndoSnackbar(
+    visible: Boolean,
+    message: String,
+    actionLabel: String = "Urungkan",
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)) + slideInVertically(tween(200)) { it / 2 },
+        exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(10.dp, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xF01C1C1E))
+                .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BasicText(
+                text = message,
+                style = TextStyle(
+                    fontFamily = IosSfPro,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(4.dp))
+            BasicText(
+                text = actionLabel,
+                style = TextStyle(
+                    fontFamily = IosSfPro,
+                    color = Color(0xFF0A84FF),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                modifier = Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onAction
+                )
+            )
+        }
+    }
+}
+
 @Composable
 fun IosToastBanner(
     message: String?,

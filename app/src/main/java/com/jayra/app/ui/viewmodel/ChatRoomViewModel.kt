@@ -737,7 +737,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
                 if (!currentlyActive) {
                     val now = System.currentTimeMillis()
                     val activeCount = allMessagesForChat.count { it.id != message.id && it.isPinActive(now) }
-                    if (activeCount >= ChatRepository.MAX_PINNED_MESSAGES) {
+                    if (!com.jayra.app.model.PinLogic.canPinAnother(activeCount)) {
                         _pinAlert.value = "Anda dapat menyematkan maksimal ${ChatRepository.MAX_PINNED_MESSAGES} pesan di chat ini. Lepas salah satu sematan terlebih dahulu."
                         return@launch
                     }
@@ -788,15 +788,36 @@ class ChatRoomViewModel @JvmOverloads constructor(
         }
     }
 
-    fun onDelete(messageId: String) {
+    fun onDelete(messageId: String, forEveryone: Boolean = false) {
         if (currentChatId.isBlank()) return
         viewModelScope.launch {
             try {
-                chatRepository.deleteMessage(currentChatId, messageId)
+                chatRepository.deleteMessage(
+                    currentChatId,
+                    messageId,
+                    if (forEveryone) com.jayra.app.model.DeleteScope.FOR_EVERYONE else com.jayra.app.model.DeleteScope.FOR_ME
+                )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _sendError.value = e.message ?: "Gagal menghapus pesan"
+            }
+        }
+    }
+
+    fun onUndoDelete(messageId: String, forEveryone: Boolean = false) {
+        if (currentChatId.isBlank()) return
+        viewModelScope.launch {
+            try {
+                chatRepository.restoreMessage(
+                    currentChatId,
+                    messageId,
+                    if (forEveryone) com.jayra.app.model.DeleteScope.FOR_EVERYONE else com.jayra.app.model.DeleteScope.FOR_ME
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _sendError.value = e.message ?: "Gagal mengembalikan pesan"
             }
         }
     }

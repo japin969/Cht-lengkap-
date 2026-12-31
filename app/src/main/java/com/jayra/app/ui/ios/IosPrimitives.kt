@@ -239,8 +239,11 @@ fun IosText(
     tabular: Boolean = false,
     fontFamily: androidx.compose.ui.text.font.FontFamily = SFProFontFamily
 ) {
+    val renderedEmojiText = androidx.compose.runtime.remember(text) {
+        com.jayra.app.util.EmojiParser.parse(text)
+    }
     BasicText(
-        text = text,
+        text = renderedEmojiText,
         modifier = modifier,
         maxLines = maxLines,
         overflow = overflow,

@@ -75,10 +75,6 @@ class EditProfileViewModel(
             return
         }
 
-        if (trimmedUsername.length < 3) {
-            onError("Username minimal 3 karakter")
-            return
-        }
 
         viewModelScope.launch {
             val current = (_uiState.value as? EditProfileUiState.Success)?.user

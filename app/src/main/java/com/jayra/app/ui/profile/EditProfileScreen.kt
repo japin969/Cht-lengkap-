@@ -321,7 +321,8 @@ fun EditProfileContent(
 
                 OutlinedTextField(
                     value = username,
-                    onValueChange = onUsernameChange,
+                    onValueChange = {},
+                    enabled = false,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("edit_username_input"),
@@ -341,7 +342,7 @@ fun EditProfileContent(
                 )
 
                 Text(
-                    text = "Anda dapat memilih username di Jayra. Orang lain akan dapat menemukan Anda dengan username ini dan menghubungi Anda tanpa perlu mengetahui nomor telepon Anda.",
+                    text = "Username dan Jayra ID tidak dapat diubah. Nama tampilan tetap dapat diedit kapan saja.",
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = JayraSubtext,

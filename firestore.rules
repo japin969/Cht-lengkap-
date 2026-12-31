@@ -538,6 +538,31 @@ service cloud.firestore {
                              (!('recipientVaultCipher' in incoming()) || (incoming().recipientVaultCipher is string && incoming().recipientVaultCipher.size() >= 1 && incoming().recipientVaultCipher.size() <= 16384)) &&
                              (!('recipientVaultIv' in incoming()) || (incoming().recipientVaultIv is string && incoming().recipientVaultIv.size() >= 1 && incoming().recipientVaultIv.size() <= 256)) &&
                              (!('recipientVaultEphemeralPub' in incoming()) || (incoming().recipientVaultEphemeralPub is string && incoming().recipientVaultEphemeralPub.size() >= 1 && incoming().recipientVaultEphemeralPub.size() <= 512))
+                           ) ||
+                           (
+                             // Delete for me / delete for everyone tombstones. Only the
+                             // caller's own uid key may change in deletedFor; only the
+                             // sender may flip deletedForEveryone.
+                             (
+                               (request.auth.uid in existing().participants || existing().senderId == request.auth.uid) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['deletedFor']) &&
+                               incoming().deletedFor is map &&
+                               incoming().deletedFor.size() <= 100 &&
+                               incoming().deletedFor[request.auth.uid] is bool &&
+                               (
+                                 (!('deletedFor' in existing()) &&
+                                  incoming().deletedFor.keys().hasOnly([request.auth.uid])) ||
+                                 ('deletedFor' in existing() &&
+                                  existing().deletedFor is map &&
+                                  incoming().deletedFor.diff(existing().deletedFor).affectedKeys().hasOnly([request.auth.uid]))
+                               )
+                             ) ||
+                             (
+                               existing().senderId == request.auth.uid &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['deletedForEveryone', 'deletedAt']) &&
+                               incoming().deletedForEveryone is bool &&
+                               (!('deletedAt' in incoming()) || (incoming().deletedAt is int && incoming().deletedAt >= 0))
+                             )
                            )
                          );
 

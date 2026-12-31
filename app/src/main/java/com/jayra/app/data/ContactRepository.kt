@@ -113,6 +113,32 @@ class ContactRepository(
     fun getContacts(): Flow<List<User>> = callbackFlow {
         val uid = auth?.currentUser?.uid
         if (firestore != null && !uid.isNullOrBlank()) {
+            // Realtime profile listeners keep contact names/bios in sync with
+            // edits made on the other user's device (no stale contact cache).
+            val profileListeners = mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration>()
+            fun updateContactFromProfile(contactId: String, profile: Map<String, Any?>) {
+                val newName = (profile["name"] as? String)?.trim().orEmpty()
+                    .ifBlank { (profile["username"] as? String)?.trim().orEmpty() }
+                val newAvatar = (profile["avatarUrl"] as? String).orEmpty()
+                val newBio = (profile["bio"] as? String).orEmpty()
+                if (newName.isBlank() && newAvatar.isBlank() && newBio.isBlank()) return
+                val updated = _userContacts.value.map { user ->
+                    if (user.id != contactId) user else user.copy(
+                        name = newName.ifBlank { user.name },
+                        avatarUrl = newAvatar.ifBlank { user.avatarUrl },
+                        bio = newBio.ifBlank { user.bio }
+                    )
+                }
+                _userContacts.value = updated
+                trySend(updated)
+                updateContactState(contactId) {
+                    it.copy(
+                        name = newName.ifBlank { it.name },
+                        avatarUrl = newAvatar.ifBlank { it.avatarUrl },
+                        bio = newBio.ifBlank { it.bio }
+                    )
+                }
+            }
             val listener = firestore.collection("users")
                 .document(uid)
                 .collection("contacts")
@@ -128,8 +154,24 @@ class ContactRepository(
                     }
                     _userContacts.value = remote
                     trySend(remote)
+                    val db = firestore ?: return@addSnapshotListener
+                    remote.forEach { contact ->
+                        val cid = contact.id
+                        if (cid.isNotBlank() && cid != uid && !profileListeners.containsKey(cid)) {
+                            val reg = db.collection("users").document(cid)
+                                .addSnapshotListener { userSnap, userErr ->
+                                    if (userErr != null || userSnap == null || !userSnap.exists()) return@addSnapshotListener
+                                    updateContactFromProfile(cid, userSnap.data.orEmpty())
+                                }
+                            if (reg != null) profileListeners[cid] = reg
+                        }
+                    }
                 }
-            awaitClose { listener.remove() }
+            awaitClose {
+                listener.remove()
+                profileListeners.values.forEach { runCatching { it.remove() } }
+                profileListeners.clear()
+            }
         } else {
             val job = launch {
                 _userContacts.collect { list -> trySend(list) }

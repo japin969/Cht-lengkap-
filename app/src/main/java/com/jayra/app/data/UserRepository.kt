@@ -395,7 +395,9 @@ class UserRepository(
     fun getAppTheme(): Flow<String> = _appTheme.asStateFlow()
 
     suspend fun updateProfile(name: String, bio: String, username: String) {
-        val cleanUsername = username.trim().removePrefix("@").lowercase().take(64)
+        // Username (and Jayra ID) are immutable once set; only name + bio are editable.
+        val cleanUsername = _currentUser.value.username.trim().removePrefix("@").lowercase().take(64)
+            .ifBlank { username.trim().removePrefix("@").lowercase().take(64) }
         val cleanName = name.trim().ifBlank { cleanUsername }.take(100)
         val cleanBio = bio.trim().take(300)
         _currentUser.update {
@@ -417,7 +419,6 @@ class UserRepository(
                     mapOf(
                         "name" to cleanName,
                         "bio" to cleanBio,
-                        "username" to cleanUsername,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )

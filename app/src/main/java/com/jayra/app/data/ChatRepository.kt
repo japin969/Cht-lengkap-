@@ -9,6 +9,8 @@ import com.jayra.app.data.local.MessageEntity
 import com.jayra.app.model.ChecklistItem
 import com.jayra.app.model.Chat
 import com.jayra.app.model.ChatPolicy
+import com.jayra.app.model.DeleteLogic
+import com.jayra.app.model.DeleteScope
 import com.jayra.app.model.Message
 import com.jayra.app.model.MessageStatus
 import com.jayra.app.model.MessageType
@@ -81,6 +83,8 @@ class ChatRepository(
 
     /** "chatId:messageId" deleted locally ("delete for me") so snapshots do not bring them back. */
     private val _deletedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Local snapshot of rows removed for delete/undo so Undo restores instantly. */
+    private val pendingDeletedEntities = ConcurrentHashMap<String, MessageEntity>()
     private val oldestMessageCursor = mutableMapOf<String, QueryDocumentSnapshot>()
     private val exhaustedMessageHistory = mutableSetOf<String>()
     private val sendMutexes = ConcurrentHashMap<String, Mutex>()
@@ -669,6 +673,23 @@ class ChatRepository(
                                 chatSnapshotCache[chat.id] = chat.copy(otherUserName = name, name = name)
                             }
                         }
+                        // Also refresh the cached participantProfiles on DM chat docs so
+                        // other screens reading the chat doc get the new name.
+                        val myUid = chatSyncUid ?: return@launch
+                        runCatching {
+                            val chatIds = chatSnapshotCache.values
+                                .filter { !it.isGroup && (it.otherUserId == peerId || it.id.contains(peerId)) }
+                                .map { it.id }
+                            for (chatId in chatIds) {
+                                Tasks.await(
+                                    db.collection("chats").document(chatId)
+                                        .set(
+                                            mapOf("participantProfiles" to mapOf(peerId to mapOf("name" to name))),
+                                            SetOptions.merge()
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
         } catch (_: Exception) {
@@ -778,14 +799,17 @@ class ChatRepository(
                         val participantNames = data["participantNames"] as? Map<*, *>
                         fun usableName(value: String?): String? =
                             value?.takeIf { it.isNotBlank() && it != uid && it != otherId }
-                        var otherName = listOfNotNull(
-                            usableName(otherProfile?.get("name") as? String),
-                            usableName(otherProfile?.get("username") as? String),
-                            usableName(participantNames?.get(otherId) as? String),
-                            usableName(partnerNameCache[otherId]),
-                            usableName(existing?.otherUserName),
-                            if (isGroup) (data["name"] as? String)?.takeIf { it.isNotBlank() } else null
-                        ).firstOrNull() ?: ""
+                        // The live users/{peer} listener (partnerNameCache) is the freshest source;
+                        // participantProfiles in old chat docs can lag behind a display-name edit.
+                        var otherName = com.jayra.app.model.DisplayNameLogic.resolveChatName(
+                            cachedProfileName = usableName(partnerNameCache[otherId]),
+                            participantProfileName = usableName(otherProfile?.get("name") as? String),
+                            participantUsername = usableName(otherProfile?.get("username") as? String),
+                            existingName = usableName(participantNames?.get(otherId) as? String)
+                                ?: usableName(existing?.otherUserName)
+                        ).ifBlank {
+                            if (isGroup) (data["name"] as? String).orEmpty() else ""
+                        }
                         var avatar = (otherProfile?.get("avatarUrl") as? String)
                             ?.takeIf { it.isNotBlank() }
                             ?: (if (isGroup) (data["avatarUrl"] as? String)?.takeIf { it.isNotBlank() } else null)
@@ -1055,6 +1079,16 @@ class ChatRepository(
         val clearedAt = clearedAtFor(resolvedChatId)
         val olderMessages = documents.mapNotNull { doc ->
             if ("$resolvedChatId:${doc.id}" in _deletedIds) return@mapNotNull null
+            val olderData = doc.data
+            if (DeleteLogic.shouldHideForUser(
+                    (olderData["deletedForEveryone"] as? Boolean) == true,
+                    DeleteLogic.parseDeletedFor(olderData["deletedFor"]),
+                    currentUserId
+                )
+            ) {
+                runCatching { messageDao.deleteMessage(resolvedChatId, doc.id) }
+                return@mapNotNull null
+            }
             val rawTs = doc.data["timestamp"] as? com.google.firebase.Timestamp
             val docTs = rawTs?.toDate()?.time ?: 0L
             if (clearedAt > 0L && docTs > 0L && docTs <= clearedAt) return@mapNotNull null
@@ -1851,14 +1885,33 @@ class ChatRepository(
 
     private suspend fun processSnapshotMessages(
         chatId: String,
-        docs: List<QueryDocumentSnapshot>
+        docs: List<QueryDocumentSnapshot>,
+        removedIds: List<String> = emptyList()
     ): List<Message> = chatSyncMutexes.getOrPut(chatId) { Mutex() }.withLock {
         val uid = currentUserId
         val isRoomOpen = activeOpenChatId == chatId
         val clearedAt = clearedAtFor(chatId)
         val newIncomingIds = mutableListOf<String>()
+        // Hard-deleted on another device: drop the stale local row too.
+        for (removedId in removedIds) {
+            if ("$chatId:$removedId" !in _deletedIds) {
+                runCatching { messageDao.deleteMessage(chatId, removedId) }
+            }
+        }
         val msgs = docs.mapNotNull { doc ->
             if ("$chatId:${doc.id}" in _deletedIds) return@mapNotNull null
+            val rawData = doc.data
+            if (DeleteLogic.shouldHideForUser(
+                    (rawData["deletedForEveryone"] as? Boolean) == true,
+                    DeleteLogic.parseDeletedFor(rawData["deletedFor"]),
+                    uid
+                )
+            ) {
+                // Delete for me / delete for everyone tombstone is persisted in Firestore,
+                // so it survives reinstall and syncs to both devices.
+                runCatching { messageDao.deleteMessage(chatId, doc.id) }
+                return@mapNotNull null
+            }
             val rawTs = doc.data["timestamp"] as? com.google.firebase.Timestamp
             val docTs = rawTs?.toDate()?.time ?: 0L
             if (clearedAt > 0L && docTs > 0L && docTs <= clearedAt) return@mapNotNull null
@@ -2014,7 +2067,10 @@ class ChatRepository(
                 }
                 scope.launch(Dispatchers.IO) {
                     try {
-                        val sorted = processSnapshotMessages(chatId, docs)
+                        val removedIds = snapshot.documentChanges
+                            .filter { it.type == com.google.firebase.firestore.DocumentChange.Type.REMOVED }
+                            .map { it.document.id }
+                        val sorted = processSnapshotMessages(chatId, docs, removedIds)
                         trySend(sorted)
                     } catch (e: Exception) {
                         Log.e("FirebaseError", e.message ?: e.toString(), e)
@@ -2576,35 +2632,130 @@ class ChatRepository(
     }
 
     suspend fun deleteMessage(chatId: String, messageId: String) {
+        deleteMessage(chatId, messageId, DeleteScope.FOR_ME)
+    }
+
+    /**
+     * Deletes a message with a Firestore tombstone so both devices (and a
+     * reinstall) stay consistent:
+     *  - [DeleteScope.FOR_ME]: sets `deletedFor.<uid> = true` on the message doc.
+     *  - [DeleteScope.FOR_EVERYONE] (sender only): sets `deletedForEveryone = true`.
+     * Undo via [restoreMessage] flips the same field back and restores local row.
+     */
+    suspend fun deleteMessage(chatId: String, messageId: String, scope: DeleteScope) {
         val resolvedChatId = resolveCanonicalChatId(chatId)
         val uid = currentUserId
         val entity = withContext(Dispatchers.IO) { messageDao.getMessageById(resolvedChatId, messageId) }
         val isOwner = entity?.senderId == uid
-        var remoteDeniedMessage: String? = null
-        if (isOwner && firestore != null) {
+        val effectiveScope = if (scope == DeleteScope.FOR_EVERYONE && isOwner) {
+            DeleteScope.FOR_EVERYONE
+        } else {
+            DeleteScope.FOR_ME
+        }
+        val db = firestore
+        if (db != null && auth?.currentUser != null) {
+            val msgRef = db.collection("chats").document(resolvedChatId)
+                .collection("messages").document(messageId)
             try {
                 withContext(Dispatchers.IO) {
-                    Tasks.await(
-                        firestore.collection("chats").document(resolvedChatId)
-                            .collection("messages").document(messageId).delete()
-                    )
+                    if (effectiveScope == DeleteScope.FOR_EVERYONE) {
+                        Tasks.await(
+                            msgRef.update(
+                                mapOf(
+                                    "deletedForEveryone" to true,
+                                    "deletedAt" to System.currentTimeMillis()
+                                )
+                            )
+                        )
+                    } else {
+                        Tasks.await(msgRef.update(com.google.firebase.firestore.FieldPath.of("deletedFor", uid), true))
+                    }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                val denied = e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                    e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
                 Log.e("FirebaseError", e.message ?: e.toString(), e)
-                if (denied) {
-                    remoteDeniedMessage = "Tidak dapat menghapus pesan untuk semua orang. Pesan dihapus hanya di perangkat ini."
+                if (effectiveScope == DeleteScope.FOR_EVERYONE) {
+                    val denied = e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    error(
+                        if (denied) "Tidak dapat menghapus pesan untuk semua orang."
+                        else "Gagal menghapus pesan untuk semua orang. Coba lagi."
+                    )
                 }
+                // FOR_ME keeps working offline/denied; Firestore sync retries are best-effort.
             }
         }
-        // Delete for me (and fallback when not owner / no permission): remove locally.
-        _deletedIds.add("$resolvedChatId:$messageId")
+        val key = "$resolvedChatId:$messageId"
+        _deletedIds.add(key)
+        if (entity != null) pendingDeletedEntities[key] = entity
         withContext(Dispatchers.IO) {
             runCatching { messageDao.deleteMessage(resolvedChatId, messageId) }
         }
-        if (remoteDeniedMessage != null) error(remoteDeniedMessage!!)
+    }
+
+    /** Reverses [deleteMessage]: clears the Firestore tombstone and restores the row. */
+    suspend fun restoreMessage(chatId: String, messageId: String, scope: DeleteScope) {
+        val resolvedChatId = resolveCanonicalChatId(chatId)
+        val uid = currentUserId
+        val key = "$resolvedChatId:$messageId"
+        val entity = pendingDeletedEntities[key]
+        val isOwner = entity?.senderId == uid
+        val effectiveScope = if (scope == DeleteScope.FOR_EVERYONE && isOwner) {
+            DeleteScope.FOR_EVERYONE
+        } else {
+            DeleteScope.FOR_ME
+        }
+        val db = firestore
+        if (db != null && auth?.currentUser != null) {
+            val msgRef = db.collection("chats").document(resolvedChatId)
+                .collection("messages").document(messageId)
+            try {
+                withContext(Dispatchers.IO) {
+                    if (effectiveScope == DeleteScope.FOR_EVERYONE) {
+                        Tasks.await(
+                            msgRef.update(
+                                mapOf(
+                                    "deletedForEveryone" to false,
+                                    "deletedAt" to 0L
+                                )
+                            )
+                        )
+                    } else {
+                        Tasks.await(msgRef.update(com.google.firebase.firestore.FieldPath.of("deletedFor", uid), false))
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.e("FirebaseError", e.message ?: e.toString(), e)
+            }
+        }
+        _deletedIds.remove(key)
+        pendingDeletedEntities.remove(key)
+        if (entity != null) {
+            withContext(Dispatchers.IO) {
+                runCatching { messageDao.insertMessage(entity) }
+            }
+        } else {
+            // Fallback: let the Firestore snapshot re-insert the restored doc.
+            val snap = db?.let { dbRef ->
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        Tasks.await(
+                            dbRef.collection("chats").document(resolvedChatId)
+                                .collection("messages").document(messageId).get()
+                        )
+                    }
+                }.getOrNull()
+            }
+            if (snap != null && snap.exists()) {
+                val parsed = parseMessageDocument(resolvedChatId, snap)
+                if (parsed != null) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { messageDao.insertMessage(toMessageEntity(parsed)) }
+                    }
+                }
+            }
+        }
     }
 
     fun seedDummyChatsIfEmpty() {

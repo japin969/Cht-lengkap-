@@ -137,13 +137,18 @@ fun RichTextEditor(
     onVoiceLock: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
     hasPendingAttachment: Boolean = false,
+    transparent: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = IosColors.isDark
-    val containerBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
-    val pillBg = if (isDark) Color(0xFF1C1C1E) else Color.White
+    val containerBg = if (transparent) Color.Transparent else if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    val pillBg = if (transparent) {
+        if (isDark) Color(0xD91C1C1E) else Color(0xE6FFFFFF)
+    } else if (isDark) Color(0xFF1C1C1E) else Color.White
     val pillBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
-    val bubbleTint = if (isDark) Color(0xFF1C1C1E) else Color.White
+    val bubbleTint = if (transparent) {
+        if (isDark) Color(0xD91C1C1E) else Color(0xE6FFFFFF)
+    } else if (isDark) Color(0xFF1C1C1E) else Color.White
     val accentBlue = IosColors.blue
     var messageLineCount by remember { mutableStateOf(1) }
     val showDynamicTools = value.text.isNotBlank() && messageLineCount > 2

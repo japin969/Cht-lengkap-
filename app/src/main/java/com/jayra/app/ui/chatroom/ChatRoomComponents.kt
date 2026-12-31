@@ -639,6 +639,22 @@ fun MessageBubble(
 
                 // #16 Time + #17/#18 status
                 Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (isStarred) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .testTag("star_indicator_${message.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            IosIcon(
+                                imageVector = IosSymbols.StarFill,
+                                contentDescription = "Pesan berbintang",
+                                tint = Color(0xFFFFC107),
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(3.dp))
+                    }
                     if (message.disappearingSeconds != null) {
                         IosIcon(painterResource(R.drawable.ic_pending_clock), "Timer", tint = secondary, modifier = Modifier.size(11.dp))
                         Spacer(Modifier.width(3.dp))
@@ -1056,6 +1072,7 @@ fun ChatInputBar(
     onVoiceLock: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
     hasPendingAttachment: Boolean = false,
+    transparent: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
@@ -1071,10 +1088,12 @@ fun ChatInputBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(if (isDark) Color(0xFF000000) else Color(0xFFF7F7FA))
+            .background(if (transparent) Color.Transparent else if (isDark) Color(0xFF000000) else Color(0xFFF7F7FA))
             .padding(top = 4.dp, bottom = 6.dp)
     ) {
-        val barCardBg = if (isDark) Color(0xFF1C1C1E) else Color.White
+        val barCardBg = if (transparent) {
+            if (isDark) Color(0xD91C1C1E) else Color(0xE6FFFFFF)
+        } else if (isDark) Color(0xFF1C1C1E) else Color.White
         val barHairline = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
         val barAccent = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
         // Compact iOS edit bar: pencil + label + excerpt + small X + save check.
@@ -1229,7 +1248,8 @@ fun ChatInputBar(
             onVoiceFinish = onVoiceFinish,
             onVoiceLock = onVoiceLock,
             config = config,
-            hasPendingAttachment = hasPendingAttachment
+            hasPendingAttachment = hasPendingAttachment,
+            transparent = transparent
         )
     }
 }
@@ -1248,6 +1268,7 @@ fun ChatInputBar(
     onAiClick: () -> Unit = {},
     config: RichTextEditorConfig = RichTextEditorConfig(),
     hasPendingAttachment: Boolean = false,
+    transparent: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var localFieldValue by remember {
@@ -1289,6 +1310,7 @@ fun ChatInputBar(
         onAiClick = onAiClick,
         config = config,
         hasPendingAttachment = hasPendingAttachment,
+        transparent = transparent,
         modifier = modifier
     )
 }

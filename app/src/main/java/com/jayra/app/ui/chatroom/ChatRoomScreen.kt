@@ -203,6 +203,7 @@ fun ChatRoomScreen(
         onToggleChecklistItem = viewModel::onToggleChecklistItem,
         onReply = viewModel::onReply,
         onDelete = viewModel::onDelete,
+        onUndoDelete = viewModel::onUndoDelete,
         onEditMessage = viewModel::onEditMessage,
         onPinMessage = { msg, hours -> viewModel.onPinMessage(msg, hours) },
         onClearChat = viewModel::clearChat,
@@ -257,7 +258,8 @@ fun ChatRoomContent(
     onRetrySend: (String) -> Unit = {},
     onReaction: (String, String) -> Unit,
     onReply: (Message?) -> Unit,
-    onDelete: (String) -> Unit,
+    onDelete: (String, Boolean) -> Unit,
+    onUndoDelete: (String, Boolean) -> Unit = { _, _ -> },
     currentChat: Chat? = null,
     topics: List<ChatTopic> = ChatTopic.DEFAULT_TOPICS,
     selectedTopicId: String = ChatTopic.GENERAL_TOPIC_ID,
@@ -302,7 +304,6 @@ fun ChatRoomContent(
     val scope = rememberCoroutineScope()
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA)
-    val headerForeground = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
     val contactPrefs by remember(chatId) {
         com.jayra.app.di.AppModule.contactRepository.observeContact(chatId)
     }.collectAsState(initial = Contact(id = chatId))
@@ -318,6 +319,8 @@ fun ChatRoomContent(
         val w = contactPrefs.wallpaper
         if (w.startsWith("/") || w.startsWith("file:")) w.removePrefix("file://") else null
     }
+    val overWallpaper = customWallpaperPath != null
+    val headerForeground = if (overWallpaper) Color.White else if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
     DisposableEffect(screenCaptureBlocker) {
         val activity = context.findActivitySafe()
         if (activity != null) {
@@ -350,6 +353,15 @@ fun ChatRoomContent(
     var showTopMenu by remember { mutableStateOf(false) }
     var showE2EESheet by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var deleteConfirmTarget by remember { mutableStateOf<Message?>(null) }
+    var undoDeleteState by remember { mutableStateOf<Pair<Message, Boolean>?>(null) }
+    LaunchedEffect(undoDeleteState) {
+        val current = undoDeleteState
+        if (current != null) {
+            kotlinx.coroutines.delay(5000L)
+            if (undoDeleteState == current) undoDeleteState = null
+        }
+    }
     var pinDurationTarget by remember { mutableStateOf<Message?>(null) }
     var showMediaSheet by remember { mutableStateOf(false) }
     var mediaSheetTab by remember { mutableStateOf(0) }
@@ -743,16 +755,38 @@ fun ChatRoomContent(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(chatBg)
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(chatBg)) {
+        if (customWallpaperPath != null) {
+            AsyncImage(
+                model = java.io.File(customWallpaperPath),
+                contentDescription = "Wallpaper",
+                contentScale = if (contactPrefs.wallpaperFit) ContentScale.Crop else ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+        ) {
             val iosBlue = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isDark) Color(0xFF0E0E11).copy(alpha = 0.96f) else topBarBg.copy(alpha = 0.96f))
+                    .background(
+                        if (overWallpaper) {
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.42f),
+                                    Color.Black.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                )
+                            )
+                        } else {
+                            androidx.compose.ui.graphics.SolidColor(
+                                Color(if (isDark) 0xFF0E0E11 else 0xFFF7F7FA).copy(alpha = 0.96f)
+                            )
+                        }
+                    )
                     .statusBarsPadding()
             ) {
                 Row(
@@ -774,7 +808,7 @@ fun ChatRoomContent(
                     IosIcon(
                         imageVector = CupertinoIcons.Default.ChevronBackward,
                         contentDescription = "Back",
-                        tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
+                        tint = if (overWallpaper) Color.White else if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -830,7 +864,7 @@ fun ChatRoomContent(
                         IosText(
                             text = contactStatus,
                             fontSize = 13.sp,
-                            color = if (contactStatus.contains("online", ignoreCase = true)) Color(0xFF34C759) else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                            color = if (contactStatus.contains("online", ignoreCase = true)) Color(0xFF34C759) else if (overWallpaper) Color.White.copy(alpha = 0.86f) else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -838,7 +872,7 @@ fun ChatRoomContent(
                 }
 
                 // Top-right overflow menu (iOS action popover)
-                val iosActionTint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+                val iosActionTint = if (overWallpaper) Color.White else if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
                 Box {
                     Box(modifier = Modifier.size(44.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { showTopMenu = true }, contentAlignment = Alignment.Center) {
                         IosIcon(
@@ -1100,16 +1134,8 @@ fun ChatRoomContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .background(chatBg)
+                .background(if (overWallpaper) Color.Transparent else chatBg)
         ) {
-            if (customWallpaperPath != null) {
-                AsyncImage(
-                    model = java.io.File(customWallpaperPath),
-                    contentDescription = "Wallpaper",
-                    contentScale = if (contactPrefs.wallpaperFit) ContentScale.Crop else ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
             when (uiState) {
                 is ChatRoomUiState.Loading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1231,7 +1257,7 @@ fun ChatRoomContent(
                                 isOutgoing = isOutgoing,
                                 onReactionClick = { emoji -> onReaction(msg.id, emoji) },
                                 onReplyClick = { onReply(msg) },
-                                onDeleteClick = { onDelete(msg.id) },
+                                onDeleteClick = { deleteConfirmTarget = msg },
                                 onEditClick = { onEditMessage(msg) },
                                 onPinClick = {
                                     if (msg.isPinActive()) onPinMessage(msg, 0L)
@@ -1585,6 +1611,7 @@ fun ChatRoomContent(
                         }
                     }
                     ChatInputBar(
+                transparent = overWallpaper,
                 editorValue = activeEditorValue,
                 onEditorValueChange = handleEditorChange,
                 onApplyFormat = handleApplyFormat,
@@ -1647,6 +1674,7 @@ fun ChatRoomContent(
             )
                 }
             }
+        }
 
     }
 
@@ -1805,6 +1833,64 @@ fun ChatRoomContent(
         },
         onDismiss = { showClearConfirm = false }
     )
+
+    // iOS delete confirmation: delete for me vs delete for everyone (sender only)
+    val deleteTarget = deleteConfirmTarget
+    if (deleteTarget != null) {
+        val options = com.jayra.app.model.DeleteLogic.options(deleteTarget.isMine)
+        val items = buildList {
+            if (com.jayra.app.model.DeleteScope.FOR_EVERYONE in options) {
+                add(
+                    com.jayra.app.ui.ios.IosActionSheetItemData(
+                        label = "Hapus untuk semua",
+                        isDestructive = true
+                    ) {
+                        deleteConfirmTarget = null
+                        onDelete(deleteTarget.id, true)
+                        undoDeleteState = deleteTarget to true
+                    }
+                )
+            }
+            if (com.jayra.app.model.DeleteScope.FOR_ME in options) {
+                add(
+                    com.jayra.app.ui.ios.IosActionSheetItemData(
+                        label = "Hapus untuk saya",
+                        isDestructive = true
+                    ) {
+                        deleteConfirmTarget = null
+                        onDelete(deleteTarget.id, false)
+                        undoDeleteState = deleteTarget to false
+                    }
+                )
+            }
+        }
+        com.jayra.app.ui.ios.IosActionSheet(
+            visible = true,
+            title = "Hapus pesan?",
+            subtitle = if (deleteTarget.isMine) "Pilih apakah pesan dihapus hanya untuk Anda atau untuk semua orang." else "Pesan ini akan dihapus hanya untuk Anda.",
+            items = items,
+            onDismiss = { deleteConfirmTarget = null }
+        )
+    }
+
+    val undoState = undoDeleteState
+    if (undoState != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 12.dp, bottom = 88.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            com.jayra.app.ui.ios.IosUndoSnackbar(
+                visible = true,
+                message = "Pesan dihapus",
+                onAction = {
+                    undoDeleteState = null
+                    onUndoDelete(undoState.first.id, undoState.second)
+                }
+            )
+        }
+    }
 
     // Max 4 pinned messages alert
     IosAlertDialog(
@@ -2064,7 +2150,7 @@ private fun ChatRoomLightPreview() {
                 onSendMessage = {},
                 onReaction = { _, _ -> },
                 onReply = {},
-                onDelete = {}
+                onDelete = { _, _ -> }
             )
         }
     }
@@ -2097,7 +2183,7 @@ private fun ChatRoomDarkPreview() {
                 onSendMessage = {},
                 onReaction = { _, _ -> },
                 onReply = {},
-                onDelete = {}
+                onDelete = { _, _ -> }
             )
         }
     }
@@ -2154,7 +2240,7 @@ private fun ChatRoomGroupTopicsLightPreview() {
                 onSendMessage = {},
                 onReaction = { _, _ -> },
                 onReply = {},
-                onDelete = {}
+                onDelete = { _, _ -> }
             )
         }
     }
@@ -2201,7 +2287,7 @@ private fun ChatRoomGroupTopicsDarkPreview() {
                 onSendMessage = {},
                 onReaction = { _, _ -> },
                 onReply = {},
-                onDelete = {}
+                onDelete = { _, _ -> }
             )
         }
     }
