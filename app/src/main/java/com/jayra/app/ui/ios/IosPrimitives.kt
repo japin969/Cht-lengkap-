@@ -1872,6 +1872,176 @@ object IosSymbols {
             lineTo(14.0f, 16.0f)
         }
     }
+
+    val Phone: ImageVector by lazy {
+        strokeVec("IosPhone", 1.8f) {
+            moveTo(6.8f, 3.6f)
+            lineTo(9.4f, 3.6f)
+            lineTo(10.7f, 8.4f)
+            lineTo(8.9f, 10.0f)
+            curveTo(9.8f, 12.2f, 11.8f, 14.2f, 14.0f, 15.1f)
+            lineTo(15.6f, 13.3f)
+            lineTo(20.4f, 14.6f)
+            lineTo(20.4f, 17.2f)
+            curveTo(20.4f, 19.1f, 18.8f, 20.5f, 16.9f, 20.2f)
+            curveTo(10.2f, 19.2f, 4.8f, 13.8f, 3.8f, 7.1f)
+            curveTo(3.5f, 5.2f, 4.9f, 3.6f, 6.8f, 3.6f)
+            close()
+        }
+    }
+
+    val Video: ImageVector by lazy {
+        strokeVec("IosVideo", 1.8f) {
+            moveTo(3.5f, 7.5f)
+            quadTo(3.5f, 6.0f, 5.0f, 6.0f)
+            lineTo(13.0f, 6.0f)
+            quadTo(14.5f, 6.0f, 14.5f, 7.5f)
+            lineTo(14.5f, 16.5f)
+            quadTo(14.5f, 18.0f, 13.0f, 18.0f)
+            lineTo(5.0f, 18.0f)
+            quadTo(3.5f, 18.0f, 3.5f, 16.5f)
+            close()
+            moveTo(14.5f, 10.2f)
+            lineTo(20.0f, 7.2f)
+            lineTo(20.0f, 16.8f)
+            lineTo(14.5f, 13.8f)
+            close()
+        }
+    }
+
+    val Cake: ImageVector by lazy {
+        strokeVec("IosCake", 1.7f) {
+            moveTo(4.0f, 20.0f)
+            lineTo(4.0f, 13.0f)
+            curveTo(4.0f, 11.6f, 5.1f, 10.8f, 6.5f, 10.8f)
+            lineTo(17.5f, 10.8f)
+            curveTo(18.9f, 10.8f, 20.0f, 11.6f, 20.0f, 13.0f)
+            lineTo(20.0f, 20.0f)
+            close()
+            moveTo(4.0f, 15.2f)
+            curveTo(5.2f, 16.4f, 6.6f, 16.4f, 7.8f, 15.2f)
+            curveTo(9.0f, 16.4f, 10.4f, 16.4f, 11.6f, 15.2f)
+            curveTo(12.8f, 16.4f, 14.2f, 16.4f, 15.4f, 15.2f)
+            curveTo(16.6f, 16.4f, 18.0f, 16.4f, 20.0f, 15.2f)
+            moveTo(8.0f, 10.8f)
+            lineTo(8.0f, 8.4f)
+            moveTo(12.0f, 10.8f)
+            lineTo(12.0f, 8.4f)
+            moveTo(16.0f, 10.8f)
+            lineTo(16.0f, 8.4f)
+            moveTo(8.0f, 5.3f)
+            curveTo(8.0f, 6.4f, 7.0f, 6.6f, 8.0f, 7.8f)
+            moveTo(12.0f, 5.3f)
+            curveTo(12.0f, 6.4f, 11.0f, 6.6f, 12.0f, 7.8f)
+            moveTo(16.0f, 5.3f)
+            curveTo(16.0f, 6.4f, 15.0f, 6.6f, 16.0f, 7.8f)
+        }
+    }
+
+    val Timer: ImageVector by lazy {
+        strokeVec("IosTimer", 1.8f) {
+            circlePath(12f, 13.2f, 7.4f)
+            moveTo(12.0f, 13.2f)
+            lineTo(12.0f, 9.2f)
+            moveTo(9.4f, 3.6f)
+            lineTo(14.6f, 3.6f)
+            moveTo(12.0f, 3.8f)
+            lineTo(12.0f, 5.8f)
+            moveTo(17.8f, 6.8f)
+            lineTo(19.2f, 5.4f)
+        }
+    }
+
+    val Palette: ImageVector by lazy {
+        strokeVec("IosPalette", 1.7f) {
+            moveTo(12.0f, 3.6f)
+            curveTo(7.2f, 3.6f, 3.6f, 7.4f, 3.6f, 12.0f)
+            curveTo(3.6f, 16.5f, 7.1f, 20.4f, 11.6f, 20.4f)
+            curveTo(13.0f, 20.4f, 13.6f, 19.5f, 13.6f, 18.5f)
+            curveTo(13.6f, 17.2f, 14.6f, 16.4f, 15.9f, 16.4f)
+            lineTo(17.4f, 16.4f)
+            curveTo(19.1f, 16.4f, 20.4f, 15.1f, 20.4f, 13.4f)
+            curveTo(20.4f, 8.0f, 16.6f, 3.6f, 12.0f, 3.6f)
+            close()
+            circlePath(7.8f, 11.2f, 1.1f)
+            circlePath(10.4f, 7.6f, 1.1f)
+            circlePath(14.6f, 7.6f, 1.1f)
+            circlePath(17.2f, 11.2f, 1.1f)
+        }
+    }
+
+    val Download: ImageVector by lazy {
+        strokeVec("IosDownload", 1.8f) {
+            moveTo(12.0f, 3.8f)
+            lineTo(12.0f, 14.8f)
+            moveTo(7.8f, 10.8f)
+            lineTo(12.0f, 15.0f)
+            lineTo(16.2f, 10.8f)
+            moveTo(4.6f, 16.4f)
+            lineTo(4.6f, 19.2f)
+            lineTo(19.4f, 19.2f)
+            lineTo(19.4f, 16.4f)
+        }
+    }
+
+    val Note: ImageVector by lazy {
+        strokeVec("IosNote", 1.7f) {
+            moveTo(5.0f, 4.2f)
+            lineTo(19.0f, 4.2f)
+            lineTo(19.0f, 19.8f)
+            lineTo(5.0f, 19.8f)
+            close()
+            moveTo(8.2f, 8.6f)
+            lineTo(15.8f, 8.6f)
+            moveTo(8.2f, 12.0f)
+            lineTo(15.8f, 12.0f)
+            moveTo(8.2f, 15.4f)
+            lineTo(12.8f, 15.4f)
+        }
+    }
+
+    val VolumeUp: ImageVector by lazy {
+        strokeVec("IosVolumeUp", 1.8f) {
+            moveTo(4.0f, 9.6f)
+            lineTo(7.4f, 9.6f)
+            lineTo(11.6f, 5.6f)
+            lineTo(11.6f, 18.4f)
+            lineTo(7.4f, 14.4f)
+            lineTo(4.0f, 14.4f)
+            close()
+            moveTo(14.8f, 9.2f)
+            curveTo(16.0f, 10.8f, 16.0f, 13.2f, 14.8f, 14.8f)
+            moveTo(17.4f, 6.8f)
+            curveTo(19.8f, 9.8f, 19.8f, 14.2f, 17.4f, 17.2f)
+        }
+    }
+
+    val Lock: ImageVector by lazy {
+        strokeVec("IosLock", 1.8f) {
+            moveTo(6.0f, 10.4f)
+            lineTo(18.0f, 10.4f)
+            lineTo(18.0f, 19.4f)
+            lineTo(6.0f, 19.4f)
+            close()
+            moveTo(8.4f, 10.4f)
+            lineTo(8.4f, 7.8f)
+            curveTo(8.4f, 5.5f, 10.0f, 3.8f, 12.0f, 3.8f)
+            curveTo(14.0f, 3.8f, 15.6f, 5.5f, 15.6f, 7.8f)
+            lineTo(15.6f, 10.4f)
+            circlePath(12.0f, 14.6f, 1.1f)
+        }
+    }
+
+    val Filter: ImageVector by lazy {
+        strokeVec("IosFilter", 1.8f) {
+            moveTo(4.0f, 6.4f)
+            lineTo(20.0f, 6.4f)
+            moveTo(7.0f, 12.0f)
+            lineTo(17.0f, 12.0f)
+            moveTo(10.0f, 17.6f)
+            lineTo(14.0f, 17.6f)
+        }
+    }
 }
 
 @Composable

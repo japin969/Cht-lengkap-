@@ -817,7 +817,8 @@ class ChatRepository(
         topicId: String = "general",
         messageId: String? = null,
         forwardedFrom: String? = null,
-        forwardedAt: Long = 0L
+        forwardedAt: Long = 0L,
+        disappearingSeconds: Long? = null
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
         val resolvedChatId = resolveCanonicalChatId(chatId)
@@ -848,7 +849,8 @@ class ChatRepository(
             replyToSender = replyTo?.senderName,
             forwardedFrom = forwardedFrom,
             forwardedAt = if (!forwardedFrom.isNullOrBlank()) (forwardedAt.takeIf { it > 0L } ?: now) else 0L,
-            topicId = topicId
+            topicId = topicId,
+            disappearingSeconds = disappearingSeconds
         )
 
         // 1. Segera simpan ke Room (SENDING) & sinkronkan preview Chat List

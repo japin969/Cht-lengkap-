@@ -71,6 +71,8 @@ object LocalNotificationManager {
         messageId: String = ""
     ) {
         if (chatId.isBlank() || messageText.isBlank()) return
+        val muted = runCatching { com.jayra.app.di.AppModule.chatRepository.isChatMuted(chatId) }.getOrDefault(false)
+        if (muted) return
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val hasPermission = ContextCompat.checkSelfPermission(
@@ -96,7 +98,10 @@ object LocalNotificationManager {
         )
 
         val title = senderName.ifBlank { appContext.getString(R.string.app_name) }
-        val notification = NotificationCompat.Builder(appContext, CHAT_CHANNEL_ID)
+        val soundPref = runCatching {
+            com.jayra.app.di.AppModule.contactRepository.getContactById(chatId).sound
+        }.getOrDefault("Default")
+        val builder = NotificationCompat.Builder(appContext, CHAT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(messageText)
@@ -105,7 +110,8 @@ object LocalNotificationManager {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .build()
+        if (soundPref == "Senyap") builder.setSilent(true)
+        val notification = builder.build()
 
         val notificationId = if (messageId.isNotBlank()) {
             (chatId + "_" + messageId).hashCode()

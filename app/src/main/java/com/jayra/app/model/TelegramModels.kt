@@ -148,7 +148,13 @@ data class Contact(
     val starredCount: Int = 7,
     val isMuted: Boolean = false,
     val saveToCamera: Boolean = true,
-    val disappearingEnabled: Boolean = false
+    val disappearingEnabled: Boolean = false,
+    val disappearingDuration: String = "Mati",
+    val wallpaper: String = "Default",
+    val sound: String = "Default",
+    val screenCaptureBlocker: Boolean = false,
+    val clipboardAutoPurge: Boolean = true,
+    val jayraId: String = ""
 )
 
 @Immutable

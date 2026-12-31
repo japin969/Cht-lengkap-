@@ -1289,7 +1289,9 @@ private fun MainNavigationGraph(
             val contactId = backStackEntry.arguments?.getString("contactId") ?: "chat_1"
             ContactInfoScreen(
                 contactId = contactId,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onCall = { peerId -> navController.navigate("call/$peerId/voice") },
+                onVideo = { peerId -> navController.navigate("call/$peerId/video") }
             )
         }
 

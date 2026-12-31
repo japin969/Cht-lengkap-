@@ -760,6 +760,37 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         }.getOrDefault(false)
     }
 
+    /** Copies decrypted image/video into the device gallery when the contact enabled auto-save. */
+    fun autoSaveToGalleryIfEnabled(context: Context, chatId: String, file: File, type: String) {
+        if (type != "image" && type != "video") return
+        val enabled = runCatching {
+            com.jayra.app.di.AppModule.contactRepository.getContactById(chatId).saveToCamera
+        }.getOrDefault(false)
+        if (!enabled) return
+        runCatching {
+            val resolver = context.contentResolver
+            val isVideo = type == "video"
+            val mime = if (isVideo) "video/mp4" else "image/jpeg"
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(
+                    android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                    (if (isVideo) android.os.Environment.DIRECTORY_MOVIES else android.os.Environment.DIRECTORY_PICTURES) + "/Jayra"
+                )
+            }
+            val collection = if (isVideo) {
+                android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            } else {
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+            val uri = resolver.insert(collection, values) ?: return@runCatching
+            resolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            }
+        }
+    }
+
     private class ProgressFileRequestBody(
         private val file: File,
         private val contentType: MediaType,

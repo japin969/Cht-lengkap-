@@ -37,6 +37,8 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
 
     private fun handleChatNotification(data: Map<String, String>) {
         val chatId = data["chatId"]?.takeIf { it.isNotBlank() } ?: return
+        val muted = runCatching { com.jayra.app.di.AppModule.chatRepository.isChatMuted(chatId) }.getOrDefault(false)
+        if (muted) return
         val senderName = data["senderName"]?.takeIf { it.isNotBlank() }
             ?: getString(R.string.app_name)
         val messageText = data["messageText"] ?: ""

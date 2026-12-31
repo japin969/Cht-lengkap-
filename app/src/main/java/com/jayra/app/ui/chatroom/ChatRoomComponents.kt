@@ -106,6 +106,8 @@ import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import com.jayra.app.util.EmojiParser
+import com.jayra.app.ui.emoji.IosEmojiPicker
+import com.jayra.app.ui.theme.iosBounceClickable
 import com.jayra.app.util.glassSurfaceV2
 import com.jayra.app.util.GlassEffectPrefs
 import com.jayra.app.ui.theme.LiquidGlassSpecV2
@@ -159,6 +161,8 @@ fun MessageBubble(
     onFailedStatusClick: () -> Unit = {},
     onResendClick: () -> Unit = {},
     onSystemMessageClick: () -> Unit = {},
+    isStarred: Boolean = false,
+    onStarClick: () -> Unit = {},
     isSearchHighlighted: Boolean = false,
     isPinHighlighted: Boolean = false,
     onShowToast: (String, Boolean) -> Unit = { _, _ -> }
@@ -515,7 +519,12 @@ fun MessageBubble(
                                 }
                             )
                         } else {
-                            IosText(message.text, fontSize = 17.sp, lineHeight = 22.sp, color = textColor)
+                            IosText(
+                                remember(message.text) { MarkdownParser.parse(message.text) },
+                                fontSize = 17.sp,
+                                lineHeight = 22.sp,
+                                color = textColor
+                            )
                         }
                     }
                     isContact -> {
@@ -590,7 +599,7 @@ fun MessageBubble(
                         }
                     }
                     mediaPayload != null -> {
-                        EncryptedMediaBubble(payload = mediaPayload, isDark = isDark)
+                        EncryptedMediaBubble(payload = mediaPayload, isDark = isDark, chatId = message.chatId)
                     }
                     else -> {
                         val rawJsonGuard = remember(message.text) {
@@ -706,6 +715,13 @@ fun MessageBubble(
                 if (isEditable) {
                     add(IosMenuItem(label = "Edit", icon = IosSymbols.Edit, onClick = { onEditClick(); showMenu = false }))
                 }
+                if (message.systemText.isNullOrBlank()) {
+                    add(IosMenuItem(
+                        label = if (isStarred) "Hapus Bintang" else "Bintang",
+                        icon = if (isStarred) IosSymbols.StarFill else IosSymbols.Star,
+                        onClick = { onStarClick(); showMenu = false }
+                    ))
+                }
                 add(IosMenuItem(label = "Hapus", isDestructive = true, icon = IosSymbols.Trash, onClick = { onDeleteClick(); showMenu = false }))
             }
             IosMessageContextMenu(
@@ -746,7 +762,7 @@ fun MessageBubble(
                                 else if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6),
                                 RoundedCornerShape(12.dp)
                             )
-                            .clickable { onReactionClick(r.emoji) }
+                            .iosBounceClickable(scaleDown = 0.84f, onClick = { onReactionClick(r.emoji) })
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -770,7 +786,7 @@ fun MessageBubble(
     }
 
     if (showEmojiPicker) {
-        EmojiPickerDialog(
+        IosEmojiPicker(
             isDark = isDark,
             onDismiss = { showEmojiPicker = false },
             onPick = { emoji ->
@@ -782,13 +798,6 @@ fun MessageBubble(
 }
 
 private val QUICK_REACTIONS = listOf("❤️", "👍", "🔥", "😂", "😮", "😢")
-
-private val FULL_EMOJIS = listOf(
-    "❤️", "👍", "👎", "🔥", "😂", "🤣", "😮", "😢", "😍", "🥰", "😘", "😎",
-    "🤔", "🙏", "👏", "💪", "🎉", "🥳", "😡", "🤯", "😴", "🤗", "🫡", "🤝",
-    "👀", "💯", "✨", "💔", "💖", "👌", "✌️", "🤞", "😇", "🥲", "😅", "🙄",
-    "😬", "😱", "🤩", "🥺", "😭", "😤", "🤮", "🤢", "🤒", "🤕", "😷", "🤠"
-)
 
 @Composable
 private fun EmojiReactionCapsule(
@@ -815,7 +824,7 @@ private fun EmojiReactionCapsule(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .clickable { onPick(emoji) }
+                    .iosBounceClickable(scaleDown = 0.82f, onClick = { onPick(emoji) })
                     .testTag("quick_reaction_$emoji"),
                 contentAlignment = Alignment.Center
             ) {
@@ -953,75 +962,6 @@ private fun IosMessageContextMenu(
                                 )
                             }
                             Box(Modifier.fillMaxWidth().height(0.5.dp).background(dividerColor))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmojiPickerDialog(
-    isDark: Boolean,
-    onDismiss: () -> Unit,
-    onPick: (String) -> Unit
-) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                ),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 16.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(if (isDark) Color(0xFF1C1C1E) else Color(0xFFF9F9FB))
-                    .border(
-                        0.5.dp,
-                        if (isDark) Color(0xFF3A3A3C) else Color(0xFFC6C6C8),
-                        RoundedCornerShape(22.dp)
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .padding(horizontal = 12.dp, vertical = 14.dp)
-            ) {
-                IosText(
-                    text = "Pilih Reaksi",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isDark) Color.White else Color.Black,
-                    modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
-                )
-                FULL_EMOJIS.chunked(6).forEach { rowEmojis ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        rowEmojis.forEach { emoji ->
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onPick(emoji) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                IosText(EmojiParser.parse(emoji), fontSize = 26.sp)
-                            }
                         }
                     }
                 }
@@ -1412,7 +1352,8 @@ private fun MessageBubbleMarkdownDarkPreview() {
 @Composable
 fun EncryptedMediaBubble(
     payload: EncryptedMediaPayload,
-    isDark: Boolean
+    isDark: Boolean,
+    chatId: String = ""
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1505,6 +1446,9 @@ fun EncryptedMediaBubble(
                 dlPercent = -1
                 if (file != null) {
                     decryptedFile = file
+                    if (chatId.isNotBlank()) {
+                        EncryptedMediaHelper.autoSaveToGalleryIfEnabled(context, chatId, file, payload.type)
+                    }
                     if (autoOpenAfter) {
                         when (payload.type) {
                             "video", "image" -> showFullScreen = true

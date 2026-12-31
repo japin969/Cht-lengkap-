@@ -95,6 +95,10 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private val _isChatMuted = MutableStateFlow(false)
     val isChatMuted: StateFlow<Boolean> = _isChatMuted.asStateFlow()
 
+    private val _starredIds = MutableStateFlow<Set<String>>(emptySet())
+    val starredIds: StateFlow<Set<String>> = _starredIds.asStateFlow()
+    private var starsJob: Job? = null
+
     private val _pinAlert = MutableStateFlow<String?>(null)
     val pinAlert: StateFlow<String?> = _pinAlert.asStateFlow()
 
@@ -142,6 +146,13 @@ class ChatRoomViewModel @JvmOverloads constructor(
         _searchState.value = ChatSearchState()
         _isLoadingOlderMessages.value = false
         _hasOlderMessages.value = false
+        _starredIds.value = com.jayra.app.data.MessageStarRepository.idsFor(chatId)
+        starsJob?.cancel()
+        starsJob = viewModelScope.launch {
+            com.jayra.app.data.MessageStarRepository.stars.collect {
+                _starredIds.value = com.jayra.app.data.MessageStarRepository.idsFor(chatId)
+            }
+        }
         listenToTyping(chatId)
         _selectedTopicId.value = ChatTopic.GENERAL_TOPIC_ID
         _currentChat.value = chatRepository.getChatSnapshotById(chatId)
@@ -505,7 +516,8 @@ class ChatRoomViewModel @JvmOverloads constructor(
                     chatId = currentChatId,
                     text = trimmed,
                     replyTo = replyToMsg,
-                    topicId = activeTopicId
+                    topicId = activeTopicId,
+                    disappearingSeconds = disappearingSecondsForCurrentChat()
                 )
 
                 // Pesan sudah disimpan Room dengan status SENDING → SENT / FAILED
@@ -717,6 +729,32 @@ class ChatRoomViewModel @JvmOverloads constructor(
             } catch (e: Exception) {
                 _sendError.value = e.message ?: "Gagal menghapus pesan"
             }
+        }
+    }
+
+    fun toggleStarMessage(messageId: String) {
+        if (currentChatId.isBlank() || messageId.isBlank()) return
+        com.jayra.app.data.MessageStarRepository.toggle(currentChatId, messageId)
+        _starredIds.value = com.jayra.app.data.MessageStarRepository.idsFor(currentChatId)
+    }
+
+    private fun disappearingSecondsForCurrentChat(): Long? {
+        val direct = runCatching { contactRepository.getContactById(currentChatId) }.getOrNull()
+        var duration = direct?.disappearingDuration ?: "Mati"
+        if (duration == "Mati") {
+            val lookupId = if (currentChatId.startsWith("dm_")) {
+                currentChatId.removePrefix("dm_").split("_", limit = 2)
+                    .firstOrNull { it.isNotBlank() && it != chatRepository.currentUserId }
+                    ?: currentChatId
+            } else currentChatId
+            duration = runCatching { contactRepository.getContactById(lookupId).disappearingDuration }
+                .getOrDefault("Mati")
+        }
+        return when (duration) {
+            "24 Jam" -> 24L * 60L * 60L
+            "7 Hari" -> 7L * 24L * 60L * 60L
+            "90 Hari" -> 90L * 24L * 60L * 60L
+            else -> null
         }
     }
 

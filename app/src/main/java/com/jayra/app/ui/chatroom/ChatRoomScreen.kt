@@ -60,6 +60,7 @@ import io.github.alexzhirkevich.cupertino.icons.outlined.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -120,6 +121,15 @@ import com.jayra.app.util.GlassEffectPrefs
 import com.jayra.app.ui.theme.LiquidGlassSpecV2
 import com.jayra.app.ui.theme.iosBounceClickable
 
+private fun android.content.Context.findActivitySafe(): android.app.Activity? {
+    var ctx = this
+    while (ctx is android.content.ContextWrapper) {
+        if (ctx is android.app.Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
 @Composable
 fun ChatRoomScreen(
     chatId: String,
@@ -162,6 +172,7 @@ fun ChatRoomScreen(
     val isChatMuted by viewModel.isChatMuted.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val pinAlert by viewModel.pinAlert.collectAsStateWithLifecycle()
+    val starredIds by viewModel.starredIds.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize()) {
     ChatRoomContent(
@@ -187,6 +198,8 @@ fun ChatRoomScreen(
         onEditMessage = viewModel::onEditMessage,
         onPinMessage = { msg, hours -> viewModel.onPinMessage(msg, hours) },
         onClearChat = viewModel::clearChat,
+        starredIds = starredIds,
+        onToggleStar = viewModel::toggleStarMessage,
         onToggleMute = viewModel::toggleMute,
         isMuted = isChatMuted,
         searchState = searchState,
@@ -246,6 +259,8 @@ fun ChatRoomContent(
     onEditMessage: (com.jayra.app.model.Message) -> Unit = {},
     onPinMessage: (com.jayra.app.model.Message, Long) -> Unit = { _, _ -> },
     onClearChat: () -> Unit = {},
+    starredIds: Set<String> = emptySet(),
+    onToggleStar: (String) -> Unit = {},
     onToggleMute: () -> Unit = {},
     isMuted: Boolean = false,
     searchState: ChatRoomViewModel.ChatSearchState = ChatRoomViewModel.ChatSearchState(),
@@ -276,7 +291,32 @@ fun ChatRoomContent(
     val isDark = com.jayra.app.ui.theme.LocalJayraDarkTheme.current
     val topBarBg = if (isDark) Color(0xFF0E0E11) else Color(0xFFF7F7FA)
     val headerForeground = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
-    val chatBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    val contactPrefs by remember(chatId) {
+        com.jayra.app.di.AppModule.contactRepository.observeContact(chatId)
+    }.collectAsState(initial = Contact(id = chatId))
+    val wallpaperBg: Color? = when (contactPrefs.wallpaper) {
+        "Gelap" -> Color(0xFF0B0B0D)
+        "Laut" -> Color(0xFF0A1B2E)
+        "Senja" -> Color(0xFF241322)
+        "Kertas" -> Color(0xFFEFE7D8)
+        else -> null
+    }
+    val chatBg = wallpaperBg ?: if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    DisposableEffect(contactPrefs.screenCaptureBlocker, contactPrefs.clipboardAutoPurge) {
+        com.jayra.app.data.ContactSecurityRuntime.clipboardAutoPurge = contactPrefs.clipboardAutoPurge
+        val activity = context.findActivitySafe()
+        if (activity != null) {
+            if (contactPrefs.screenCaptureBlocker) {
+                activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+        onDispose {
+            com.jayra.app.data.ContactSecurityRuntime.clipboardAutoPurge = true
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     val chatGlassTier = remember(GlassEffectPrefs.enabledState.value) {
         GlassEffectPrefs.resolveTier()
     }
@@ -1071,13 +1111,21 @@ fun ChatRoomContent(
                                     else pinDurationTarget = msg
                                 },
                                 onCopyClick = {
-                                    SecurityRepository.copyWithAutoClear(
-                                        context = context,
-                                        label = "Jayra message",
-                                        text = msg.text,
-                                        scope = scope
-                                    )
+                                    if (com.jayra.app.data.ContactSecurityRuntime.clipboardAutoPurge) {
+                                        SecurityRepository.copyWithAutoClear(
+                                            context = context,
+                                            label = "Jayra message",
+                                            text = msg.text,
+                                            scope = scope
+                                        )
+                                    } else {
+                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Jayra message", msg.text))
+                                        showIosToast("Disalin ke clipboard", false)
+                                    }
                                 },
+                                isStarred = msg.id in starredIds,
+                                onStarClick = { onToggleStar(msg.id) },
                                 onForwardClick = { onForwardMessage(chatId, msg.id) },
                                 onToggleChecklistItem = { itemId ->
                                     onToggleChecklistItem(msg.id, itemId)
