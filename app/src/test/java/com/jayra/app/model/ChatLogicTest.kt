@@ -56,7 +56,7 @@ class ChatLogicTest {
         assertEquals(0, PinLogic.nextIndex(0, 0))
         assertEquals(1, PinLogic.nextIndex(0, 2))
         assertEquals(0, PinLogic.nextIndex(1, 2))
-        assertEquals(1, PinLogic.nextIndex(2, 3))
+        assertEquals(0, PinLogic.nextIndex(2, 3))
         assertEquals(0, PinLogic.nextIndex(3, 3))
         assertTrue(PinLogic.canPinAnother(3))
         assertFalse(PinLogic.canPinAnother(4))

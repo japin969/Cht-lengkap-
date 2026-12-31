@@ -2067,9 +2067,11 @@ class ChatRepository(
                 }
                 scope.launch(Dispatchers.IO) {
                     try {
-                        val removedIds = snapshot.documentChanges
-                            .filter { it.type == com.google.firebase.firestore.DocumentChange.Type.REMOVED }
-                            .map { it.document.id }
+                        val removedIds = runCatching {
+                            snapshot.documentChanges
+                                .filter { it.type == com.google.firebase.firestore.DocumentChange.Type.REMOVED }
+                                .map { it.document.id }
+                        }.getOrDefault(emptyList())
                         val sorted = processSnapshotMessages(chatId, docs, removedIds)
                         trySend(sorted)
                     } catch (e: Exception) {
