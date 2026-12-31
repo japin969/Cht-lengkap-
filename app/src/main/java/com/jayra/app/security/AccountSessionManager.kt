@@ -239,6 +239,7 @@ object AccountSessionManager {
                 AppModule.chatRepository.resetForAccountSwitch()
                 AppModule.switchDatabaseForUser(appCtx, targetUid)
                 AppModule.contactRepository.resetForAccountSwitch()
+                com.jayra.app.data.MessageStarRepository.clearForAccountSwitch()
                 activateAccount(appCtx, targetUid)
                 PresenceManager.onAccountSwitch(targetUid)
                 runCatching { AppModule.chatRepository.retryPendingMessages() }
@@ -260,6 +261,7 @@ object AccountSessionManager {
                 // as the OLD account, before FirebaseAuth atomically swaps the user.
                 runCatching { AppModule.chatRepository.stopRealtimeChatSync() }
                 AppModule.chatRepository.resetForAccountSwitch()
+                com.jayra.app.data.MessageStarRepository.clearForAccountSwitch()
                 val res = auth.signInWithEmailAndPassword(credential.first, credential.second).await()
                 val newUid = res.user?.uid ?: targetUid
                 // Activate immediately after sign-in succeeds: if the process dies

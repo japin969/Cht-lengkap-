@@ -625,6 +625,7 @@ class AuthViewModel(
         AccountSessionManager.clearActiveAccount(context.applicationContext)
         com.jayra.app.security.JayraSignalManager.resetMemoryCache()
         AppModule.chatRepository.resetForAccountSwitch()
+        com.jayra.app.data.MessageStarRepository.clearForAccountSwitch()
         val credentialManager = CredentialManager.create(context)
         viewModelScope.launch {
             try {

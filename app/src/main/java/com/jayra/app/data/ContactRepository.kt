@@ -20,15 +20,6 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * Runtime flags for per-contact privacy switches that must be read outside
- * Compose (message bubble copy handler, activity window).
- */
-object ContactSecurityRuntime {
-    @Volatile var clipboardAutoPurge: Boolean = true
-    @Volatile var screenCaptureBlocker: Boolean = false
-}
-
 class ContactRepository(
     private val firestore: FirebaseFirestore? = AppModule.firestore,
     private val auth: FirebaseAuth? = try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
@@ -51,8 +42,14 @@ class ContactRepository(
         }.getOrNull()
     }
 
-    private fun prefKey(contactId: String, field: String): String =
-        "c_${currentUserId}_${contactId}_$field"
+    private fun prefKey(contactId: String, field: String): String {
+        // Normalize peer-uid and dm_... identifiers to one canonical key so
+        // notifications, chat room and Contact Info read the same settings.
+        val resolved = runCatching {
+            AppModule.chatRepository.resolveCanonicalChatId(contactId)
+        }.getOrDefault(contactId)
+        return "c_${currentUserId}_${resolved}_$field"
+    }
 
     private fun readPrefString(contactId: String, field: String): String? =
         prefs()?.getString(prefKey(contactId, field), null)
@@ -63,18 +60,19 @@ class ContactRepository(
     private fun applyPrefs(base: Contact): Contact {
         val id = base.id
         if (id.isBlank()) return base
+        val alias = readPrefString(id, "name")?.takeIf { it.isNotBlank() }
         return base.copy(
-            name = readPrefString(id, "name") ?: base.name,
-            phone = readPrefString(id, "phone") ?: base.phone,
+            name = alias ?: base.name,
+            hasLocalAlias = !alias.isNullOrBlank(),
+            phone = "",
             wallpaper = readPrefString(id, "wallpaper") ?: base.wallpaper,
-            sound = readPrefString(id, "sound") ?: base.sound,
+            wallpaperFit = readPrefBool(id, "wallpaper_fit", base.wallpaperFit),
+            sound = (readPrefString(id, "sound") ?: base.sound).let { if (it == "Senyap") "Senyap" else "Default" },
             disappearingDuration = readPrefString(id, "disappearing") ?: base.disappearingDuration,
             screenCaptureBlocker = readPrefBool(id, "screen_capture", base.screenCaptureBlocker),
-            clipboardAutoPurge = readPrefBool(id, "clipboard_purge", base.clipboardAutoPurge),
             saveToCamera = readPrefBool(id, "save_camera", base.saveToCamera),
-            isMuted = readPrefBool(id, "muted", base.isMuted).or(
-                runCatching { AppModule.chatRepository.isChatMuted(id) }.getOrDefault(base.isMuted)
-            )
+            isMuted = runCatching { AppModule.chatRepository.isChatMuted(id) }
+                .getOrDefault(readPrefBool(id, "muted", base.isMuted))
         )
     }
 
@@ -206,10 +204,13 @@ class ContactRepository(
                 id = sanitized.id,
                 name = sanitized.name.ifBlank { sanitized.username }.ifBlank { sanitized.telegramId },
                 phone = "",
+                username = sanitized.username,
+                bio = sanitized.bio,
                 avatarUrl = sanitized.avatarUrl,
                 status = sanitized.lastSeenFormatted,
                 isOnline = sanitized.isOnline,
-                isMuted = sanitized.isMuted
+                isMuted = sanitized.isMuted,
+                jayraId = sanitized.telegramId.ifBlank { UserRepository.deriveJayraId(sanitized.id) }
             )
         }
         context?.let {
@@ -299,12 +300,12 @@ class ContactRepository(
     private fun getContactByIdInternal(contactId: String): Contact {
         return _contacts.value[contactId] ?: Contact(
             id = contactId,
-            name = "Contact",
+            name = "",
             phone = "",
             avatarUrl = "",
-            status = "last seen recently",
+            status = "",
             isOnline = false,
-            saveToCamera = true
+            saveToCamera = false
         )
     }
 
@@ -342,6 +343,13 @@ class ContactRepository(
         syncFirestoreContact(contactId, mapOf("isMuted" to muted))
     }
 
+    /** Returns the persisted custom wallpaper path for a chat, if any. */
+    fun customWallpaperPath(contactId: String): String? {
+        val value = getContactById(contactId).wallpaper
+        if (value.startsWith("/") || value.startsWith("file:")) return value
+        return null
+    }
+
     fun toggleSaveToCamera(contactId: String, enabled: Boolean) {
         writePrefBool(contactId, "save_camera", enabled)
         updateContactState(contactId) { it.copy(saveToCamera = enabled) }
@@ -372,8 +380,33 @@ class ContactRepository(
         syncFirestoreContact(contactId, mapOf("wallpaper" to clean))
     }
 
+    /**
+     * Copies a gallery-picked image into app storage and applies it as this
+     * chat's custom wallpaper. The stored file path persists across restarts.
+     */
+    fun setWallpaperFromUri(contactId: String, uri: android.net.Uri): Boolean {
+        val ctx = com.jayra.app.JayraApp.appContextOrNull() ?: return false
+        return runCatching {
+            val dir = java.io.File(ctx.filesDir, "wallpapers").apply { mkdirs() }
+            val safeId = contactId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val target = java.io.File(dir, "wallpaper_$safeId.img")
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            } ?: return false
+            if (target.length() <= 0L) return false
+            setWallpaper(contactId, target.absolutePath)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun setWallpaperFit(contactId: String, fit: Boolean) {
+        writePrefBool(contactId, "wallpaper_fit", fit)
+        updateContactState(contactId) { it.copy(wallpaperFit = fit) }
+        syncFirestoreContact(contactId, mapOf("wallpaperFit" to fit))
+    }
+
     fun setSound(contactId: String, sound: String) {
-        val clean = sound.ifBlank { "Default" }
+        val clean = if (sound == "Senyap") "Senyap" else "Default"
         writePrefString(contactId, "sound", clean)
         updateContactState(contactId) { it.copy(sound = clean) }
         syncFirestoreContact(contactId, mapOf("sound" to clean))
@@ -385,32 +418,22 @@ class ContactRepository(
         syncFirestoreContact(contactId, mapOf("screenCaptureBlocker" to enabled))
     }
 
-    fun setClipboardAutoPurge(contactId: String, enabled: Boolean) {
-        writePrefBool(contactId, "clipboard_purge", enabled)
-        updateContactState(contactId) { it.copy(clipboardAutoPurge = enabled) }
-        syncFirestoreContact(contactId, mapOf("clipboardAutoPurge" to enabled))
-    }
-
-    fun updateContactProfile(contactId: String, name: String, phone: String) {
-        val cleanName = name.trim().take(80)
-        val cleanPhone = phone.trim().take(32)
-        if (cleanName.isNotEmpty()) writePrefString(contactId, "name", cleanName)
-        writePrefString(contactId, "phone", cleanPhone)
+    /**
+     * Updates the contact's display name alias. Validation is enforced here so
+     * blank/overlong names never reach Firestore. The immutable Jayra ID is
+     * never touched, and only the `name` field is merged into the contacts doc.
+     */
+    fun updateContactProfile(contactId: String, name: String): Boolean {
+        val cleanName = name.trim().replace(Regex("\\s+"), " ").take(80)
+        if (cleanName.isEmpty()) return false
+        writePrefString(contactId, "name", cleanName)
         _userContacts.update { list ->
-            list.map { if (it.id == contactId) it.copy(name = cleanName.ifBlank { it.name }) else it }
+            list.map { if (it.id == contactId) it.copy(name = cleanName) else it }
         }
         updateContactState(contactId) {
-            it.copy(
-                name = cleanName.ifBlank { it.name },
-                phone = cleanPhone
-            )
+            it.copy(name = cleanName, hasLocalAlias = true)
         }
-        syncFirestoreContact(
-            contactId,
-            buildMap {
-                if (cleanName.isNotEmpty()) put("name", cleanName)
-                put("phone", cleanPhone)
-            }
-        )
+        syncFirestoreContact(contactId, mapOf("name" to cleanName))
+        return true
     }
 }

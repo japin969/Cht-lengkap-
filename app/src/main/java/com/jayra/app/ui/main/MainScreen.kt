@@ -1263,12 +1263,20 @@ private fun MainNavigationGraph(
         }
 
         composable(
-            route = "chat/{chatId}",
-            arguments = listOf(navArgument("chatId") { type = NavType.StringType })
+            route = "chat/{chatId}?messageId={messageId}",
+            arguments = listOf(
+                navArgument("chatId") { type = NavType.StringType },
+                navArgument("messageId") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }
+            )
         ) { backStackEntry ->
             val chatId = backStackEntry.arguments?.getString("chatId") ?: "chat_1"
+            val targetMessageId = backStackEntry.arguments?.getString("messageId").orEmpty()
             ChatRoomScreen(
                 chatId = chatId,
+                initialMessageId = targetMessageId.takeIf { it.isNotBlank() },
                 onBack = { navController.popBackStack() },
                 onContactInfoClick = { cId -> navigateToInfo(cId) },
                 onNavigateToCreatePoll = { cId -> navController.navigate("create_poll/$cId") },
@@ -1291,7 +1299,10 @@ private fun MainNavigationGraph(
                 contactId = contactId,
                 onBack = { navController.popBackStack() },
                 onCall = { peerId -> navController.navigate("call/$peerId/voice") },
-                onVideo = { peerId -> navController.navigate("call/$peerId/video") }
+                onVideo = { peerId -> navController.navigate("call/$peerId/video") },
+                onOpenMessage = { cId, msgId ->
+                    navController.navigate("chat/$cId?messageId=$msgId")
+                }
             )
         }
 

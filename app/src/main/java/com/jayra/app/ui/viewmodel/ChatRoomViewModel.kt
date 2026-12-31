@@ -10,6 +10,7 @@ import com.jayra.app.data.ChatRepository
 import com.jayra.app.data.ContactRepository
 import com.jayra.app.di.AppModule
 import com.jayra.app.model.Chat
+import com.jayra.app.model.ChatPolicy
 import com.jayra.app.model.ChatRoomUiState
 import com.jayra.app.security.EncryptedMediaHelper
 import com.jayra.app.ui.chatroom.parseTaskChecklistFromText
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ChatRoomViewModel @JvmOverloads constructor(
     application: Application,
@@ -99,6 +101,12 @@ class ChatRoomViewModel @JvmOverloads constructor(
     val starredIds: StateFlow<Set<String>> = _starredIds.asStateFlow()
     private var starsJob: Job? = null
 
+    private val _chatPolicy = MutableStateFlow(ChatPolicy())
+    val chatPolicy: StateFlow<ChatPolicy> = _chatPolicy.asStateFlow()
+    private var policyJob: Job? = null
+    private var expiryJob: Job? = null
+    private var searchJob: Job? = null
+
     private val _pinAlert = MutableStateFlow<String?>(null)
     val pinAlert: StateFlow<String?> = _pinAlert.asStateFlow()
 
@@ -146,11 +154,37 @@ class ChatRoomViewModel @JvmOverloads constructor(
         _searchState.value = ChatSearchState()
         _isLoadingOlderMessages.value = false
         _hasOlderMessages.value = false
+        com.jayra.app.data.MessageStarRepository.start()
         _starredIds.value = com.jayra.app.data.MessageStarRepository.idsFor(chatId)
         starsJob?.cancel()
         starsJob = viewModelScope.launch {
             com.jayra.app.data.MessageStarRepository.stars.collect {
                 _starredIds.value = com.jayra.app.data.MessageStarRepository.idsFor(chatId)
+            }
+        }
+        policyJob?.cancel()
+        policyJob = viewModelScope.launch {
+            try {
+                chatRepository.observeChatPolicy(chatId).collect { policy ->
+                    _chatPolicy.value = policy
+                    applyTopicFilterAndEmitState()
+                }
+            } catch (_: Exception) {}
+        }
+        expiryJob?.cancel()
+        expiryJob = viewModelScope.launch {
+            runCatching { chatRepository.purgeExpiredMessages(currentChatId) }
+            applyTopicFilterAndEmitState()
+            while (true) {
+                delay(15_000L)
+                val expiredNow = allMessagesForChat.any { msg ->
+                    val secs = msg.disappearingSeconds
+                    secs != null && secs > 0L && msg.timestampMillis + secs * 1000L <= System.currentTimeMillis()
+                }
+                if (expiredNow) {
+                    runCatching { chatRepository.purgeExpiredMessages(currentChatId) }
+                    applyTopicFilterAndEmitState()
+                }
             }
         }
         listenToTyping(chatId)
@@ -375,10 +409,15 @@ class ChatRoomViewModel @JvmOverloads constructor(
         val chat = _currentChat.value
         val topicFilteringActive = chat?.isGroup == true && chat.hasTopics
         val activeTopic = _selectedTopicId.value
+        val now = System.currentTimeMillis()
+        val notExpired = allMessagesForChat.filter { msg ->
+            val secs = msg.disappearingSeconds
+            secs == null || secs <= 0L || msg.timestampMillis + secs * 1000L > now
+        }
         val filtered = if (topicFilteringActive) {
-            allMessagesForChat.filter { it.topicId == activeTopic }
+            notExpired.filter { it.topicId == activeTopic }
         } else {
-            allMessagesForChat
+            notExpired
         }
 
         if (filtered.isEmpty()) {
@@ -409,9 +448,27 @@ class ChatRoomViewModel @JvmOverloads constructor(
         val previousId = state.currentMessageId
         val chat = _currentChat.value
         val topicActive = chat?.isGroup == true && chat.hasTopics
-        val pool = if (topicActive) allMessagesForChat.filter { it.topicId == _selectedTopicId.value } else allMessagesForChat
+        val now = System.currentTimeMillis()
+        val pool = allMessagesForChat.filter { msg ->
+            val secs = msg.disappearingSeconds
+            secs == null || secs <= 0L || msg.timestampMillis + secs * 1000L > now
+        }.let { list ->
+            if (topicActive) list.filter { it.topicId == _selectedTopicId.value } else list
+        }
         val matches = pool.filter { msg ->
-            msg.systemText.isNullOrBlank() && msg.text.contains(query, ignoreCase = true)
+            if (!msg.systemText.isNullOrBlank()) return@filter false
+            val payload = EncryptedMediaHelper.parseMediaPayload(msg.text)
+            val haystack = if (payload != null) {
+                // Never search ciphertext/payload keys; only the visible caption/name.
+                buildString {
+                    append(payload.fileName)
+                    append(' ')
+                    append(EncryptedMediaHelper.formatMediaPreview(msg.text))
+                }
+            } else {
+                msg.text
+            }
+            haystack.contains(query, ignoreCase = true)
         }.map { it.id }
         val foundIndex = if (previousId != null) matches.indexOf(previousId) else -1
         val newIndex = foundIndex.takeIf { it >= 0 }
@@ -429,7 +486,18 @@ class ChatRoomViewModel @JvmOverloads constructor(
 
     fun onSearchQueryChange(query: String) {
         _searchState.value = _searchState.value.copy(active = true, query = query, currentIndex = 0)
-        refreshSearchResults()
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(160L)
+            withContext(kotlinx.coroutines.Dispatchers.Default) { refreshSearchResults() }
+        }
+    }
+
+    fun selectSearchResult(index: Int) {
+        val state = _searchState.value
+        if (index in state.resultIds.indices) {
+            _searchState.value = state.copy(currentIndex = index)
+        }
     }
 
     fun nextSearchResult() {
@@ -551,7 +619,8 @@ class ChatRoomViewModel @JvmOverloads constructor(
                     filePath = filePath,
                     durationMillis = durationMillis,
                     waveform = waveform,
-                    topicId = activeTopicId
+                    topicId = activeTopicId,
+                    disappearingSeconds = disappearingSecondsForCurrentChat()
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -734,11 +803,13 @@ class ChatRoomViewModel @JvmOverloads constructor(
 
     fun toggleStarMessage(messageId: String) {
         if (currentChatId.isBlank() || messageId.isBlank()) return
+        com.jayra.app.data.MessageStarRepository.start()
         com.jayra.app.data.MessageStarRepository.toggle(currentChatId, messageId)
         _starredIds.value = com.jayra.app.data.MessageStarRepository.idsFor(currentChatId)
     }
 
     private fun disappearingSecondsForCurrentChat(): Long? {
+        _chatPolicy.value.disappearingSeconds?.let { return it }
         val direct = runCatching { contactRepository.getContactById(currentChatId) }.getOrNull()
         var duration = direct?.disappearingDuration ?: "Mati"
         if (duration == "Mati") {

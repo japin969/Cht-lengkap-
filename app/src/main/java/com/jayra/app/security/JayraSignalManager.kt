@@ -1311,14 +1311,56 @@ object JayraSignalManager {
         }
     }
 
+    /**
+     * Deterministic 60-digit safety number derived only from the two long-term
+     * identity keys (order-independent, same value on both devices).
+     */
+    fun computeSafetyNumber(myIdentityB64: String, peerIdentityB64: String): String {
+        if (myIdentityB64.isBlank() || peerIdentityB64.isBlank()) return ""
+        val pair = listOf(myIdentityB64, peerIdentityB64).sorted().joinToString("|")
+        val digest = MessageDigest.getInstance("SHA-256").digest(pair.toByteArray(Charsets.UTF_8))
+        return digest.take(30).joinToString("") { "%02d".format((it.toInt() and 0xFF) % 100) }
+            .chunked(5).joinToString(" ")
+    }
+
+    /** Public-only identity key base64 (same bytes published to signal_keys). */
+    private fun ownPublicIdentityB64(appCtx: Context, uid: String): String? {
+        val stored = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_IDENTITY}_$uid") ?: return null
+        return runCatching {
+            b64(IdentityKeyPair(unb64(stored)).publicKey.serialize())
+        }.getOrNull() ?: stored
+    }
+
     fun getSafetyNumber(context: Context, myUid: String, targetUid: String): String? {
         val appCtx = context.applicationContext
-        val myIdB64 = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_IDENTITY}_$myUid") ?: return null
+        val myIdB64 = ownPublicIdentityB64(appCtx, myUid) ?: return null
         val peerIdB64 = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$targetUid") ?: return null
-        val pair = listOf(myIdB64, peerIdB64).sorted().joinToString("|")
-        val digest = MessageDigest.getInstance("SHA-256").digest(pair.toByteArray(Charsets.UTF_8))
-        return digest.take(15).joinToString("") { "%02d".format((it.toInt() and 0xFF) % 100) }
-            .chunked(5).joinToString(" ")
+        return computeSafetyNumber(myIdB64, peerIdB64).takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Fetches the peer's published identity key from Firestore when the local
+     * trust cache is empty, so the safety number is still derived from real
+     * key material (never from local ids/timestamps).
+     */
+    suspend fun fetchSafetyNumber(
+        context: Context,
+        myUid: String,
+        targetUid: String,
+        firestore: FirebaseFirestore?
+    ): String? {
+        if (myUid.isBlank() || targetUid.isBlank()) return null
+        val appCtx = context.applicationContext
+        val myIdB64 = ownPublicIdentityB64(appCtx, myUid) ?: return null
+        val cachedPeer = EncryptionHelper.getEncryptedPref(appCtx, "${PREF_TRUSTED_ID_PREFIX}${myUid}_$targetUid")
+        val peerIdB64 = cachedPeer?.takeIf { it.isNotBlank() } ?: runCatching {
+            val db = firestore ?: return@runCatching null
+            Tasks.await(
+                db.collection("users").document(targetUid)
+                    .collection("signal_keys").document("bundle").get()
+            ).getString("identityKey")?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: return null
+        return computeSafetyNumber(myIdB64, peerIdB64).takeIf { it.isNotBlank() }
     }
 
     suspend fun ensureKeysPublished(context: Context, uid: String, firestore: FirebaseFirestore) {

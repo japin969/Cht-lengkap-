@@ -54,7 +54,6 @@ import com.jayra.app.ui.ios.iosRubberBandOverscroll
 import com.jayra.app.ui.theme.iosBounceClickable
 import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
 import io.github.alexzhirkevich.cupertino.icons.outlined.*
-import java.security.MessageDigest
 import kotlinx.coroutines.delay
 
 private data class GuideChapter(val title: String, val body: String)
@@ -76,23 +75,25 @@ fun E2EESecuritySheet(
         }
     }
 
-    val fingerprint = remember(chatId) {
-        try {
+    var fingerprint by remember(chatId) { mutableStateOf("") }
+    LaunchedEffect(chatId) {
+        fingerprint = try {
             val myUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
             val peerUid = when {
                 chatId.startsWith("dm_${myUid}_") -> chatId.removePrefix("dm_${myUid}_")
                 chatId.startsWith("dm_") && chatId.endsWith("_$myUid") -> chatId.removePrefix("dm_").removeSuffix("_$myUid")
                 else -> chatId.removePrefix("dm_").split("_").firstOrNull { it.isNotBlank() && it != myUid }.orEmpty()
             }
-            val realSafety = if (myUid.isNotBlank() && peerUid.isNotBlank()) {
-                com.jayra.app.security.JayraSignalManager.getSafetyNumber(context, myUid, peerUid)
-            } else null
-            realSafety ?: run {
-                val bytes = MessageDigest.getInstance("SHA-256").digest(chatId.toByteArray())
-                bytes.take(12).joinToString(" ") { "%02X".format(it) }
-            }
+            if (myUid.isNotBlank() && peerUid.isNotBlank() && peerUid != myUid) {
+                com.jayra.app.security.JayraSignalManager.fetchSafetyNumber(
+                    context,
+                    myUid,
+                    peerUid,
+                    runCatching { com.jayra.app.di.AppModule.firestore }.getOrNull()
+                ).orEmpty()
+            } else ""
         } catch (_: Exception) {
-            "E2EE-SIGNAL-VERIFIED"
+            ""
         }
     }
 
@@ -169,7 +170,7 @@ fun E2EESecuritySheet(
                 InfoBullet("Bebas iklan, bebas pelacak, dan kunci privat dikunci di Android KeyStore")
                 IosDivider()
                 IosText(
-                    text = "Sidik Jari: $fingerprint",
+                    text = "Nomor Keamanan: ${fingerprint.ifBlank { "Belum tersedia" }}",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = IosColors.blue,
@@ -203,11 +204,10 @@ fun E2EESecuritySheet(
                         .border(0.5.dp, IosColors.green.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                         .iosBounceClickable(scaleDown = 0.96f) {
                             val key = com.jayra.app.security.JayraSignalManager.exportVaultRecoveryKey(context, myUidForKey)
-                            com.jayra.app.security.SecurityRepository.copyWithAutoClear(
+                            com.jayra.app.security.SecurityRepository.copyToClipboard(
                                 context,
                                 "Jayra E2EE Recovery Key",
-                                key,
-                                scope
+                                key
                             )
                             keyCopied = true
                         },
@@ -394,7 +394,7 @@ private fun E2EEFullArticlePage(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         IosText(
-                            text = "Sidik Jari Obrolan: $fingerprint",
+                            text = "Nomor Keamanan Obrolan: ${fingerprint.ifBlank { "Belum tersedia" }}",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = IosColors.green,

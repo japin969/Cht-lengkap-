@@ -149,23 +149,11 @@ object SecurityRepository {
         }
     }
 
-    /**
-     * Copies text to clipboard and safely clears it after 30 seconds to prevent clipboard sniffing.
-     */
-    fun copyWithAutoClear(context: Context, label: String, text: String, scope: CoroutineScope) {
+    /** Copies text to the clipboard. */
+    fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        val clip = ClipData.newPlainText(label, text)
-        clipboard.setPrimaryClip(clip)
-        Toast.makeText(context, "Disalin ke clipboard (dibersihkan dalam 30 detik)", Toast.LENGTH_SHORT).show()
-
-        scope.launch(Dispatchers.Main) {
-            delay(30_000L)
-            try {
-                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-            } catch (_: Exception) {
-                // Ignore
-            }
-        }
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, "Disalin", Toast.LENGTH_SHORT).show()
     }
 
     fun getPrivacyStatus(): PrivacyStatus {

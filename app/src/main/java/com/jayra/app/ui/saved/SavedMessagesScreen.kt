@@ -290,11 +290,10 @@ fun SavedMessagesContent(
                                     onReplyClick = { onReply(msg) },
                                     onDeleteClick = { onDelete(msg.id) },
                                     onCopyClick = {
-                                        SecurityRepository.copyWithAutoClear(
+                                        SecurityRepository.copyToClipboard(
                                             context = context,
                                             label = "Saved Message",
-                                            text = msg.text,
-                                            scope = scope
+                                            text = msg.text
                                         )
                                     },
                                     onForwardClick = {

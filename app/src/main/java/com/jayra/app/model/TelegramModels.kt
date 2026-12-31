@@ -141,21 +141,43 @@ data class Contact(
     val id: String = "",
     val name: String = "",
     val phone: String = "",
+    val username: String = "",
+    val bio: String = "",
     val avatarUrl: String = "",
     val status: String = "online",
     val isOnline: Boolean = true,
-    val mediaCount: Int = 42,
-    val starredCount: Int = 7,
     val isMuted: Boolean = false,
     val saveToCamera: Boolean = true,
     val disappearingEnabled: Boolean = false,
     val disappearingDuration: String = "Mati",
     val wallpaper: String = "Default",
+    val wallpaperFit: Boolean = true,
     val sound: String = "Default",
     val screenCaptureBlocker: Boolean = false,
-    val clipboardAutoPurge: Boolean = true,
-    val jayraId: String = ""
+    val jayraId: String = "",
+    val birthdayMillis: Long = 0L,
+    val birthdayPrivacy: String = "Kontak Saya",
+    val isSelf: Boolean = false,
+    val verified: Boolean = false,
+    val verifiedByPeer: Boolean = false,
+    val hasLocalAlias: Boolean = false
 )
+
+/** Shared per-chat policy stored on `chats/{chatId}` so both participants see the same state. */
+@Immutable
+data class ChatPolicy(
+    val disappearingDuration: String = "Mati",
+    val screenCaptureBlocker: Boolean = false,
+    val verifiedBy: Map<String, Boolean> = emptyMap()
+) {
+    val disappearingSeconds: Long?
+        get() = when (disappearingDuration) {
+            "24 Jam" -> 24L * 60L * 60L
+            "7 Hari" -> 7L * 24L * 60L * 60L
+            "90 Hari" -> 90L * 24L * 60L * 60L
+            else -> null
+        }
+}
 
 @Immutable
 data class GroupPermissions(
@@ -233,6 +255,8 @@ data class User(
     val bio: String = "",
     val username: String = "",
     val telegramId: String = "",
+    val birthdayMillis: Long = 0L,
+    val birthdayPrivacy: String = "Kontak Saya",
     val avatarUrl: String = "",
     val disappearingDuration: String = "Mati",
     val isAppLockEnabled: Boolean = false,
@@ -1136,10 +1160,10 @@ data class ContactNote(
 
 @Immutable
 data class ContactNoteStrings(
-    val personalNoteCardTitle: String = "Catatan Pribadi",
-    val personalNoteSubtitle: String = "Hanya terlihat oleh Anda dan tersimpan terisolasi di akun Jayra Anda.",
-    val personalNotePlaceholder: String = "Tulis catatan khusus tentang kontak ini...",
-    val saveNoteButtonLabel: String = "Simpan Catatan",
+    val personalNoteCardTitle: String = "Bio",
+    val personalNoteSubtitle: String = "Terlihat oleh kontak Anda di profil Jayra.",
+    val personalNotePlaceholder: String = "Tambah bio",
+    val saveNoteButtonLabel: String = "Simpan Bio",
     val savingLabel: String = "Menyimpan...",
     val savedBadgeLabel: String = "Tersimpan",
     val birthdayCardTitle: String = "Ulang Tahun",

@@ -85,6 +85,8 @@ service cloud.firestore {
              (!('updatedAt' in data) || isValidServerTimestamp(data.updatedAt)) &&
              (!('name' in data) || (data.name is string && data.name.size() <= 100)) &&
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
+             (!('birthdayMillis' in data) || (data.birthdayMillis is int && data.birthdayMillis >= 0)) &&
+             (!('birthdayPrivacy' in data) || (data.birthdayPrivacy is string && data.birthdayPrivacy in ['Semua Orang', 'Kontak Saya', 'Hanya Saya'])) &&
              (!('username' in data) || (data.username is string && data.username.size() <= 64)) &&
              (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
              (!('disappearingDuration' in data) || (data.disappearingDuration is string && data.disappearingDuration.size() <= 50)) &&
@@ -110,6 +112,7 @@ service cloud.firestore {
                        incoming().keys().hasAll(['userId', 'createdAt']) &&
                        incoming().keys().hasOnly([
                          'id', 'userId', 'telegramId', 'contacts', 'name', 'bio', 'username',
+                         'birthdayMillis', 'birthdayPrivacy',
                          'avatarUrl', 'disappearingDuration', 'two_step_email', 'biometric_enabled',
                          'two_step_enabled', 'isMuted', 'muted', 'blocked', 'saveToCamera',
                          'fcmToken', 'presence', 'lastSeen', 'createdAt', 'updatedAt'
@@ -123,6 +126,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'id', 'telegramId', 'contacts', 'name', 'bio', 'username',
+                         'birthdayMillis', 'birthdayPrivacy',
                          'avatarUrl', 'disappearingDuration', 'two_step_email', 'biometric_enabled',
                          'two_step_enabled', 'isMuted', 'muted', 'blocked', 'saveToCamera',
                          'fcmToken', 'presence', 'lastSeen', 'updatedAt'
@@ -238,6 +242,26 @@ service cloud.firestore {
       match /imported_playlists/{playlistId} {
         allow read, write: if isSignedIn() && isValidId(userId) && isValidId(playlistId) && request.auth.uid == userId;
       }
+
+      // 1f. Starred Messages (/users/{userId}/starred_messages/{messageId}) - Owner Only
+      match /starred_messages/{messageId} {
+        function isValidStarredMessage(data) {
+          return data.chatId is string && data.chatId.size() >= 1 && data.chatId.size() <= 128 &&
+                 data.messageId is string && data.messageId == messageId &&
+                 data.messageId.size() >= 1 && data.messageId.size() <= 128 &&
+                 data.keys().hasOnly(['chatId', 'messageId', 'createdAt']) &&
+                 (!('createdAt' in data) || isValidServerTimestamp(data.createdAt));
+        }
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(messageId) &&
+                                 request.auth.uid == userId &&
+                                 incoming().messageId == messageId &&
+                                 incoming().chatId is string &&
+                                 isValidStarredMessage(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(messageId) && request.auth.uid == userId;
+      }
     }
 
     // 2. Chats Collection (/chats/{chatId})
@@ -246,9 +270,33 @@ service cloud.firestore {
              (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 128));
     }
 
+    function isValidVerifiedByMap(data) {
+      return !('verifiedBy' in data) ||
+             (data.verifiedBy is map && data.verifiedBy.size() <= 50);
+    }
+
+    function verifiedByChangeAllowed(incomingData, existingData) {
+      return !('verifiedBy' in incomingData) ||
+             (('verifiedBy' in existingData) && incomingData.verifiedBy == existingData.verifiedBy) ||
+             (
+               incomingData.verifiedBy is map &&
+               request.auth.uid in incomingData.verifiedBy.keys() &&
+               incomingData.verifiedBy[request.auth.uid] is bool &&
+               (
+                 ('verifiedBy' in existingData)
+                   ? (existingData.verifiedBy is map &&
+                      incomingData.verifiedBy.diff(existingData.verifiedBy).affectedKeys().hasOnly([request.auth.uid]))
+                   : incomingData.verifiedBy.keys().hasOnly([request.auth.uid])
+               )
+             );
+    }
+
     function isValidChatRoom(data) {
       return isValidBoundedStringList(data.participants, 50) &&
              request.auth.uid in data.participants &&
+             (!('disappearingDuration' in data) || (data.disappearingDuration is string && data.disappearingDuration in ['Mati', '24 Jam', '7 Hari', '90 Hari'])) &&
+             (!('screenCaptureBlocker' in data) || data.screenCaptureBlocker is bool) &&
+             isValidVerifiedByMap(data) &&
              (!('name' in data) || (data.name is string && data.name.size() <= 120)) &&
              (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
              (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
@@ -283,7 +331,8 @@ service cloud.firestore {
                          'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                          'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
                          'timestamp', 'unreadCount', 'unreadCounts', 'isPinned', 'isMuted', 'isRead', 'isGroup',
-                         'hasTopics', 'isChannel', 'participants', 'isArchived', 'archived', 'pinnedMessageIds'
+                         'hasTopics', 'isChannel', 'participants', 'isArchived', 'archived', 'pinnedMessageIds',
+                         'disappearingDuration', 'screenCaptureBlocker', 'verifiedBy'
                        ]) &&
                        isValidChatRoom(incoming());
 
@@ -304,9 +353,11 @@ service cloud.firestore {
                          'id', 'name', 'avatarUrl', 'lastMessage', 'lastSenderId',
                          'lastMessageTime', 'timestampMillis', 'updatedAt', 'participantProfiles',
                          'timestamp', 'unreadCount', 'unreadCounts', 'isPinned', 'isMuted', 'isRead',
-                         'hasTopics', 'isChannel', 'isArchived', 'archived', 'isGroup', 'pinnedMessageIds'
+                         'hasTopics', 'isChannel', 'isArchived', 'archived', 'isGroup', 'pinnedMessageIds',
+                         'disappearingDuration', 'screenCaptureBlocker', 'verifiedBy'
                        ]) &&
-                       (!('pinnedMessageIds' in incoming()) || isValidPinnedIdList(incoming().pinnedMessageIds));
+                       (!('pinnedMessageIds' in incoming()) || isValidPinnedIdList(incoming().pinnedMessageIds)) &&
+                       verifiedByChangeAllowed(incoming(), existing());
 
       allow delete: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().participants;
 
@@ -352,6 +403,7 @@ service cloud.firestore {
                (!('checklistItems' in data) || data.checklistItems == null || isValidChecklistItems(data.checklistItems)) &&
                (!('allowOthersToToggle' in data) || data.allowOthersToToggle is bool) &&
                (!('voiceDurationMillis' in data) || data.voiceDurationMillis == null || (data.voiceDurationMillis is int && data.voiceDurationMillis >= 100 && data.voiceDurationMillis <= 3600000)) &&
+               (!('disappearingSeconds' in data) || data.disappearingSeconds == null || (data.disappearingSeconds is int && data.disappearingSeconds > 0 && data.disappearingSeconds <= 315360000)) &&
                (!('voiceWaveform' in data) || data.voiceWaveform == null || isValidVoiceWaveform(data.voiceWaveform));
       }
 
@@ -359,7 +411,7 @@ service cloud.firestore {
         return data.senderId is string && data.senderId == request.auth.uid && data.senderId.size() <= 128 &&
                data.participants is list && request.auth.uid in data.participants &&
                data.isSystem == true &&
-               data.systemType is string && data.systemType in ['pin', 'unpin'] &&
+               data.systemType is string && data.systemType in ['pin', 'unpin', 'disappearing'] &&
                data.systemText is string && data.systemText.size() >= 1 && data.systemText.size() <= 300 &&
                isValidServerTimestamp(data.timestamp) &&
                (!('systemTargetId' in data) || (data.systemTargetId is string && data.systemTargetId.size() <= 128)) &&
@@ -393,7 +445,7 @@ service cloud.firestore {
                                'timestampFormatted', 'topicId', 'replyToId', 'replyToText',
                                'replyToSender', 'forwardedFrom', 'forwardedAt', 'checklistTitle',
                                'checklistItems', 'allowOthersToToggle',
-                               'voiceDurationMillis', 'voiceWaveform', 'participants'
+                               'voiceDurationMillis', 'voiceWaveform', 'participants', 'disappearingSeconds'
                              ]) &&
                              isValidChatMessage(incoming())
                            ) ||

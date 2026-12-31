@@ -79,6 +79,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,6 +137,7 @@ private fun android.content.Context.findActivitySafe(): android.app.Activity? {
 @Composable
 fun ChatRoomScreen(
     chatId: String,
+    initialMessageId: String? = null,
     onBack: () -> Unit,
     onContactInfoClick: (String) -> Unit,
     onNavigateToCreatePoll: (String) -> Unit = {},
@@ -173,10 +178,13 @@ fun ChatRoomScreen(
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val pinAlert by viewModel.pinAlert.collectAsStateWithLifecycle()
     val starredIds by viewModel.starredIds.collectAsStateWithLifecycle()
+    val chatPolicy by viewModel.chatPolicy.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize()) {
     ChatRoomContent(
         chatId = chatId,
+        initialMessageId = initialMessageId,
+        screenCaptureBlocker = chatPolicy.screenCaptureBlocker,
         uiState = uiState,
         currentChat = currentChat,
         topics = topics,
@@ -208,6 +216,7 @@ fun ChatRoomScreen(
         onSearchQueryChange = viewModel::onSearchQueryChange,
         onSearchNext = viewModel::nextSearchResult,
         onSearchPrev = viewModel::prevSearchResult,
+        onSelectSearchResult = viewModel::selectSearchResult,
         pinAlert = pinAlert,
         onDismissPinAlert = viewModel::consumePinAlert,
         editingMessage = editingMessage,
@@ -240,6 +249,8 @@ fun ChatRoomContent(
     uiState: ChatRoomUiState,
     chatViewModel: ChatRoomViewModel? = null,
     onBack: () -> Unit,
+    initialMessageId: String? = null,
+    screenCaptureBlocker: Boolean = false,
     onContactInfoClick: () -> Unit,
     onSendMessage: (String) -> Unit,
     onSendVoiceNote: ((String, Long, List<Float>) -> Unit)? = null,
@@ -269,6 +280,7 @@ fun ChatRoomContent(
     onSearchQueryChange: (String) -> Unit = {},
     onSearchNext: () -> Unit = {},
     onSearchPrev: () -> Unit = {},
+    onSelectSearchResult: (Int) -> Unit = {},
     pinAlert: String? = null,
     onDismissPinAlert: () -> Unit = {},
     editingMessage: com.jayra.app.model.Message? = null,
@@ -302,18 +314,20 @@ fun ChatRoomContent(
         else -> null
     }
     val chatBg = wallpaperBg ?: if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
-    DisposableEffect(contactPrefs.screenCaptureBlocker, contactPrefs.clipboardAutoPurge) {
-        com.jayra.app.data.ContactSecurityRuntime.clipboardAutoPurge = contactPrefs.clipboardAutoPurge
+    val customWallpaperPath = remember(contactPrefs.wallpaper) {
+        val w = contactPrefs.wallpaper
+        if (w.startsWith("/") || w.startsWith("file:")) w.removePrefix("file://") else null
+    }
+    DisposableEffect(screenCaptureBlocker) {
         val activity = context.findActivitySafe()
         if (activity != null) {
-            if (contactPrefs.screenCaptureBlocker) {
+            if (screenCaptureBlocker) {
                 activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             } else {
                 activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
         onDispose {
-            com.jayra.app.data.ContactSecurityRuntime.clipboardAutoPurge = true
             activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
@@ -714,7 +728,18 @@ fun ChatRoomContent(
     LaunchedEffect(searchState.active, searchState.currentMessageId) {
         val targetId = searchState.currentMessageId ?: return@LaunchedEffect
         if (searchState.active && targetId.isNotBlank()) {
-            scrollToMessage(targetId, highlight = false)
+            scrollToMessage(targetId, highlight = true)
+        }
+    }
+
+    // Jump to a specific message when opened from Starred Messages / Media / Search.
+    var initialJumpDone by remember(chatId, initialMessageId) { mutableStateOf(false) }
+    LaunchedEffect(chatId, initialMessageId, successMessages.size) {
+        if (initialJumpDone) return@LaunchedEffect
+        val target = initialMessageId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (successMessages.any { it.id == target }) {
+            initialJumpDone = true
+            scrollToMessage(target, highlight = true)
         }
     }
 
@@ -838,7 +863,7 @@ fun ChatRoomContent(
                                 onClick = { showTopMenu = false; onOpenSearch() }
                             ),
                             IosMenuItem(
-                                label = "Media, Tautan, Dokumen",
+                                label = "Media, Tautan, dan Dokumen",
                                 icon = IosSymbols.Photo,
                                 onClick = { showTopMenu = false; showMediaSheet = true }
                             ),
@@ -931,6 +956,100 @@ fun ChatRoomContent(
                             IosIcon(CupertinoIcons.Default.Xmark, "Tutup pencarian", tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73), modifier = Modifier.size(15.dp))
                         }
                     }
+                    if (searchState.query.isNotBlank()) {
+                        val searchResults = remember(searchState.resultIds, successMessages) {
+                            val byId = successMessages.associateBy { it.id }
+                            searchState.resultIds.mapNotNull { id -> byId[id] }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.97f) else Color.White.copy(alpha = 0.97f))
+                                .border(0.5.dp, if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6), RoundedCornerShape(14.dp))
+                                .heightIn(max = 280.dp)
+                        ) {
+                            if (searchResults.isEmpty()) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    IosText(
+                                        text = "Tidak ada hasil",
+                                        fontSize = 14.sp,
+                                        color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
+                                    )
+                                }
+                            } else {
+                                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                                    items(searchResults.size) { index ->
+                                        val msg = searchResults[index]
+                                        val selected = searchState.currentMessageId == msg.id
+                                        val snippet = EncryptedMediaHelper.formatMediaPreview(msg.text).ifBlank { msg.text }
+                                        val q = searchState.query.trim()
+                                        val annotated = remember(msg.id, q) {
+                                            if (q.isEmpty()) AnnotatedString(snippet.take(140))
+                                            else buildAnnotatedString {
+                                                val lower = snippet.lowercase()
+                                                val needle = q.lowercase()
+                                                var start = 0
+                                                while (true) {
+                                                    val hit = lower.indexOf(needle, start)
+                                                    if (hit < 0) {
+                                                        append(snippet.substring(start.coerceAtMost(snippet.length)))
+                                                        break
+                                                    }
+                                                    append(snippet.substring(start, hit))
+                                                    withStyle(SpanStyle(color = iosBlue, fontWeight = FontWeight.Bold)) {
+                                                        append(snippet.substring(hit, (hit + q.length).coerceAtMost(snippet.length)))
+                                                    }
+                                                    start = hit + q.length
+                                                    if (start >= snippet.length) break
+                                                }
+                                            }
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(if (selected) iosBlue.copy(alpha = 0.12f) else Color.Transparent)
+                                                .clickable {
+                                                    onSelectSearchResult(index)
+                                                    scrollToMessage(msg.id, highlight = true)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                        ) {
+                                            BasicText(
+                                                text = annotated,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = TextStyle(
+                                                    fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
+                                                    color = headerForeground,
+                                                    fontSize = 14.sp,
+                                                    lineHeight = 19.sp
+                                                )
+                                            )
+                                            IosText(
+                                                text = (msg.senderName.ifBlank { "Pesan" }) + " • " + msg.timestamp,
+                                                fontSize = 11.sp,
+                                                color = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
+                                            )
+                                        }
+                                        if (index < searchResults.lastIndex) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 12.dp)
+                                                    .height(0.5.dp)
+                                                    .background(if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Fase 22.3: Topic Tabs jika chat.isGroup && chat.hasTopics == true
@@ -983,6 +1102,14 @@ fun ChatRoomContent(
                 .weight(1f)
                 .background(chatBg)
         ) {
+            if (customWallpaperPath != null) {
+                AsyncImage(
+                    model = java.io.File(customWallpaperPath),
+                    contentDescription = "Wallpaper",
+                    contentScale = if (contactPrefs.wallpaperFit) ContentScale.Crop else ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             when (uiState) {
                 is ChatRoomUiState.Loading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1111,18 +1238,11 @@ fun ChatRoomContent(
                                     else pinDurationTarget = msg
                                 },
                                 onCopyClick = {
-                                    if (com.jayra.app.data.ContactSecurityRuntime.clipboardAutoPurge) {
-                                        SecurityRepository.copyWithAutoClear(
-                                            context = context,
-                                            label = "Jayra message",
-                                            text = msg.text,
-                                            scope = scope
-                                        )
-                                    } else {
-                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Jayra message", msg.text))
-                                        showIosToast("Disalin ke clipboard", false)
-                                    }
+                                    SecurityRepository.copyToClipboard(
+                                        context = context,
+                                        label = "Jayra message",
+                                        text = msg.text
+                                    )
                                 },
                                 isStarred = msg.id in starredIds,
                                 onStarClick = { onToggleStar(msg.id) },
@@ -1723,7 +1843,7 @@ fun ChatRoomContent(
         IosBottomSheet(visible = true, onDismiss = { showMediaSheet = false }) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 IosText(
-                    text = "Media, Tautan, Dokumen",
+                    text = "Media, Tautan, dan Dokumen",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isDark) Color.White else Color.Black,
@@ -1768,8 +1888,24 @@ fun ChatRoomContent(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
-                                        showMediaSheet = false
-                                        scrollToMessage(msg.id, highlight = true)
+                                        if (mediaSheetTab == 1) {
+                                            val url = Regex("https?://\\S+").find(msg.text)?.value?.trimEnd('.', ',', ')', ']', '"', '\'')
+                                            val opened = if (url != null) runCatching {
+                                                context.startActivity(
+                                                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                )
+                                                true
+                                            }.getOrDefault(false) else false
+                                            if (opened) showMediaSheet = false else {
+                                                showMediaSheet = false
+                                                scrollToMessage(msg.id, highlight = true)
+                                            }
+                                        } else {
+                                            showMediaSheet = false
+                                            scrollToMessage(msg.id, highlight = true)
+                                        }
                                     }
                                     .padding(vertical = 10.dp, horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically

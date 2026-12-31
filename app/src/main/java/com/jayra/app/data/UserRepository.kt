@@ -9,6 +9,7 @@ import com.jayra.app.model.PrivacySettings
 import com.jayra.app.model.User
 import com.jayra.app.security.EncryptionHelper
 import com.google.firebase.auth.FirebaseAuth
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import java.security.MessageDigest
@@ -214,6 +215,8 @@ class UserRepository(
 
     companion object {
         private const val KEY_SESSION_UID = "auth_session_uid"
+
+        // (Public profile snapshot lives at top level of this file.)
         private const val KEY_SESSION_USERNAME = "auth_session_username"
         private const val KEY_SESSION_NAME = "auth_session_name"
         private const val KEY_SESSION_PHONE = "auth_session_phone"
@@ -242,6 +245,147 @@ class UserRepository(
                 .take(32)
             return if (prefix.length >= 3) prefix else "jayra_${prefix.ifBlank { "user" }}".take(32)
         }
+    }
+
+    /**
+     * Watches another user's public profile document in realtime so display
+     * name, bio and birthday changes show up without reopening the screen.
+     */
+    fun observePublicProfile(uid: String): Flow<PublicProfile?> = callbackFlow {
+        if (uid.isBlank() || uid == "user_telegram_me") {
+            trySend(null)
+            awaitClose { }
+            return@callbackFlow
+        }
+        val db = firestore
+        if (db == null) {
+            trySend(null)
+            awaitClose { }
+            return@callbackFlow
+        }
+        val listener = db.collection("users").document(uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) {
+                    trySend(null)
+                    return@addSnapshotListener
+                }
+                val data = snapshot.data ?: emptyMap()
+                val displayName = (data["name"] as? String).orEmpty().trim()
+                val username = (data["username"] as? String).orEmpty().trim().removePrefix("@")
+                val bio = (data["bio"] as? String).orEmpty()
+                val birthdayMillis = (data["birthdayMillis"] as? Number)?.toLong() ?: 0L
+                val birthdayPrivacy = (data["birthdayPrivacy"] as? String)
+                    ?.takeIf { it.isNotBlank() } ?: "Kontak Saya"
+                val avatarUrl = (data["avatarUrl"] as? String).orEmpty()
+                val jayraId = (data["telegramId"] as? String)
+                    ?.takeIf { it.isNotBlank() } ?: deriveJayraId(uid)
+                trySend(
+                    PublicProfile(
+                        uid = uid,
+                        displayName = displayName.ifBlank { username },
+                        username = username,
+                        bio = bio,
+                        birthdayMillis = birthdayMillis,
+                        birthdayPrivacy = birthdayPrivacy,
+                        avatarUrl = avatarUrl,
+                        jayraId = jayraId
+                    )
+                )
+            }
+        awaitClose { listener.remove() }
+    }
+
+    /** Updates only the `name` field of the signed-in user's profile. */
+    suspend fun updateDisplayName(rawName: String): Boolean {
+        val cleanName = rawName.trim().replace(Regex("\\s+"), " ").take(80)
+        if (cleanName.isEmpty()) return false
+        val uid = currentUserId
+        val db = firestore
+        if (uid == "user_telegram_me" || db == null || auth?.currentUser == null) {
+            _currentUser.update { it.copy(name = cleanName) }
+            return true
+        }
+        val ok = runCatching {
+            withContext(Dispatchers.IO) {
+                Tasks.await(
+                    db.collection("users").document(uid).update(
+                        mapOf(
+                            "name" to cleanName,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            }
+        }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }.isSuccess
+        if (!ok) return false
+        _currentUser.update { it.copy(name = cleanName) }
+        JayraApp.appContextOrNull()?.let { ctx ->
+            withContext(Dispatchers.IO) {
+                EncryptionHelper.saveEncryptedPref(ctx, sessionKey(KEY_SESSION_NAME, uid), cleanName)
+            }
+        }
+        runCatching {
+            auth?.currentUser?.let { user ->
+                val profile = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                    .setDisplayName(cleanName)
+                    .build()
+                user.updateProfile(profile)
+            }
+        }
+        return true
+    }
+
+    /** Updates only the `bio` field of the signed-in user's profile. */
+    suspend fun updateBio(rawBio: String): Boolean {
+        val cleanBio = rawBio.trim().take(300)
+        val uid = currentUserId
+        val db = firestore
+        if (uid != "user_telegram_me" && db != null && auth?.currentUser != null) {
+            val ok = runCatching {
+                withContext(Dispatchers.IO) {
+                    Tasks.await(
+                        db.collection("users").document(uid).update(
+                            mapOf(
+                                "bio" to cleanBio,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    )
+                }
+            }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }.isSuccess
+            if (!ok) return false
+        }
+        _currentUser.update { it.copy(bio = cleanBio) }
+        return true
+    }
+
+    /** Updates only the birthday fields of the signed-in user's profile. */
+    suspend fun updateBirthday(birthdayMillis: Long?, privacy: String): Boolean {
+        val cleanPrivacy = when (privacy) {
+            "Semua Orang", "Kontak Saya", "Hanya Saya" -> privacy
+            else -> "Kontak Saya"
+        }
+        val millis = birthdayMillis?.takeIf { it > 0L } ?: 0L
+        val uid = currentUserId
+        val db = firestore
+        if (uid != "user_telegram_me" && db != null && auth?.currentUser != null) {
+            val ok = runCatching {
+                withContext(Dispatchers.IO) {
+                    Tasks.await(
+                        db.collection("users").document(uid).update(
+                            mapOf(
+                                "birthdayMillis" to millis,
+                                "birthdayPrivacy" to cleanPrivacy,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    )
+                }
+            }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }.isSuccess
+            if (!ok) return false
+        }
+        _currentUser.update { it.copy(birthdayMillis = millis, birthdayPrivacy = cleanPrivacy) }
+        return true
     }
 
     fun getPrivacySettings(): Flow<PrivacySettings> = _privacySettings.asStateFlow()
@@ -353,3 +497,16 @@ class UserRepository(
         _notificationSettings.update { it.copy(isMessagePreviewEnabled = enabled) }
     }
 }
+
+
+/** Public profile snapshot of another Jayra user (read-only fields). */
+data class PublicProfile(
+    val uid: String = "",
+    val displayName: String = "",
+    val username: String = "",
+    val bio: String = "",
+    val birthdayMillis: Long = 0L,
+    val birthdayPrivacy: String = "Kontak Saya",
+    val avatarUrl: String = "",
+    val jayraId: String = ""
+)

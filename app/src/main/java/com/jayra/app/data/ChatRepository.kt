@@ -8,6 +8,7 @@ import com.jayra.app.data.local.MessageDao
 import com.jayra.app.data.local.MessageEntity
 import com.jayra.app.model.ChecklistItem
 import com.jayra.app.model.Chat
+import com.jayra.app.model.ChatPolicy
 import com.jayra.app.model.Message
 import com.jayra.app.model.MessageStatus
 import com.jayra.app.model.MessageType
@@ -108,6 +109,227 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Shared per-chat policy stored on `chats/{chatId}` so both participants
+     * see the same disappearing-message duration, screen-capture policy and
+     * safety-number verification state.
+     */
+    fun observeChatPolicy(rawChatId: String): Flow<ChatPolicy> = callbackFlow {
+        val chatId = resolveCanonicalChatId(rawChatId)
+        val db = firestore
+        if (db == null || chatId.isBlank()) {
+            trySend(ChatPolicy())
+            awaitClose { }
+            return@callbackFlow
+        }
+        fun parse(data: Map<String, Any>?): ChatPolicy {
+            val verified = (data?.get("verifiedBy") as? Map<*, *>)
+                ?.entries
+                ?.mapNotNull { (k, v) ->
+                    val key = k as? String ?: return@mapNotNull null
+                    val bool = v as? Boolean ?: return@mapNotNull null
+                    key to bool
+                }
+                ?.toMap()
+                ?: emptyMap()
+            return ChatPolicy(
+                disappearingDuration = (data?.get("disappearingDuration") as? String)
+                    ?.takeIf { it.isNotBlank() } ?: "Mati",
+                screenCaptureBlocker = (data?.get("screenCaptureBlocker") as? Boolean) ?: false,
+                verifiedBy = verified
+            )
+        }
+        val listener = try {
+            db.collection("chats").document(chatId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        reportSyncError(error)
+                        return@addSnapshotListener
+                    }
+                    trySend(parse(snapshot?.data))
+                }
+        } catch (e: Exception) {
+            reportSyncError(e)
+            trySend(ChatPolicy())
+            null
+        }
+        awaitClose { listener?.remove() }
+    }
+
+    suspend fun setChatDisappearingDuration(rawChatId: String, duration: String) {
+        val chatId = resolveCanonicalChatId(rawChatId)
+        val clean = when (duration) {
+            "24 Jam", "7 Hari", "90 Hari" -> duration
+            else -> "Mati"
+        }
+        localPrefs()?.edit()?.putString("disappearing_${currentUserId}_$chatId", clean)?.apply()
+        if (chatId.isBlank()) return
+        withContext(Dispatchers.IO) {
+            val db = firestore ?: return@withContext
+            if (auth?.currentUser == null) return@withContext
+            runCatching {
+                db.collection("chats").document(chatId)
+                    .set(mapOf("disappearingDuration" to clean), SetOptions.merge())
+            }.onFailure { reportSyncError(it as? Exception) }
+        }
+    }
+
+    suspend fun setChatScreenCaptureBlocker(rawChatId: String, enabled: Boolean) {
+        val chatId = resolveCanonicalChatId(rawChatId)
+        if (chatId.isBlank()) return
+        withContext(Dispatchers.IO) {
+            val db = firestore ?: return@withContext
+            if (auth?.currentUser == null) return@withContext
+            runCatching {
+                db.collection("chats").document(chatId)
+                    .set(mapOf("screenCaptureBlocker" to enabled), SetOptions.merge())
+            }.onFailure { reportSyncError(it as? Exception) }
+        }
+    }
+
+    suspend fun setChatVerified(rawChatId: String, uid: String, verified: Boolean) {
+        val chatId = resolveCanonicalChatId(rawChatId)
+        if (chatId.isBlank() || uid.isBlank() || uid != currentUserId) return
+        withContext(Dispatchers.IO) {
+            val db = firestore ?: return@withContext
+            if (auth?.currentUser == null) return@withContext
+            runCatching {
+                db.collection("chats").document(chatId)
+                    .update(
+                        com.google.firebase.firestore.FieldPath.of("verifiedBy", uid),
+                        verified
+                    )
+            }.onFailure { reportSyncError(it as? Exception) }
+        }
+    }
+
+    /**
+     * Posts an in-chat system indicator (WhatsApp style) when disappearing
+     * messages are enabled/changed, persisted so both participants see it.
+     */
+    suspend fun sendDisappearingNotice(rawChatId: String, duration: String) {
+        val chatId = resolveCanonicalChatId(rawChatId)
+        val uid = currentUserId
+        if (chatId.isBlank() || uid.isBlank()) return
+        val clean = when (duration) {
+            "24 Jam", "7 Hari", "90 Hari" -> duration
+            else -> "Mati"
+        }
+        val noticeText = if (clean == "Mati") {
+            "Pesan sementara dimatikan"
+        } else {
+            "Pesan sementara diubah menjadi $clean"
+        }
+        val now = System.currentTimeMillis()
+        val noticeId = "disp_" + UUID.randomUUID().toString()
+        val receiverId = otherUserIdFor(chatId)
+        val topicId = "general"
+        withContext(Dispatchers.IO) {
+            runCatching {
+                messageDao.insertMessage(
+                    MessageEntity(
+                        id = noticeId,
+                        chatId = chatId,
+                        senderId = "system",
+                        receiverId = receiverId,
+                        text = "",
+                        timestamp = now,
+                        status = MessageStatus.READ.name,
+                        topicId = topicId,
+                        systemText = noticeText.take(300),
+                        pinned = false,
+                        pinnedAt = 0L,
+                        pinnedBy = "",
+                        pinnedUntil = 0L
+                    )
+                )
+            }
+        }
+        val db = firestore
+        if (db == null || auth?.currentUser == null) return
+        val participants = resolveRemoteParticipants(chatId, uid, null)
+        val timeString = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(now))
+        val noticeData = mapOf<String, Any?>(
+            "senderId" to uid,
+            "senderName" to (myDisplayNameCache[uid] ?: auth?.currentUser?.displayName ?: "Jayra").take(100),
+            "receiverId" to receiverId,
+            "participants" to participants,
+            "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+            "timestampFormatted" to timeString,
+            "topicId" to topicId,
+            "isSystem" to true,
+            "systemType" to "disappearing",
+            "systemText" to noticeText.take(300)
+        )
+        withContext(Dispatchers.IO) {
+            runCatching {
+                Tasks.await(
+                    db.collection("chats").document(chatId)
+                        .collection("messages").document(noticeId).set(noticeData)
+                )
+            }.onFailure { Log.e("ChatRepo", "disappearing notice gagal: ${it.message}", it) }
+        }
+    }
+
+    /**
+     * Removes expired disappearing messages from Room (and from Firestore when
+     * the signed-in user is the sender, the only side rules allow to delete).
+     */
+    suspend fun purgeExpiredMessages(rawChatId: String) {
+        val chatId = resolveCanonicalChatId(rawChatId)
+        if (chatId.isBlank()) return
+        val uid = currentUserId
+        val now = System.currentTimeMillis()
+        val entities = withContext(Dispatchers.IO) {
+            runCatching { messageDao.getMessagesForChat(chatId).first() }.getOrDefault(emptyList())
+        }
+        val expired = entities.filter { e ->
+            val secs = e.disappearingSeconds
+            secs != null && secs > 0L && e.timestamp > 0L && e.timestamp + secs * 1000L <= now
+        }
+        if (expired.isEmpty()) return
+        val db = firestore
+        for (e in expired) {
+            _deletedIds.add("$chatId:${e.id}")
+            withContext(Dispatchers.IO) {
+                runCatching { messageDao.deleteMessage(chatId, e.id) }
+            }
+            if (e.senderId == uid && db != null && auth?.currentUser != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        Tasks.await(
+                            db.collection("chats").document(chatId)
+                                .collection("messages").document(e.id).delete()
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** Reads a single message (local cache first) and decrypts it for UI use. */
+    suspend fun fetchMessageById(rawChatId: String, messageId: String): Message? {
+        val chatId = resolveCanonicalChatId(rawChatId)
+        if (chatId.isBlank() || messageId.isBlank()) return null
+        val local = withContext(Dispatchers.IO) {
+            messageDao.getMessageById(chatId, messageId)
+        }
+        if (local != null && local.text.isNotBlank() && !local.text.startsWith("[Pesan")) {
+            return toMessage(local)
+        }
+        val db = firestore ?: return local?.let { toMessage(it) }
+        if (auth?.currentUser == null) return local?.let { toMessage(it) }
+        val snap = runCatching {
+            Tasks.await(db.collection("chats").document(chatId).collection("messages").document(messageId).get())
+        }.getOrNull() ?: return local?.let { toMessage(it) }
+        if (!snap.exists()) return local?.let { toMessage(it) }
+        val parsed = parseMessageDocument(chatId, snap) ?: return local?.let { toMessage(it) }
+        val plain = runCatching {
+            resolveDocPlaintext(snap, parsed, local)
+        }.getOrElse { parsed.text }
+        return parsed.copy(text = plain)
+    }
+
     private fun clearedAtKey(chatId: String): String = "cleared_${currentUserId}_$chatId"
 
     fun clearedAtFor(chatId: String): Long {
@@ -147,6 +369,8 @@ class ChatRepository(
         chatMessageListeners.clear()
         chatReceiptListeners.values.forEach { runCatching { it.remove() } }
         chatReceiptListeners.clear()
+        partnerProfileListeners.values.forEach { runCatching { it.remove() } }
+        partnerProfileListeners.clear()
         activeOpenChatId = null
         knownExistingChats.clear()
         chatSnapshotCache.clear()
@@ -413,6 +637,44 @@ class ChatRepository(
         chatSyncListener?.remove()
         chatSyncListener = null
         chatSyncUid = null
+        partnerProfileListeners.values.forEach { runCatching { it.remove() } }
+        partnerProfileListeners.clear()
+    }
+
+    private val partnerProfileListeners = ConcurrentHashMap<String, com.google.firebase.firestore.ListenerRegistration>()
+
+    /**
+     * Watches a DM partner's public profile so display-name changes appear in
+     * the chat list and chat header without reopening the app.
+     */
+    private fun observePartnerDisplayName(
+        db: FirebaseFirestore,
+        uid: String,
+        peerId: String
+    ) {
+        if (peerId.isBlank() || peerId == uid || partnerProfileListeners.containsKey(peerId)) return
+        val listener = try {
+            db.collection("users").document(peerId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                    val name = snapshot.getString("name")?.takeIf { it.isNotBlank() }
+                        ?: snapshot.getString("username")?.takeIf { it.isNotBlank() }
+                        ?: return@addSnapshotListener
+                    if (partnerNameCache[peerId] == name) return@addSnapshotListener
+                    partnerNameCache[peerId] = name
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { chatDao.updatePartnerDisplayName(name, peerId) }
+                        chatSnapshotCache.values.forEach { chat ->
+                            if (chat.otherUserId == peerId || chat.id.contains(peerId)) {
+                                chatSnapshotCache[chat.id] = chat.copy(otherUserName = name, name = name)
+                            }
+                        }
+                    }
+                }
+        } catch (_: Exception) {
+            null
+        }
+        if (listener != null) partnerProfileListeners[peerId] = listener
     }
 
     private fun ensureAuthSyncBridge() {
@@ -506,6 +768,9 @@ class ChatRepository(
                         } else {
                             participants.firstOrNull { it != uid }
                                 ?: parseOtherUidFromDmId(doc.id, uid)
+                        }
+                        if (!isGroup && otherId.isNotBlank() && otherId != uid) {
+                            observePartnerDisplayName(db, uid, otherId)
                         }
                         val existing = chatDao.getChat(doc.id).firstOrNull()
                         val profiles = data["participantProfiles"] as? Map<*, *>
@@ -945,6 +1210,7 @@ class ChatRepository(
                     }
                     put("senderCipherText", senderCopyCipher)
                     put("senderIv", senderCopyIv)
+                    disappearingSeconds?.takeIf { it > 0L }?.let { put("disappearingSeconds", it) }
                     if (recipientVaultTriple != null) {
                         put("recipientVaultCipher", recipientVaultTriple.first)
                         put("recipientVaultIv", recipientVaultTriple.second)
@@ -1138,12 +1404,23 @@ class ChatRepository(
     // Checklist
     // -------------------------------------------------------------------------
 
+    private fun localDisappearingSeconds(chatId: String): Long? {
+        val raw = localPrefs()?.getString("disappearing_${currentUserId}_$chatId", null) ?: return null
+        return when (raw) {
+            "24 Jam" -> 24L * 60L * 60L
+            "7 Hari" -> 7L * 24L * 60L * 60L
+            "90 Hari" -> 90L * 24L * 60L * 60L
+            else -> null
+        }
+    }
+
     suspend fun sendChecklistMessage(
         chatId: String,
         title: String,
         items: List<ChecklistItem>,
         allowOthersToToggle: Boolean = true,
-        topicId: String = "general"
+        topicId: String = "general",
+        disappearingSeconds: Long? = null
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
         val resolvedChatId = resolveCanonicalChatId(chatId)
@@ -1167,6 +1444,7 @@ class ChatRepository(
 
         val summaryText = buildChecklistSummaryText(trimmedTitle, sanitizedItems)
         val receiverId = otherUserIdFor(resolvedChatId)
+        val expirySeconds = disappearingSeconds?.takeIf { it > 0L } ?: localDisappearingSeconds(resolvedChatId)
 
         val sendingMsg = Message(
             id = msgId,
@@ -1176,6 +1454,7 @@ class ChatRepository(
             receiverId = receiverId,
             text = summaryText,
             type = MessageType.CHECKLIST,
+            disappearingSeconds = expirySeconds,
             timestamp = timeString,
             timestampMillis = now,
             status = MessageStatus.SENDING,
@@ -1234,7 +1513,8 @@ class ChatRepository(
         filePath: String,
         durationMillis: Long,
         waveform: List<Float>,
-        topicId: String = "general"
+        topicId: String = "general",
+        disappearingSeconds: Long? = null
     ): Message {
         require(chatId.isNotBlank()) { "chatId tidak boleh kosong." }
         val resolvedChatId = resolveCanonicalChatId(chatId)
@@ -1252,6 +1532,7 @@ class ChatRepository(
         val compact = com.jayra.app.util.AudioWaveTrimmer.formatCompactDurationMillis(safeDuration)
         val summaryText = "🎤 [Voice Note $compact]"
         val receiverId = otherUserIdFor(resolvedChatId)
+        val expirySeconds = disappearingSeconds?.takeIf { it > 0L } ?: localDisappearingSeconds(resolvedChatId)
 
         val sendingMsg = Message(
             id = msgId,
@@ -1261,6 +1542,7 @@ class ChatRepository(
             receiverId = receiverId,
             text = summaryText,
             type = MessageType.VOICE,
+            disappearingSeconds = expirySeconds,
             timestamp = timeString,
             timestampMillis = now,
             status = MessageStatus.SENDING,
@@ -1452,6 +1734,7 @@ class ChatRepository(
             put("timestampFormatted", timeString.take(64))
             put("topicId", normalizedTopicId.take(64))
             put("participants", participants)
+            message.disappearingSeconds?.takeIf { it > 0L }?.let { put("disappearingSeconds", it) }
             if (senderCipherText != null && senderIv != null) {
                 put("senderCipherText", senderCipherText)
                 put("senderIv", senderIv)
@@ -1496,6 +1779,7 @@ class ChatRepository(
             put("voiceDurationMillis", safeDuration)
             put("voiceWaveform", safeWaveform)
             put("participants", participants)
+            message.disappearingSeconds?.takeIf { it > 0L }?.let { put("disappearingSeconds", it) }
             if (senderCipherText != null && senderIv != null) {
                 put("senderCipherText", senderCipherText)
                 put("senderIv", senderIv)
@@ -1579,6 +1863,8 @@ class ChatRepository(
             val docTs = rawTs?.toDate()?.time ?: 0L
             if (clearedAt > 0L && docTs > 0L && docTs <= clearedAt) return@mapNotNull null
             val parsed = parseMessageDocument(chatId, doc) ?: return@mapNotNull null
+            val expiresAt = parsed.disappearingSeconds?.let { parsed.timestampMillis + it * 1000L }
+            if (expiresAt != null && expiresAt <= System.currentTimeMillis()) return@mapNotNull null
             val existingLocal = messageDao.getMessageById(chatId, doc.id)
             val isAlreadyRead = parsed.status == MessageStatus.READ
             val isNewForeign = existingLocal == null &&
@@ -1844,7 +2130,7 @@ class ChatRepository(
 
     private fun parseMessageDocument(
         chatId: String,
-        doc: QueryDocumentSnapshot
+        doc: com.google.firebase.firestore.DocumentSnapshot
     ): Message? {
         val data = doc.data
         val cipherText = data["cipherText"] as? String ?: (data["text"] as? String ?: "")
@@ -1918,7 +2204,8 @@ class ChatRepository(
             forwardedAt = (data["forwardedAt"] as? Number)?.toLong() ?: 0L,
             allowOthersToToggle = (data["allowOthersToToggle"] as? Boolean) ?: true,
             voiceDurationMillis = (data["voiceDurationMillis"] as? Number)?.toLong(),
-            voiceWaveform = parseVoiceWaveformFromRaw(data["voiceWaveform"])
+            voiceWaveform = parseVoiceWaveformFromRaw(data["voiceWaveform"]),
+            disappearingSeconds = (data["disappearingSeconds"] as? Number)?.toLong()?.takeIf { it > 0L }
         )
     }
 
@@ -2610,12 +2897,6 @@ class ChatRepository(
     }
 
     suspend fun ensureSavedMessagesChat(): String = currentUserId
-
-    suspend fun fetchMessageById(chatId: String, messageId: String): Message? {
-        return withContext(Dispatchers.IO) {
-            messageDao.getMessageById(chatId, messageId)?.let { toMessage(it) }
-        }
-    }
 
     suspend fun forwardMessageToChats(
         sourceMessage: Message,

@@ -121,19 +121,17 @@ fun MyProfileScreen(
             )
         },
         onCopyJayraId = { id ->
-            SecurityRepository.copyWithAutoClear(
+            SecurityRepository.copyToClipboard(
                 context = context,
                 label = "Jayra ID",
-                text = id,
-                scope = scope
+                text = id
             )
         },
         onCopyUsername = { username ->
-            SecurityRepository.copyWithAutoClear(
+            SecurityRepository.copyToClipboard(
                 context = context,
                 label = "Jayra Username",
-                text = "@$username",
-                scope = scope
+                text = "@$username"
             )
         },
         onAppLockToggle = viewModel::onAppLockToggle,
