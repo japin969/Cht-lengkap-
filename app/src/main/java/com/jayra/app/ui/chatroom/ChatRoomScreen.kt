@@ -1983,7 +1983,7 @@ fun ChatRoomContent(
                             ) {
                                 IosIcon(
                                     imageVector = when (mediaSheetTab) {
-                                        0 -> IosSymbols.Photo
+                                        0 -> if (msg.voiceDurationMillis != null) IosSymbols.VolumeUp else IosSymbols.Photo
                                         1 -> IosSymbols.Link
                                         else -> IosSymbols.Document
                                     },
@@ -2344,25 +2344,23 @@ fun PinnedMessageBanner(
                     fontWeight = FontWeight.SemiBold,
                     color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
                 )
-                if (totalCount > 1) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isDark) Color(0xFF0A84FF).copy(alpha = 0.22f)
-                                else Color(0xFF007AFF).copy(alpha = 0.14f)
-                            )
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                            .testTag("pinned_banner_count")
-                    ) {
-                        IosText(
-                            text = "${currentIndex + 1}/$totalCount",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isDark) Color(0xFF5AC8FA) else Color(0xFF007AFF)
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isDark) Color(0xFF0A84FF).copy(alpha = 0.22f)
+                            else Color(0xFF007AFF).copy(alpha = 0.14f)
                         )
-                    }
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                        .testTag("pinned_banner_count")
+                ) {
+                    IosText(
+                        text = "${currentIndex + 1}/$totalCount",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isDark) Color(0xFF5AC8FA) else Color(0xFF007AFF)
+                    )
                 }
             }
             IosText(
