@@ -107,6 +107,9 @@ interface ChatDao {
     @Query("UPDATE chats SET otherUserName = :displayName WHERE otherUserId = :otherUserId AND isGroup = 0")
     suspend fun updatePartnerDisplayName(displayName: String, otherUserId: String)
 
+    @Query("UPDATE chats SET otherUserName = :displayName WHERE chatId = :chatId AND isGroup = 0")
+    suspend fun updateChatDisplayName(displayName: String, chatId: String)
+
     @Query("DELETE FROM chats WHERE chatId = :chatId")
     suspend fun deleteChat(chatId: String)
 }

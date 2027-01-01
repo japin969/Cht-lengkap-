@@ -68,6 +68,7 @@ class ContactInfoViewModel(
     private var remoteProfile: PublicProfile? = null
     private var policy: ChatPolicy = ChatPolicy()
     private var observeJob: Job? = null
+    private var chatJob: Job? = null
     private var profileJob: Job? = null
     private var policyJob: Job? = null
     private var messagesJob: Job? = null
@@ -117,6 +118,18 @@ class ContactInfoViewModel(
                 .collect { contact ->
                     baseContact = contact
                     publishContact()
+                }
+        }
+
+        chatJob?.cancel()
+        chatJob = viewModelScope.launch {
+            chatRepository.observeChat(contactId)
+                .catch { }
+                .collect { chat ->
+                    if (chat != null) {
+                        chatSnapshot = chat
+                        publishContact()
+                    }
                 }
         }
 
@@ -476,11 +489,16 @@ class ContactInfoViewModel(
                 }
             }
         } else {
+            val peer = _peerUid.value.ifBlank { resolvePeerUid(currentContactId) }
             val ok = contactRepository.updateContactProfile(currentContactId, clean)
             if (!ok) {
                 showToast("Gagal memperbarui nama", true)
                 return false
             }
+            if (peer.isNotBlank() && peer != currentContactId) {
+                contactRepository.updateContactProfile(peer, clean)
+            }
+            chatRepository.updateLocalContactDisplayName(currentContactId, peer, clean)
             baseContact = baseContact.copy(name = clean, hasLocalAlias = true)
             mutateCurrent { it.copy(name = clean, hasLocalAlias = true) }
             showToast("Nama kontak diperbarui")

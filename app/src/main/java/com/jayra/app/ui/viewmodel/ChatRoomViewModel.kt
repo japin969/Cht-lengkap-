@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jayra.app.data.ChatRepository
 import com.jayra.app.data.ContactRepository
+import com.jayra.app.data.UserRepository
 import com.jayra.app.di.AppModule
 import com.jayra.app.model.Chat
 import com.jayra.app.model.ChatPolicy
@@ -43,7 +44,8 @@ class ChatRoomViewModel @JvmOverloads constructor(
     private val chatRepository: ChatRepository = AppModule.chatRepository,
     private val contactRepository: ContactRepository = AppModule.contactRepository,
     private val firestore: FirebaseFirestore? = AppModule.provideFirestore(application),
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val userRepository: UserRepository = AppModule.userRepository
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow<ChatRoomUiState>(ChatRoomUiState.Loading)
@@ -81,6 +83,9 @@ class ChatRoomViewModel @JvmOverloads constructor(
     val peerStatus: StateFlow<String> = _peerStatus.asStateFlow()
     private var peerPresenceJob: Job? = null
     private var peerPresenceUid: String? = null
+    private var peerProfileJob: Job? = null
+    private var peerProfileUid: String? = null
+    private var contactObserveJob: Job? = null
 
     private val _topics = MutableStateFlow(ChatTopic.DEFAULT_TOPICS)
     val topics: StateFlow<List<ChatTopic>> = _topics.asStateFlow()
@@ -213,7 +218,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
                 if (previousTopicsEnabled != nowTopicsEnabled && allMessagesForChat.isNotEmpty()) {
                     applyTopicFilterAndEmitState()
                 }
-                // Live presence for the peer (skipped for groups/self chats).
+                // Live presence & public profile for the peer (skipped for groups/self chats).
                 val peerUid = chat?.otherUserId?.takeIf { it.isNotBlank() && it != chatRepository.currentUserId }
                 if (peerUid != null && peerUid != peerPresenceUid) {
                     peerPresenceUid = peerUid
@@ -226,6 +231,28 @@ class ChatRoomViewModel @JvmOverloads constructor(
                         } catch (_: Exception) {
                             // Presence is best-effort; header falls back to contact status.
                         }
+                    }
+                }
+                if (peerUid != null && peerUid != peerProfileUid) {
+                    peerProfileUid = peerUid
+                    peerProfileJob?.cancel()
+                    peerProfileJob = viewModelScope.launch {
+                        try {
+                            userRepository.observePublicProfile(peerUid).collect { profile ->
+                                if (profile != null && profile.displayName.isNotBlank()) {
+                                    val base = cachedContact ?: contactRepository.getContactById(peerUid)
+                                    val localAlias = contactRepository.getLocalAlias(chatId)
+                                        ?: contactRepository.getLocalAlias(peerUid)
+                                    cachedContact = base.copy(
+                                        id = peerUid,
+                                        name = localAlias ?: profile.displayName,
+                                        hasLocalAlias = !localAlias.isNullOrBlank(),
+                                        avatarUrl = profile.avatarUrl.ifBlank { base.avatarUrl }
+                                    )
+                                    applyTopicFilterAndEmitState()
+                                }
+                            }
+                        } catch (_: Exception) {}
                     }
                 }
             }
@@ -314,6 +341,18 @@ class ChatRoomViewModel @JvmOverloads constructor(
         }
         val contact = contactRepository.getContactById(lookupId)
         cachedContact = contact
+        contactObserveJob?.cancel()
+        contactObserveJob = viewModelScope.launch {
+            contactRepository.observeContact(lookupId).collect { updated ->
+                val aliasFromChat = contactRepository.getLocalAlias(chatId)
+                cachedContact = if (!aliasFromChat.isNullOrBlank()) {
+                    updated.copy(name = aliasFromChat, hasLocalAlias = true)
+                } else {
+                    updated
+                }
+                applyTopicFilterAndEmitState()
+            }
+        }
         val appContext = getApplication<Application>().applicationContext
         var isFirstEmission = true
 
@@ -921,5 +960,7 @@ class ChatRoomViewModel @JvmOverloads constructor(
         realtimeSyncJob?.cancel()
         typingJob?.cancel()
         peerPresenceJob?.cancel()
+        peerProfileJob?.cancel()
+        contactObserveJob?.cancel()
     }
 }

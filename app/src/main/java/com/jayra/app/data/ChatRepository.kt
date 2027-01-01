@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -381,8 +382,10 @@ class ChatRepository(
         oldestMessageCursor.clear()
         exhaustedMessageHistory.clear()
         partnerNameCache.clear()
+        localAliasCache.clear()
         partnerNameFetchInFlight.clear()
         myDisplayNameCache.clear()
+        _partnerNameVersion.value = _partnerNameVersion.value + 1L
     }
     private val sendingInFlight: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
     private val chatSnapshotCache = ConcurrentHashMap<String, Chat>()
@@ -504,13 +507,29 @@ class ChatRepository(
             timestampMillis = chat.timestampMillis
         )
 
-    private fun toChat(entity: ChatEntity): Chat =
-        Chat(
+    private fun resolveEffectiveChatName(entity: ChatEntity): String {
+        if (entity.isGroup) return entity.otherUserName.ifBlank { entity.chatId }
+        val alias = localAliasCache[entity.chatId]?.takeIf { it.isNotBlank() }
+            ?: localAliasCache[entity.otherUserId]?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                com.jayra.app.di.AppModule.contactRepository.getLocalAlias(entity.chatId)
+                    ?: entity.otherUserId.takeIf { it.isNotBlank() }?.let {
+                        com.jayra.app.di.AppModule.contactRepository.getLocalAlias(it)
+                    }
+            }.getOrNull()
+        val liveProfile = partnerNameCache[entity.otherUserId]?.takeIf { it.isNotBlank() }
+        val fallback = entity.otherUserName.takeIf { it.isNotBlank() }
+        return alias ?: liveProfile ?: fallback ?: entity.chatId
+    }
+
+    private fun toChat(entity: ChatEntity): Chat {
+        val resolvedName = resolveEffectiveChatName(entity)
+        return Chat(
             id = entity.chatId,
-            name = entity.otherUserName.ifBlank { entity.chatId },
+            name = resolvedName,
             avatarUrl = entity.avatarUrl,
             otherUserId = entity.otherUserId,
-            otherUserName = entity.otherUserName,
+            otherUserName = if (entity.isGroup) entity.otherUserName else resolvedName,
             lastMessage = entity.lastMessage,
             timestamp = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(entity.lastMessageTime)),
             lastMessageTime = entity.lastMessageTime,
@@ -531,6 +550,7 @@ class ChatRepository(
             lastMessageIsOutgoing = entity.lastMessageIsOutgoing,
             timestampMillis = entity.timestampMillis
         )
+    }
 
     private fun toMessageEntity(msg: Message): MessageEntity =
         MessageEntity(
@@ -626,8 +646,47 @@ class ChatRepository(
     @Volatile private var chatSyncUid: String? = null
     private var chatSyncListener: com.google.firebase.firestore.ListenerRegistration? = null
     private val partnerNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val localAliasCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val _partnerNameVersion = MutableStateFlow(0L)
     private val partnerNameFetchInFlight: MutableSet<String> =
         java.util.Collections.synchronizedSet(mutableSetOf())
+
+    fun setMyDisplayName(uid: String, displayName: String) {
+        val clean = displayName.trim().take(80)
+        if (uid.isNotBlank() && clean.isNotEmpty()) {
+            myDisplayNameCache[uid] = clean
+        }
+    }
+
+    /**
+     * Propagates an edited contact alias immediately to the chat list, chat
+     * room header cache, and local Room database so all screens update live.
+     */
+    fun updateLocalContactDisplayName(chatId: String, peerUid: String, displayName: String) {
+        val clean = displayName.trim().replace(Regex("\\s+"), " ").take(80)
+        if (clean.isEmpty()) return
+        val resolvedChatId = if (chatId.isNotBlank()) resolveCanonicalChatId(chatId) else ""
+        if (resolvedChatId.isNotBlank()) localAliasCache[resolvedChatId] = clean
+        if (peerUid.isNotBlank()) localAliasCache[peerUid] = clean
+        chatSnapshotCache.values.forEach { chat ->
+            if (!chat.isGroup && (
+                    (resolvedChatId.isNotBlank() && chat.id == resolvedChatId) ||
+                    (peerUid.isNotBlank() && (chat.otherUserId == peerUid || chat.id.contains(peerUid)))
+                )
+            ) {
+                chatSnapshotCache[chat.id] = chat.copy(otherUserName = clean, name = clean)
+            }
+        }
+        _partnerNameVersion.value = _partnerNameVersion.value + 1L
+        scope.launch(Dispatchers.IO) {
+            if (peerUid.isNotBlank()) {
+                runCatching { chatDao.updatePartnerDisplayName(clean, peerUid) }
+            }
+            if (resolvedChatId.isNotBlank()) {
+                runCatching { chatDao.updateChatDisplayName(clean, resolvedChatId) }
+            }
+        }
+    }
 
     private var authStateListener: com.google.firebase.auth.FirebaseAuth.AuthStateListener? = null
 
@@ -657,8 +716,9 @@ class ChatRepository(
         peerId: String
     ) {
         if (peerId.isBlank() || peerId == uid) return
-        // Remove any existing listener before re-registering so name changes
-        // are always observed even after account switch or re-open.
+        // Keep an already-active listener for this session instead of removing
+        // and re-subscribing on every chats snapshot emission.
+        if (partnerProfileListeners.containsKey(peerId) && chatSyncUid == uid) return
         partnerProfileListeners.remove(peerId)?.remove()
         val listener = try {
             db.collection("users").document(peerId)
@@ -669,16 +729,21 @@ class ChatRepository(
                         ?: return@addSnapshotListener
                     if (partnerNameCache[peerId] == name) return@addSnapshotListener
                     partnerNameCache[peerId] = name
+                    val hasLocalAlias = localAliasCache.containsKey(peerId) ||
+                        chatSnapshotCache.values.any { !it.isGroup && it.otherUserId == peerId && localAliasCache.containsKey(it.id) }
+                    _partnerNameVersion.value = _partnerNameVersion.value + 1L
                     scope.launch(Dispatchers.IO) {
-                        runCatching { chatDao.updatePartnerDisplayName(name, peerId) }
-                        chatSnapshotCache.values.forEach { chat ->
-                            if (chat.otherUserId == peerId || chat.id.contains(peerId)) {
-                                chatSnapshotCache[chat.id] = chat.copy(otherUserName = name, name = name)
+                        if (!hasLocalAlias) {
+                            runCatching { chatDao.updatePartnerDisplayName(name, peerId) }
+                            chatSnapshotCache.values.forEach { chat ->
+                                if (!chat.isGroup && (chat.otherUserId == peerId || chat.id.contains(peerId))) {
+                                    chatSnapshotCache[chat.id] = chat.copy(otherUserName = name, name = name)
+                                }
                             }
                         }
-                        // Also refresh the cached participantProfiles on DM chat docs so
-                        // other screens reading the chat doc get the new name.
+                        // Also refresh the cached participantProfiles fallback on DM chat docs.
                         val myUid = chatSyncUid ?: return@launch
+                        if (myUid.isBlank()) return@launch
                         runCatching {
                             val chatIds = chatSnapshotCache.values
                                 .filter { !it.isGroup && (it.otherUserId == peerId || it.id.contains(peerId)) }
@@ -802,15 +867,23 @@ class ChatRepository(
                         val participantNames = data["participantNames"] as? Map<*, *>
                         fun usableName(value: String?): String? =
                             value?.takeIf { it.isNotBlank() && it != uid && it != otherId }
-                        // The live users/{peer} listener (partnerNameCache) is the freshest source;
-                        // participantProfiles in old chat docs can lag behind a display-name edit.
-                        var otherName = com.jayra.app.model.DisplayNameLogic.resolveChatName(
+                        val localAlias = usableName(localAliasCache[doc.id])
+                            ?: usableName(localAliasCache[otherId])
+                            ?: runCatching {
+                                com.jayra.app.di.AppModule.contactRepository.getLocalAlias(doc.id)
+                                    ?: otherId.takeIf { it.isNotBlank() }?.let {
+                                        com.jayra.app.di.AppModule.contactRepository.getLocalAlias(it)
+                                    }
+                            }.getOrNull()
+                        // Local user alias wins; otherwise live users/{peer} listener
+                        // (partnerNameCache) wins over denormalized participantProfiles.
+                        var otherName = (localAlias ?: com.jayra.app.model.DisplayNameLogic.resolveChatName(
                             cachedProfileName = usableName(partnerNameCache[otherId]),
                             participantProfileName = usableName(otherProfile?.get("name") as? String),
                             participantUsername = usableName(otherProfile?.get("username") as? String),
                             existingName = usableName(participantNames?.get(otherId) as? String)
                                 ?: usableName(existing?.otherUserName)
-                        ).ifBlank {
+                        )).ifBlank {
                             if (isGroup) (data["name"] as? String).orEmpty() else ""
                         }
                         var avatar = (otherProfile?.get("avatarUrl") as? String)
@@ -1006,12 +1079,16 @@ class ChatRepository(
 
     fun getChats(): Flow<List<Chat>> {
         ensureRealtimeChatSync()
-        return chatDao.getAllChats().map { entities -> entities.map { toChat(it) } }
+        return combine(chatDao.getAllChats(), _partnerNameVersion) { entities, _ ->
+            entities.map { toChat(it) }
+        }
     }
 
     fun getNonArchivedChats(): Flow<List<Chat>> {
         ensureRealtimeChatSync()
-        return chatDao.getNonArchivedChats().map { entities -> entities.map { toChat(it) } }
+        return combine(chatDao.getNonArchivedChats(), _partnerNameVersion) { entities, _ ->
+            entities.map { toChat(it) }
+        }
     }
 
     suspend fun getChatSnapshotByIdSuspend(chatId: String): Chat? {
@@ -1036,7 +1113,9 @@ class ChatRepository(
 
     fun observeChat(chatId: String): Flow<Chat?> {
         val resolvedId = resolveCanonicalChatId(chatId)
-        return chatDao.getChat(resolvedId).map { entity -> entity?.let { toChat(it) } }
+        return combine(chatDao.getChat(resolvedId), _partnerNameVersion) { entity, _ ->
+            entity?.let { toChat(it) }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -2278,6 +2357,28 @@ class ChatRepository(
         const val MESSAGE_PAGE_SIZE = 50L
         const val MAX_PINNED_MESSAGES = 4
 
+        /**
+         * Builds the exact Firestore update payload for pinning/unpinning a message.
+         * pinnedAt/pinnedUntil are Kotlin Long epoch millis (matching `is int` in firestore.rules).
+         */
+        fun buildPinUpdatePayload(
+            pinned: Boolean,
+            pinnedBy: String,
+            now: Long,
+            durationHours: Long = 24L
+        ): Map<String, Any> {
+            val effectiveHours = durationHours.takeIf { it > 0L } ?: 24L
+            val pinnedAt = if (pinned) now else 0L
+            val pinnedUntil = if (pinned) now + effectiveHours * 3_600_000L else 0L
+            val safePinnedBy = if (pinned) pinnedBy.take(128) else ""
+            return mapOf(
+                "pinned" to pinned,
+                "pinnedAt" to pinnedAt,
+                "pinnedBy" to safePinnedBy,
+                "pinnedUntil" to pinnedUntil
+            )
+        }
+
         fun buildChecklistSummaryText(title: String, items: List<ChecklistItem>): String {
             val lines = items.joinToString("\n") { item ->
                 val mark = if (item.isDone) "[x]" else "[ ]"
@@ -2521,16 +2622,15 @@ class ChatRepository(
                 throw IllegalStateException("Anda dapat menyematkan maksimal $MAX_PINNED_MESSAGES pesan di chat ini.")
             }
         }
-        val effectiveHours = durationHours.takeIf { it > 0L } ?: 24L
-        val pinnedAt = if (pinned) now else 0L
-        val pinnedUntil = if (pinned) now + effectiveHours * 3_600_000L else 0L
-        val pinnedBy = if (pinned) uid else ""
-        val payload = mapOf<String, Any>(
-            "pinned" to pinned,
-            "pinnedAt" to pinnedAt,
-            "pinnedBy" to pinnedBy,
-            "pinnedUntil" to pinnedUntil
+        val payload = buildPinUpdatePayload(
+            pinned = pinned,
+            pinnedBy = uid,
+            now = now,
+            durationHours = durationHours
         )
+        val pinnedAt = payload["pinnedAt"] as Long
+        val pinnedUntil = payload["pinnedUntil"] as Long
+        val pinnedBy = payload["pinnedBy"] as String
         val msgRef = db.collection("chats").document(resolvedChatId).collection("messages").document(messageId)
         withContext(Dispatchers.IO) {
             Tasks.await(msgRef.update(payload))

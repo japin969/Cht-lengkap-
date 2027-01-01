@@ -461,6 +461,12 @@ class ContactRepository(
     }
 
     /**
+     * Returns the user-edited local alias saved for this contact/chat, if any.
+     */
+    fun getLocalAlias(contactId: String): String? =
+        readPrefString(contactId, "name")?.takeIf { it.isNotBlank() }
+
+    /**
      * Updates the contact's display name alias. Validation is enforced here so
      * blank/overlong names never reach Firestore. The immutable Jayra ID is
      * never touched, and only the `name` field is merged into the contacts doc.

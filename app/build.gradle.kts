@@ -91,6 +91,8 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 
 tasks.withType<Test> {
   failFast = false
+  maxHeapSize = "1536m"
+  forkEvery = 1
   timeout.set(Duration.ofMinutes(10))
   testLogging {
     events("passed", "failed", "skipped")

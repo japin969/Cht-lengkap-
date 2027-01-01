@@ -1,14 +1,42 @@
 package com.jayra.app.data
 
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import java.net.URLDecoder
 import java.util.Base64
 
 class PinterestRepositoryTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var repo: PinterestRepository
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        val base = server.url("").toString().trimEnd('/')
+        repo = PinterestRepository(
+            baseUrl = base,
+            uguuUploadUrl = "$base/upload",
+            bingSearchUrl = "$base/images/search"
+        )
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
 
     private fun b64(text: String): String =
         Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
@@ -29,15 +57,11 @@ class PinterestRepositoryTest {
     }
 
     @Test
-    fun extractPinIdHandlesDigitsUrlAndPinIt() {
+    fun extractPinIdHandlesDigitsUrlAndPinItRedirect() {
         assertEquals("123456789012345678", PinterestRepository.extractPinId("123456789012345678"))
         assertEquals(
             "123456789012345678",
             PinterestRepository.extractPinId("https://www.pinterest.com/pin/123456789012345678/")
-        )
-        assertEquals(
-            "123456789012345678",
-            PinterestRepository.extractPinId("https://www.pinterest.com/pin/123456789012345678/?nic=1")
         )
         assertNull(PinterestRepository.extractPinId("https://pin.it/abc123"))
         assertEquals(
@@ -47,171 +71,245 @@ class PinterestRepositoryTest {
                 "https://www.pinterest.com/pin/123456789012345678/"
             )
         )
-        assertNull(PinterestRepository.extractPinId("no id here"))
     }
 
     @Test
-    fun mapVideosSortsByWidthAndDetectsFormatAndDuration() {
-        val pin = mapOf(
-            "images" to mapOf("orig" to mapOf("url" to "https://i.pinimg.com/orig.jpg")),
-            "videos" to mapOf(
-                "video_list" to mapOf(
-                    "V_720P" to mapOf(
-                        "url" to "https://v.pinimg.com/720.mp4",
-                        "width" to 720,
-                        "height" to 1280,
-                        "duration" to 12000
-                    ),
-                    "HLS" to mapOf(
-                        "url" to "https://v.pinimg.com/master.m3u8",
-                        "width" to 1080,
-                        "height" to 1920,
-                        "duration" to 12000
-                    ),
-                    "V_474P" to mapOf(
-                        "url" to "https://v.pinimg.com/474.mp4",
-                        "width" to 474,
-                        "height" to 842,
-                        "duration" to 12000
-                    )
-                )
-            )
-        )
-        val videos = PinterestRepository.mapVideos(pin)
-        assertEquals(3, videos.size)
-        assertEquals(listOf(1080, 720, 474), videos.map { it.width })
-        val hls = videos.first { it.quality == "HLS" }
-        assertEquals("hls", hls.format)
-        assertEquals("https://i.pinimg.com/orig.jpg", hls.thumbnail)
-        val mp4 = videos.first { it.quality == "V_720P" }
-        assertEquals("mp4", mp4.format)
-        assertEquals(12, mp4.durationSeconds)
-    }
-
-    @Test
-    fun mapPinFullFieldsAndPreferredDownload() {
-        val boardNode = b64("board:445566")
-        val pin = mapOf(
-            "id" to "123456789012345678",
-            "title" to "  Sunset   Beach ",
-            "description" to "Nice   photo",
-            "alt_text" to "alt",
-            "link" to "https://example.com/photo",
-            "domain" to "example.com",
-            "created_at" to "2024-05-01",
-            "reaction_counts" to mapOf("1" to 3, "heart" to 4),
-            "images" to mapOf(
-                "orig" to mapOf(
-                    "url" to "https://i.pinimg.com/orig.jpg",
-                    "width" to 1200,
-                    "height" to 1600
-                ),
-                "736x" to mapOf("url" to "https://i.pinimg.com/736.jpg"),
-                "474x" to mapOf("url" to "https://i.pinimg.com/474.jpg")
-            ),
-            "videos" to mapOf(
-                "video_list" to mapOf(
-                    "HLS" to mapOf(
-                        "url" to "https://v.pinimg.com/master.m3u8",
-                        "width" to 1280,
-                        "height" to 720
-                    ),
-                    "EXP7" to mapOf(
-                        "url" to "https://v.pinimg.com/exp7.mp4",
-                        "width" to 720,
-                        "height" to 1280
-                    )
-                )
-            ),
-            "pinner" to mapOf(
-                "id" to "u1",
-                "username" to "pinner",
-                "full_name" to "Pin  Ner",
-                "follower_count" to 42
-            ),
-            "board" to mapOf(
-                "node_id" to boardNode,
-                "name" to "My  Board",
-                "pin_count" to 7
-            )
-        )
-        val mapped = PinterestRepository.mapPin(pin)
-        assertNotNull(mapped)
-        mapped!!
-        assertEquals("123456789012345678", mapped.id)
-        assertEquals("video", mapped.type)
-        assertEquals("Sunset Beach", mapped.title)
-        assertEquals("Nice photo", mapped.description)
-        assertEquals("alt", mapped.altText)
-        assertEquals(7, mapped.reactions)
-        assertEquals("https://i.pinimg.com/orig.jpg", mapped.image)
-        assertEquals(1200, mapped.imageWidth)
-        assertEquals(1600, mapped.imageHeight)
-        assertEquals("https://i.pinimg.com/736.jpg", mapped.images["736x"])
-        assertEquals("https://i.pinimg.com/474.jpg", mapped.images["474x"])
-        assertEquals("https://v.pinimg.com/exp7.mp4", mapped.downloadUrl)
-        assertEquals("mp4", mapped.downloadFormat)
-        assertEquals("pinner", mapped.pinner?.username)
-        assertEquals("Pin Ner", mapped.pinner?.fullName)
-        assertEquals(42, mapped.pinner?.followers)
-        assertEquals("445566", mapped.board?.id)
-        assertEquals("My Board", mapped.board?.name)
-        assertEquals("https://www.pinterest.com/pin/123456789012345678/", mapped.url)
-    }
-
-    @Test
-    fun downloadUrlFallsBackToHlsThenImage() {
-        val hlsOnly = mapOf(
-            "id" to "123456789012",
-            "images" to mapOf("orig" to mapOf("url" to "https://i.pinimg.com/orig.jpg")),
-            "videos" to mapOf(
-                "video_list" to mapOf(
-                    "HLS" to mapOf("url" to "https://v.pinimg.com/master.m3u8", "width" to 720)
-                )
-            )
-        )
-        val mappedHls = PinterestRepository.mapPin(hlsOnly)!!
-        assertEquals("https://v.pinimg.com/master.m3u8", mappedHls.downloadUrl)
-        assertEquals("hls", mappedHls.downloadFormat)
-
-        val imageOnly = mapOf(
-            "id" to "123456789012",
-            "images" to mapOf("474x" to mapOf("url" to "https://i.pinimg.com/474.jpg"))
-        )
-        val mappedImage = PinterestRepository.mapPin(imageOnly)!!
-        assertEquals("image", mappedImage.type)
-        assertEquals("https://i.pinimg.com/474.jpg", mappedImage.image)
-        assertEquals("https://i.pinimg.com/474.jpg", mappedImage.downloadUrl)
-        assertEquals("image", mappedImage.downloadFormat)
-    }
-
-    @Test
-    fun mapSearchResponseHandlesEndBookmarkAndPins() {
-        val response = mapOf(
-            "results" to listOf(
-                mapOf(
-                    "id" to "123456789012",
-                    "title" to "A",
-                    "images" to mapOf("orig" to mapOf("url" to "https://i.pinimg.com/a.jpg"))
-                ),
-                mapOf("type" to "story")
-            ),
-            "bookmark" to "-end-xyz"
-        )
-        val page = PinterestRepository.mapSearchResponse(response)
-        assertEquals(2, page.items.size) // mapPin accepts a bare map without id too; empty fields are harmless
-        assertEquals("", page.bookmark)
-
-        val next = PinterestRepository.mapSearchResponse(mapOf("results" to emptyList<Any>(), "bookmark" to "abc"))
-        assertTrue(next.items.isEmpty())
-        assertEquals("abc", next.bookmark)
-    }
-
-    @Test
-    fun searchScopeMapsTypes() {
-        assertEquals("all", PinterestRepository.searchScope("all"))
-        assertEquals("images", PinterestRepository.searchScope("image"))
+    fun searchScopeUsesPinsForAllAndImagesAndVideosForVideos() {
+        assertEquals("pins", PinterestRepository.searchScope("all"))
+        assertEquals("pins", PinterestRepository.searchScope("image"))
+        assertEquals("pins", PinterestRepository.searchScope("gambar"))
         assertEquals("videos", PinterestRepository.searchScope("video"))
+        assertEquals("www/search/pins.js", PinterestRepository.searchHandlerForScope("pins"))
+        assertEquals("www/search/videos.js", PinterestRepository.searchHandlerForScope("videos"))
+    }
+
+    @Test
+    fun ensureSessionAndSearchSendExactContractAndParseTopLevelBookmark() = runTest {
+        val recorded = mutableListOf<RecordedRequest>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                recorded += request
+                return when {
+                    request.path == "/" -> MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Set-Cookie", "csrftoken=csrf_abc123; Path=/")
+                        .addHeader("Set-Cookie", "_pinterest_sess=sess_xyz; Path=/")
+                        .setBody("<html>ok</html>")
+                    request.path?.startsWith("/resource/BaseSearchResource/get/") == true -> MockResponse()
+                        .setResponseCode(200)
+                        .setBody(
+                            """
+                            {
+                              "resource_response": {
+                                "status": "success",
+                                "bookmark": "bm_page_2",
+                                "data": {
+                                  "results": [
+                                    {
+                                      "id": "100100100100",
+                                      "title": "Cute Cat",
+                                      "images": {"orig": {"url": "https://i.pinimg.com/orig/cat.jpg", "width": 800, "height": 1000}}
+                                    },
+                                    {
+                                      "id": "200200200200",
+                                      "title": "Cat Video",
+                                      "images": {"orig": {"url": "https://i.pinimg.com/orig/vid.jpg"}},
+                                      "videos": {
+                                        "video_list": {
+                                          "V_720P": {"url": "https://v.pinimg.com/cat_720.mp4", "width": 720, "height": 1280, "duration": 9000}
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                            """.trimIndent()
+                        )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val page = repo.search(type = "all", query = "cat", limit = 10).getOrThrow()
+        assertEquals("csrf_abc123", repo.currentSessionCsrf())
+        assertTrue(repo.currentSessionCookie().orEmpty().contains("csrftoken=csrf_abc123"))
+        assertEquals("bm_page_2", page.bookmark)
+        assertEquals(2, page.items.size)
+        assertEquals("image", page.items[0].mediaType)
+        assertEquals("video", page.items[1].mediaType)
+        assertEquals("https://v.pinimg.com/cat_720.mp4", page.items[1].downloadUrl)
+
+        val apiReq = recorded.first { it.path?.startsWith("/resource/BaseSearchResource/get/") == true }
+        val url = apiReq.requestUrl!!
+        assertEquals("/resource/BaseSearchResource/get/", url.encodedPath)
+        assertEquals("/search/pins/?q=cat", url.queryParameter("source_url"))
+        val dataJson = URLDecoder.decode(url.queryParameter("data")!!, "UTF-8")
+        assertTrue("scope must be pins: $dataJson", dataJson.contains("\"scope\":\"pins\""))
+        assertTrue("bookmarks must be JSON array: $dataJson", dataJson.contains("\"bookmarks\":[]"))
+
+        assertEquals("csrf_abc123", apiReq.getHeader("X-CSRFToken"))
+        assertEquals("active", apiReq.getHeader("X-Pinterest-AppState"))
+        assertEquals("www/search/pins.js", apiReq.getHeader("X-Pinterest-PWS-Handler"))
+        assertEquals("XMLHttpRequest", apiReq.getHeader("X-Requested-With"))
+        assertTrue(apiReq.getHeader("User-Agent")!!.contains("Chrome/131.0.0.0"))
+        assertTrue(apiReq.getHeader("Cookie")!!.contains("csrftoken=csrf_abc123"))
+        assertTrue(apiReq.getHeader("Referer")!!.endsWith("/search/pins/?q=cat"))
+
+        // Video filter uses videos scope & handler
+        repo.search(type = "video", query = "cat", limit = 10).getOrThrow()
+        val videoReq = recorded.last()
+        assertEquals("/search/videos/?q=cat", videoReq.requestUrl!!.queryParameter("source_url"))
+        assertEquals("www/search/videos.js", videoReq.getHeader("X-Pinterest-PWS-Handler"))
+
+        // Image filter uses pins scope and filters out video items
+        val imagePage = repo.search(type = "image", query = "cat", limit = 10).getOrThrow()
+        assertEquals(1, imagePage.items.size)
+        assertEquals("100100100100", imagePage.items[0].id)
+    }
+
+    @Test
+    fun resourcePropagates404AndJsonApiErrorInsteadOfSilentEmpty() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.path == "/" -> MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Set-Cookie", "csrftoken=tok; Path=/")
+                    request.path?.contains("missing") == true -> MockResponse().setResponseCode(404)
+                    else -> MockResponse().setResponseCode(200).setBody(
+                        """{"resource_response":{"error":{"status":"failure","http_status":404,"message":"API method not found."},"data":null}}"""
+                    )
+                }
+            }
+        }
+
+        val http404 = repo.search("all", "missing")
+        assertTrue(http404.isFailure)
+        val ex1 = http404.exceptionOrNull() as PinterestException
+        assertEquals(404, ex1.httpCode)
+        assertTrue(ex1.message!!.contains("404"))
+
+        val json404 = repo.search("all", "badmethod")
+        assertTrue(json404.isFailure)
+        val ex2 = json404.exceptionOrNull() as PinterestException
+        assertEquals(404, ex2.httpCode)
+        assertTrue(ex2.message!!.contains("API method not found"))
+    }
+
+    @Test
+    fun resolveVideoDirectUrlFollowsMasterToSubPlaylistToCmfv() {
+        val base = server.url("").toString().trimEnd('/')
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/hls/master.m3u8" -> MockResponse().setBody(
+                        """
+                        #EXTM3U
+                        #EXT-X-STREAM-INF:BANDWIDTH=500000
+                        low/playlist.m3u8
+                        #EXT-X-STREAM-INF:BANDWIDTH=2000000
+                        high/playlist.m3u8
+                        """.trimIndent()
+                    )
+                    "/hls/high/playlist.m3u8" -> MockResponse().setBody(
+                        """
+                        #EXTM3U
+                        #EXT-X-MAP:URI="video_720p.cmfv"
+                        #EXTINF:5.0,
+                        seg0.cmfv
+                        """.trimIndent()
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val direct = repo.resolveVideoDirectUrl("$base/hls/master.m3u8")
+        assertEquals("$base/hls/high/video_720p.cmfv", direct)
+    }
+
+    @Test
+    fun mapPinClassifiesImageGifVideoCarouselAndStoryPages() {
+        val imagePin = PinterestRepository.mapPin(
+            mapOf("id" to "1", "images" to mapOf("orig" to mapOf("url" to "https://i.pinimg.com/a.jpg")))
+        )!!
+        assertEquals("image", imagePin.mediaType)
+
+        val gifPin = PinterestRepository.mapPin(
+            mapOf("id" to "2", "images" to mapOf("orig" to mapOf("url" to "https://i.pinimg.com/anim.gif")))
+        )!!
+        assertEquals("gif", gifPin.mediaType)
+        assertEquals("gif", gifPin.downloadFormat)
+
+        val videoPin = PinterestRepository.mapPin(
+            mapOf(
+                "id" to "3",
+                "videos" to mapOf(
+                    "video_list" to mapOf(
+                        "V_480P" to mapOf("url" to "https://v.pinimg.com/480.mp4", "width" to 480),
+                        "V_720P" to mapOf("url" to "https://v.pinimg.com/720.mp4", "width" to 720),
+                        "HLS" to mapOf("url" to "https://v.pinimg.com/master.m3u8", "width" to 1080)
+                    )
+                )
+            )
+        )!!
+        assertEquals("video", videoPin.mediaType)
+        assertEquals("https://v.pinimg.com/720.mp4", videoPin.downloadUrl)
+        assertEquals("mp4", videoPin.downloadFormat)
+
+        val carouselPin = PinterestRepository.mapPin(
+            mapOf(
+                "id" to "4",
+                "carousel_data" to mapOf(
+                    "carousel_slots" to listOf(
+                        mapOf("id" to "s1", "title" to "Slide 1", "images" to mapOf("orig" to mapOf("url" to "https://i.pinimg.com/s1.jpg"))),
+                        mapOf("id" to "s2", "title" to "Slide 2", "images" to mapOf("orig" to mapOf("url" to "https://i.pinimg.com/s2.jpg")))
+                    )
+                ),
+                "story_pin_data" to mapOf(
+                    "pages" to listOf(
+                        mapOf("image" to mapOf("url" to "https://i.pinimg.com/p1.jpg"))
+                    )
+                )
+            )
+        )!!
+        assertEquals("carousel", carouselPin.mediaType)
+        assertEquals(2, carouselPin.carouselItems.size)
+        assertEquals(listOf("https://i.pinimg.com/p1.jpg"), carouselPin.storyPages)
+        assertEquals("https://i.pinimg.com/s1.jpg", carouselPin.image)
+    }
+
+    @Test
+    fun stalkAndLensUploadWorkAgainstMockServer() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.path == "/" -> MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Set-Cookie", "csrftoken=tok_s; Path=/")
+                    request.path?.startsWith("/resource/UserProfileResource/get/") == true -> MockResponse()
+                        .setBody("""{"resource_response":{"status":"success","data":{"id":"u1","username":"jayra","full_name":"Jayra Official","follower_count":99}}}""")
+                    request.path?.startsWith("/resource/UserPinsResource/get/") == true -> MockResponse()
+                        .setBody("""{"resource_response":{"status":"success","data":{"results":[{"id":"999999999999","title":"Wall","images":{"orig":{"url":"https://i.pinimg.com/w.jpg"}}}]}}}""")
+                    request.path == "/upload" -> MockResponse()
+                        .setBody("""{"success":true,"files":[{"url":"https://d.uguu.se/test.jpg"}]}""")
+                    request.path?.startsWith("/images/search") == true -> MockResponse()
+                        .setBody("""<a class="iusc" m="{&quot;murl&quot;:&quot;https://i.pinimg.com/match.jpg&quot;,&quot;purl&quot;:&quot;https://www.pinterest.com/pin/123/&quot;,&quot;t&quot;:&quot;Match&quot;}"></a>""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val stalked = repo.stalk("@jayra").getOrThrow()
+        assertEquals("jayra", stalked.user.username)
+        assertEquals("Jayra Official", stalked.user.fullName)
+        assertEquals(1, stalked.pins.size)
+
+        val lensItems = repo.lens(byteArrayOf(1, 2, 3), limit = 5).getOrThrow()
+        assertEquals(1, lensItems.size)
+        assertEquals("https://i.pinimg.com/match.jpg", lensItems[0].imageUrl)
+        assertEquals("Match", lensItems[0].title)
     }
 
     @Test

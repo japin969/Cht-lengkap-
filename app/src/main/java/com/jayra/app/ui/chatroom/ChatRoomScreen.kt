@@ -1130,6 +1130,25 @@ fun ChatRoomContent(
                 }
             }
 
+            // Multi-pin banner (max 4) placed directly beneath header so it never overlaps messages.
+            val pinnedForBanner = currentPinned
+            if (uiState is ChatRoomUiState.Success && pinnedForBanner != null) {
+                PinnedMessageBanner(
+                    message = pinnedForBanner,
+                    currentIndex = currentPinIndex,
+                    totalCount = activePins.size,
+                    isDark = isDark,
+                    onCycleNext = {
+                        if (activePins.isNotEmpty()) {
+                            val nextIdx = com.jayra.app.model.PinLogic.nextIndex(currentPinIndex, activePins.size)
+                            currentPinIndex = nextIdx
+                            scrollToMessage(activePins[nextIdx].id, highlight = true)
+                        }
+                    },
+                    onUnpin = { onPinMessage(pinnedForBanner, 0L) }
+                )
+            }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1306,105 +1325,6 @@ fun ChatRoomContent(
                         item {
                             Spacer(modifier = Modifier.height(8.dp))
                         }
-                    }
-                }
-            }
-
-            // Multi-pin banner (max 4): tap cycles through pins and scrolls to target, X unpins current.
-            val pinnedForBanner = currentPinned
-            if (uiState is ChatRoomUiState.Success && pinnedForBanner != null) {
-                val pinInteraction = remember { MutableInteractionSource() }
-                val pinPressed by pinInteraction.collectIsPressedAsState()
-                val pinScale by animateFloatAsState(
-                    targetValue = if (pinPressed) 0.97f else 1f,
-                    animationSpec = if (pinPressed) spring(dampingRatio = 0.55f, stiffness = 700f)
-                    else spring(dampingRatio = 0.42f, stiffness = 360f),
-                    label = "pinned_bar_spring"
-                )
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .graphicsLayer {
-                            scaleX = pinScale
-                            scaleY = pinScale
-                        }
-                        .shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(alpha = 0.28f), spotColor = Color.Black.copy(alpha = 0.28f))
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.90f))
-                        .border(
-                            0.5.dp,
-                            if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6),
-                            RoundedCornerShape(16.dp)
-                        )
-                        .clickable(
-                            interactionSource = pinInteraction,
-                            indication = null
-                        ) {
-                            if (activePins.isNotEmpty()) {
-                                val nextIdx = if (activePins.size <= 1) 0 else (currentPinIndex + 1) % activePins.size
-                                currentPinIndex = nextIdx
-                                scrollToMessage(activePins[nextIdx].id, highlight = true)
-                            }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IosIcon(
-                        imageVector = IosSymbols.PinFill,
-                        contentDescription = null,
-                        tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IosText(
-                                text = "Pesan disematkan",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-                            )
-                            if (activePins.size > 1) {
-                                Spacer(Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isDark) Color(0xFF0A84FF).copy(alpha = 0.22f) else Color(0xFF007AFF).copy(alpha = 0.14f))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    IosText(
-                                        text = "${currentPinIndex + 1}/${activePins.size}",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isDark) Color(0xFF5AC8FA) else Color(0xFF007AFF)
-                                    )
-                                }
-                            }
-                        }
-                        IosText(
-                            text = EncryptedMediaHelper.formatMediaPreview(pinnedForBanner.text).take(80),
-                            fontSize = 13.sp,
-                            color = if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .clickable { onPinMessage(pinnedForBanner, 0L) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IosIcon(
-                            imageVector = CupertinoIcons.Default.Xmark,
-                            contentDescription = "Lepas sematan",
-                            tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
-                            modifier = Modifier.size(13.dp)
-                        )
                     }
                 }
             }
@@ -2156,6 +2076,7 @@ private fun ChatRoomLightPreview() {
     }
 }
 
+
 @Preview(name = "Jayra Chat Room Dark", showBackground = true)
 @Composable
 private fun ChatRoomDarkPreview() {
@@ -2188,6 +2109,7 @@ private fun ChatRoomDarkPreview() {
         }
     }
 }
+
 
 @Preview(name = "Jayra Group Topics Light", showBackground = true)
 @Composable
@@ -2246,6 +2168,7 @@ private fun ChatRoomGroupTopicsLightPreview() {
     }
 }
 
+
 @Preview(name = "Jayra Group Topics Dark", showBackground = true)
 @Composable
 private fun ChatRoomGroupTopicsDarkPreview() {
@@ -2288,6 +2211,118 @@ private fun ChatRoomGroupTopicsDarkPreview() {
                 onReaction = { _, _ -> },
                 onReply = {},
                 onDelete = { _, _ -> }
+            )
+        }
+    }
+}
+
+@Composable
+fun PinnedMessageBanner(
+    message: Message,
+    currentIndex: Int,
+    totalCount: Int,
+    isDark: Boolean,
+    onCycleNext: () -> Unit,
+    onUnpin: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pinInteraction = remember { MutableInteractionSource() }
+    val pinPressed by pinInteraction.collectIsPressedAsState()
+    val pinScale by animateFloatAsState(
+        targetValue = if (pinPressed) 0.97f else 1f,
+        animationSpec = if (pinPressed) spring(dampingRatio = 0.55f, stiffness = 700f)
+        else spring(dampingRatio = 0.42f, stiffness = 360f),
+        label = "pinned_bar_spring"
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .graphicsLayer {
+                scaleX = pinScale
+                scaleY = pinScale
+            }
+            .shadow(
+                8.dp,
+                RoundedCornerShape(16.dp),
+                ambientColor = Color.Black.copy(alpha = 0.28f),
+                spotColor = Color.Black.copy(alpha = 0.28f)
+            )
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.90f))
+            .border(
+                0.5.dp,
+                if (isDark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6),
+                RoundedCornerShape(16.dp)
+            )
+            .clickable(
+                interactionSource = pinInteraction,
+                indication = null,
+                onClick = onCycleNext
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("pinned_message_banner"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IosIcon(
+            imageVector = IosSymbols.PinFill,
+            contentDescription = null,
+            tint = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF),
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IosText(
+                    text = "Pesan disematkan",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+                )
+                if (totalCount > 1) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isDark) Color(0xFF0A84FF).copy(alpha = 0.22f)
+                                else Color(0xFF007AFF).copy(alpha = 0.14f)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .testTag("pinned_banner_count")
+                    ) {
+                        IosText(
+                            text = "${currentIndex + 1}/$totalCount",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isDark) Color(0xFF5AC8FA) else Color(0xFF007AFF)
+                        )
+                    }
+                }
+            }
+            IosText(
+                text = EncryptedMediaHelper.formatMediaPreview(message.text).take(80),
+                fontSize = 13.sp,
+                color = if (isDark) Color(0xFFEBEBF5) else Color(0xFF3C3C43),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("pinned_banner_snippet")
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onUnpin)
+                .testTag("pinned_banner_unpin"),
+            contentAlignment = Alignment.Center
+        ) {
+            IosIcon(
+                imageVector = CupertinoIcons.Default.Xmark,
+                contentDescription = "Lepas sematan",
+                tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                modifier = Modifier.size(13.dp)
             )
         }
     }

@@ -6,31 +6,34 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import com.jayra.app.model.DeleteLogic
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Headers
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-/** Immutable data mirrored from the original Node Pinterest scraper. */
+/** Immutable data mirrored from the Node Vamz Pinterest scraper. */
 data class PinterestUser(
     val id: String = "",
     val username: String = "",
     val fullName: String = "",
     val avatar: String = "",
     val followers: Int = 0,
-    val url: String = ""
+    val url: String = "",
+    val bio: String = "",
+    val pinCount: Int = 0,
+    val boardCount: Int = 0
 )
 
 data class PinterestBoard(
@@ -52,9 +55,18 @@ data class PinterestVideo(
     val format: String = "mp4"
 )
 
+data class PinterestCarouselItem(
+    val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val image: String = "",
+    val link: String = ""
+)
+
 data class PinterestPin(
     val id: String = "",
     val type: String = "image",
+    val mediaType: String = "image",
     val title: String = "",
     val description: String = "",
     val altText: String = "",
@@ -68,6 +80,8 @@ data class PinterestPin(
     val imageHeight: Int = 0,
     val images: Map<String, String> = emptyMap(),
     val videos: List<PinterestVideo> = emptyList(),
+    val carouselItems: List<PinterestCarouselItem> = emptyList(),
+    val storyPages: List<String> = emptyList(),
     val downloadUrl: String = "",
     val downloadFormat: String = "",
     val pinner: PinterestUser? = null,
@@ -79,21 +93,40 @@ data class PinterestSearchPage(
     val bookmark: String = ""
 )
 
+data class PinterestStalkResult(
+    val user: PinterestUser,
+    val pins: List<PinterestPin> = emptyList()
+)
+
+data class PinterestLensItem(
+    val title: String = "",
+    val pageUrl: String = "",
+    val imageUrl: String = "",
+    val source: String = ""
+)
+
 data class PinterestVerifyResult(
     val contentType: String = "",
     val size: Long = 0L,
     val verified: Boolean = false
 )
 
-class PinterestException(message: String) : IOException(message)
+class PinterestException(message: String, val httpCode: Int? = null) : IOException(message)
 
 /**
- * Kotlin migration of the Node + axios + cheerio Pinterest scraper.
- * Every parser is pure and covered by JVM unit tests; network calls use
- * OkHttp with 30s timeouts and retry/backoff for 429/502/503/504.
+ * Kotlin migration of the Node Vamz Pinterest scraper.
+ * Uses Pinterest's verified BaseSearchResource/get/ contract:
+ * - scope="pins" (handler www/search/pins.js) for all/images
+ * - scope="videos" (handler www/search/videos.js) for videos
+ * - bookmarks as a JSON array ([...] instead of "")
+ * - Chrome 131 UA, X-Pinterest-AppState: active, X-CSRFToken, Cookie, Referer
+ * - Reads bookmark from resource_response.bookmark
  */
 class PinterestRepository(
-    private val httpClient: OkHttpClient = defaultClient()
+    private val httpClient: OkHttpClient = defaultClient(),
+    private val baseUrl: String = BASE,
+    private val uguuUploadUrl: String = UGUU_UPLOAD_URL,
+    private val bingSearchUrl: String = BING_SEARCH_URL
 ) {
     private val moshi = Moshi.Builder().build()
     private val mapType = Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
@@ -102,22 +135,40 @@ class PinterestRepository(
     @Volatile private var cachedCookie: String? = null
     @Volatile private var cachedCsrf: String? = null
 
+    /** Exposed for unit tests inspecting captured session state. */
+    fun currentSessionCsrf(): String? = cachedCsrf
+    fun currentSessionCookie(): String? = cachedCookie
+
+    fun clearSession() {
+        cachedCookie = null
+        cachedCsrf = null
+    }
+
     companion object {
         const val SOURCE = "https://whatsapp.com/channel/0029Vb8SClgHQbRwhvyMDo0m"
         const val BASE = "https://www.pinterest.com"
+        const val UGUU_UPLOAD_URL = "https://uguu.se/upload"
+        const val BING_SEARCH_URL = "https://www.bing.com/images/search"
         const val USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val ACCEPT_LANGUAGE = "id-ID,id;q=0.9,en;q=0.8"
+        const val ACCEPT_JSON = "application/json, text/javascript, */*, q=0.01"
         const val FEATURE = "base_search"
+
         val HEAD: Headers = Headers.Builder()
-            .add("user-agent", USER_AGENT)
-            .add("accept-language", ACCEPT_LANGUAGE)
-            .add("referer", BASE)
+            .add("User-Agent", USER_AGENT)
+            .add("Accept-Language", ACCEPT_LANGUAGE)
+            .add("Referer", "$BASE/")
             .build()
 
         private val RETRY_CODES = setOf(429, 502, 503, 504)
         private val PIN_ID_REGEX = Regex("(?:/pin/|/pin/|^)(\\d{10,})")
         private val ANY_LONG_DIGITS = Regex("(\\d{10,})")
+        private val M3U8_BANDWIDTH_REGEX = Regex("BANDWIDTH=(\\d+)")
+        private val BING_M_REGEX = Regex("""m="(\{[^"]+\})"""")
+        private val JSON_FIELD_REGEX_MURL = Regex(""""murl":"([^"]+)"""")
+        private val JSON_FIELD_REGEX_PURL = Regex(""""purl":"([^"]+)"""")
+        private val JSON_FIELD_REGEX_T = Regex(""""t":"([^"]*)"""")
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -162,11 +213,6 @@ class PinterestRepository(
             return hash
         }
 
-        /**
-         * Port of the Node creator obfuscation/validation helper. Never throws:
-         * malformed/unknown inputs fall back to an empty string so scraping
-         * still works if Pinterest changes the obfuscated payload.
-         */
         fun decodeCreator(
             a7_0: String,
             a7_1: String,
@@ -188,12 +234,38 @@ class PinterestRepository(
                     (combined[i].toInt() xor b3 xor baseChar xor maskChar).toByte()
                 }
                 val text = String(decoded, Charsets.UTF_8)
-                val hash = fnv1a("$text|$BASE|${HEAD["referer"].orEmpty()}|$feature").toString()
-                // Validate when possible; output text either way to avoid hard failures.
+                val hash = fnv1a("$text|$BASE|${HEAD["Referer"].orEmpty()}|$feature").toString()
                 if (c9_1.isNotBlank() && hash == c9_1) text else text
             } catch (_: Throwable) {
                 ""
             }
+        }
+
+        /**
+         * Builds the full header set matching the verified Node Vamz scraper.
+         */
+        fun getHeaders(
+            handler: String,
+            sourceUrl: String,
+            csrf: String,
+            cookie: String,
+            base: String = BASE
+        ): Headers {
+            val cleanBase = base.trimEnd('/')
+            val normalizedSource = if (sourceUrl.startsWith("/")) sourceUrl else "/$sourceUrl"
+            return Headers.Builder()
+                .add("User-Agent", USER_AGENT)
+                .add("Accept", ACCEPT_JSON)
+                .add("Accept-Language", ACCEPT_LANGUAGE)
+                .add("X-Requested-With", "XMLHttpRequest")
+                .add("X-CSRFToken", csrf)
+                .add("X-Pinterest-AppState", "active")
+                .add("X-Pinterest-PWS-Handler", handler)
+                .add("Referer", "$cleanBase$normalizedSource")
+                .apply {
+                    if (cookie.isNotBlank()) add("Cookie", cookie)
+                }
+                .build()
         }
 
         /** Extracts a numeric pin id from digits, a pin URL, or a resolved pin.it URL. */
@@ -214,6 +286,67 @@ class PinterestRepository(
             return part.ifBlank { fallback }
         }
 
+        /**
+         * Resolves a relative URI against an HLS playlist URL (pure JVM).
+         */
+        fun resolvePlaylistEntry(playlistUrl: String, entry: String): String {
+            val trimmed = entry.trim()
+            if (trimmed.isEmpty()) return ""
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+            val basePrefix = playlistUrl.substringBefore('?').substringBeforeLast('/')
+            return "$basePrefix/${trimmed.removePrefix("/")}"
+        }
+
+        /**
+         * Parses an HLS master playlist and picks the highest-bandwidth sub-playlist URL.
+         */
+        fun pickBestSubPlaylist(masterContent: String, masterUrl: String): String? {
+            val lines = masterContent.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            var bestBandwidth = -1
+            var bestUrl: String? = null
+            var i = 0
+            while (i < lines.size) {
+                val line = lines[i]
+                if (line.startsWith("#EXT-X-STREAM-INF")) {
+                    val bw = M3U8_BANDWIDTH_REGEX.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                    val next = lines.getOrNull(i + 1)
+                    if (!next.isNullOrBlank() && !next.startsWith("#")) {
+                        if (bw >= bestBandwidth) {
+                            bestBandwidth = bw
+                            bestUrl = resolvePlaylistEntry(masterUrl, next)
+                        }
+                        i += 2
+                        continue
+                    }
+                }
+                i++
+            }
+            if (bestUrl != null) return bestUrl
+            return lines.firstOrNull { !it.startsWith("#") && it.contains(".m3u8", ignoreCase = true) }
+                ?.let { resolvePlaylistEntry(masterUrl, it) }
+        }
+
+        /**
+         * Extracts the direct .cmfv (or .mp4) media URL from an HLS sub-playlist.
+         */
+        fun extractDirectMediaFromSubPlaylist(subContent: String, subUrl: String): String? {
+            val lines = subContent.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            // Check #EXT-X-MAP:URI="..." first (Pinterest fMP4 .cmfv init/full file)
+            for (line in lines) {
+                if (line.startsWith("#EXT-X-MAP:", ignoreCase = true)) {
+                    val uri = Regex("""URI="([^"]+)"""").find(line)?.groupValues?.getOrNull(1)
+                    if (!uri.isNullOrBlank()) {
+                        return resolvePlaylistEntry(subUrl, uri)
+                    }
+                }
+            }
+            // Otherwise pick first .cmfv or .mp4 entry
+            return lines.firstOrNull {
+                !it.startsWith("#") &&
+                    (it.contains(".cmfv", ignoreCase = true) || it.contains(".mp4", ignoreCase = true))
+            }?.let { resolvePlaylistEntry(subUrl, it) }
+        }
+
         fun mapUser(raw: Any?): PinterestUser? {
             val u = raw as? Map<*, *> ?: return null
             val id = u["id"]?.toString().orEmpty()
@@ -222,6 +355,9 @@ class PinterestRepository(
             val avatar = imageUrlFrom(u["image_xlarge_url"] ?: u["image_medium_url"] ?: u["image"] ?: u["avatar_url"])
             val followers = (u["follower_count"] as? Number)?.toInt()
                 ?: (u["followers"] as? Number)?.toInt() ?: 0
+            val pinCount = (u["pin_count"] as? Number)?.toInt() ?: 0
+            val boardCount = (u["board_count"] as? Number)?.toInt() ?: 0
+            val bio = clean(u["about"] ?: u["bio"])
             val url = clean(u["url"]).ifBlank {
                 if (username.isNotBlank()) "$BASE/$username/" else ""
             }
@@ -231,7 +367,10 @@ class PinterestRepository(
                 fullName = fullName.ifBlank { username },
                 avatar = avatar,
                 followers = followers,
-                url = url
+                url = url,
+                bio = bio,
+                pinCount = pinCount,
+                boardCount = boardCount
             )
         }
 
@@ -241,10 +380,10 @@ class PinterestRepository(
                 is Map<*, *> -> {
                     val url = raw["url"] as? String
                     if (!url.isNullOrBlank()) url else {
-                        val nested = raw.values.asSequence()
+                        raw.values.asSequence()
                             .mapNotNull { (it as? Map<*, *>)?.get("url") as? String }
                             .firstOrNull { it.isNotBlank() }
-                        nested.orEmpty()
+                            .orEmpty()
                     }
                 }
                 else -> ""
@@ -272,7 +411,7 @@ class PinterestRepository(
             val pin = rawPin as? Map<*, *> ?: return emptyList()
             val videos = pin["videos"] as? Map<*, *> ?: return emptyList()
             val list = videos["video_list"] as? Map<*, *> ?: return emptyList()
-            val pinThumb = imageUrlFrom((pin["images"] as? Map<*, *>)?.get("orig") ?: pin["images"])
+            val fallbackThumb = imgFromPin(pin, "orig")
             val result = list.mapNotNull { (key, value) ->
                 val v = value as? Map<*, *> ?: return@mapNotNull null
                 val url = clean(v["url"])
@@ -289,7 +428,7 @@ class PinterestRepository(
                     width = width,
                     height = height,
                     durationSeconds = durationSeconds,
-                    thumbnail = imageUrlFrom(v["thumbnail"]).ifBlank { imgFromPin(pin, "orig") },
+                    thumbnail = imageUrlFrom(v["thumbnail"]).ifBlank { fallbackThumb },
                     format = format
                 )
             }
@@ -301,6 +440,46 @@ class PinterestRepository(
             return imageUrlFrom(images[key])
         }
 
+        fun mapCarouselSlots(rawPin: Map<*, *>): List<PinterestCarouselItem> {
+            val carouselData = rawPin["carousel_data"] as? Map<*, *> ?: return emptyList()
+            val slots = carouselData["carousel_slots"] as? List<*> ?: return emptyList()
+            return slots.mapNotNull { raw ->
+                val slot = raw as? Map<*, *> ?: return@mapNotNull null
+                val images = slot["images"] as? Map<*, *>
+                val img = imageUrlFrom(images?.get("orig") ?: images?.get("736x") ?: images ?: slot["image"])
+                if (img.isBlank()) return@mapNotNull null
+                PinterestCarouselItem(
+                    id = slot["id"]?.toString().orEmpty(),
+                    title = clean(slot["title"]),
+                    description = clean(slot["details"] ?: slot["description"]),
+                    image = img,
+                    link = clean(slot["link"])
+                )
+            }
+        }
+
+        fun mapStoryPages(rawPin: Map<*, *>): List<String> {
+            val storyData = rawPin["story_pin_data"] as? Map<*, *> ?: return emptyList()
+            val pages = storyData["pages"] as? List<*> ?: return emptyList()
+            val urls = mutableListOf<String>()
+            for (rawPage in pages) {
+                val page = rawPage as? Map<*, *> ?: continue
+                val pageImg = imageUrlFrom(page["image"])
+                if (pageImg.isNotBlank()) urls += pageImg
+                val blocks = page["blocks"] as? List<*> ?: continue
+                for (rawBlock in blocks) {
+                    val block = rawBlock as? Map<*, *> ?: continue
+                    val img = imageUrlFrom(block["image"])
+                    if (img.isNotBlank()) urls += img
+                }
+            }
+            return urls.distinct()
+        }
+
+        /**
+         * Maps raw pin JSON to PinterestPin with mediaType classification:
+         * "video", "carousel", "gif", or "image", prioritizing V_720P for video.
+         */
         fun mapPin(rawPin: Any?): PinterestPin? {
             val p = rawPin as? Map<*, *> ?: return null
             val id = p["id"]?.toString().orEmpty()
@@ -310,11 +489,14 @@ class PinterestRepository(
                 val url = imageUrlFrom(images[key])
                 if (url.isNotBlank()) imageMap[key] = url
             }
+            val storyPages = mapStoryPages(p)
+            val carouselItems = mapCarouselSlots(p)
             val image = imageMap["orig"]?.takeIf { it.isNotBlank() }
                 ?: imageMap["736x"]?.takeIf { it.isNotBlank() }
                 ?: imageMap["474x"]?.takeIf { it.isNotBlank() }
-                ?: imageUrlFrom(p["image"])
-                ?: ""
+                ?: imageUrlFrom(p["image"]).takeIf { it.isNotBlank() }
+                ?: carouselItems.firstOrNull()?.image
+                ?: storyPages.firstOrNull().orEmpty()
             val origMap = images["orig"] as? Map<*, *>
             val imageWidth = (origMap?.get("width") as? Number)?.toInt()
                 ?: (p["image_width"] as? Number)?.toInt() ?: 0
@@ -324,15 +506,28 @@ class PinterestRepository(
             val reactions = (p["reaction_counts"] as? Map<*, *>)?.values
                 ?.mapNotNull { (it as? Number)?.toInt() }
                 ?.sum() ?: 0
-            val preferredMp4 = videos.firstOrNull {
-                it.format == "mp4" && (it.quality.contains("720", true) || it.quality.contains("EXP7", true))
+            val isGif = image.contains(".gif", ignoreCase = true) ||
+                (p["is_gif"] as? Boolean == true) ||
+                (p["embed"] as? Map<*, *>)?.get("type")?.toString()?.equals("gif", true) == true
+            val mediaType = when {
+                videos.isNotEmpty() -> "video"
+                carouselItems.isNotEmpty() -> "carousel"
+                isGif -> "gif"
+                else -> "image"
             }
-            // Priority: mp4 720/EXP7 -> HLS -> any other mp4 -> image.
-            val chosen = preferredMp4
-                ?: videos.firstOrNull { it.format == "hls" }
-                ?: videos.firstOrNull { it.format == "mp4" }
+            // Priority: V_720P -> EXP7 -> any mp4 -> HLS -> image.
+            val preferredMp4 = videos.firstOrNull {
+                it.format == "mp4" && it.quality.equals("V_720P", true)
+            } ?: videos.firstOrNull {
+                it.format == "mp4" && (it.quality.contains("720", true) || it.quality.contains("EXP7", true))
+            } ?: videos.firstOrNull { it.format == "mp4" }
+            val chosen = preferredMp4 ?: videos.firstOrNull { it.format == "hls" }
             val downloadUrl = chosen?.url ?: image
-            val downloadFormat = chosen?.format ?: if (image.isNotBlank()) "image" else ""
+            val downloadFormat = chosen?.format ?: when {
+                isGif -> "gif"
+                image.isNotBlank() -> "image"
+                else -> ""
+            }
             val created = clean(p["created_at"] ?: p["createdAt"])
             val link = clean(p["link"] ?: (p["domain_metadata"] as? Map<*, *>)?.get("url") ?: "")
             val domain = clean(
@@ -343,7 +538,8 @@ class PinterestRepository(
             val shareUrl = clean(p["share_url"])
             return PinterestPin(
                 id = id,
-                type = if (videos.isNotEmpty()) "video" else "image",
+                type = if (mediaType == "video") "video" else "image",
+                mediaType = mediaType,
                 title = clean(p["title"] ?: p["grid_title"]),
                 description = clean(p["description"]),
                 altText = clean(p["alt_text"]),
@@ -357,6 +553,8 @@ class PinterestRepository(
                 imageHeight = imageHeight,
                 images = imageMap,
                 videos = videos,
+                carouselItems = carouselItems,
+                storyPages = storyPages,
                 downloadUrl = downloadUrl,
                 downloadFormat = downloadFormat,
                 pinner = mapUser(p["pinner"]),
@@ -364,19 +562,67 @@ class PinterestRepository(
             )
         }
 
-        /** Parses `resource_response.data` into pins; tolerates missing fields. */
-        fun mapSearchResponse(response: Map<String, Any?>): PinterestSearchPage {
+        /** Parses `resource_response` (preferred) or `resource_response.data` into pins + bookmark. */
+        fun mapSearchResponse(response: Map<String, Any?>, topLevelBookmark: String = ""): PinterestSearchPage {
             val results = (response["results"] as? List<*>).orEmpty()
             val items = results.mapNotNull { mapPin(it) }
-            val rawBookmark = response["bookmark"]?.toString().orEmpty()
+            val rawBookmark = topLevelBookmark.ifBlank { response["bookmark"]?.toString().orEmpty() }
             val bookmark = if (rawBookmark.startsWith("-end-")) "" else rawBookmark
             return PinterestSearchPage(items = items, bookmark = bookmark)
         }
 
+        /**
+         * Maps UI filter type to valid Pinterest BaseSearchResource scope:
+         * "pins" for all/images (scope="all" and "images" return 404 from Pinterest!)
+         * "videos" for videos.
+         */
         fun searchScope(type: String): String = when (type.trim().lowercase()) {
-            "image", "images", "gambar" -> "images"
             "video", "videos" -> "videos"
-            else -> "all"
+            "board", "boards" -> "boards"
+            "user", "users" -> "users"
+            else -> "pins"
+        }
+
+        fun searchHandlerForScope(scope: String): String = when (scope) {
+            "videos" -> "www/search/videos.js"
+            "boards" -> "www/search/boards.js"
+            "users" -> "www/search/users.js"
+            else -> "www/search/pins.js"
+        }
+
+        fun parseBingLensHtml(html: String, limit: Int = 20): List<PinterestLensItem> {
+            val out = mutableListOf<PinterestLensItem>()
+            for (match in BING_M_REGEX.findAll(html)) {
+                val decoded = match.groupValues[1]
+                    .replace("&quot;", "\"")
+                    .replace("&amp;", "&")
+                    .replace("&#39;", "'")
+                val murl = JSON_FIELD_REGEX_MURL.find(decoded)?.groupValues?.getOrNull(1)
+                    ?.replace("\\/", "/") ?: continue
+                val purl = JSON_FIELD_REGEX_PURL.find(decoded)?.groupValues?.getOrNull(1)
+                    ?.replace("\\/", "/").orEmpty()
+                val title = JSON_FIELD_REGEX_T.find(decoded)?.groupValues?.getOrNull(1)
+                    ?.replace("\\/", "/").orEmpty()
+                val source = purl.substringAfter("://", "").substringBefore("/")
+                out += PinterestLensItem(
+                    title = clean(title),
+                    pageUrl = purl,
+                    imageUrl = murl,
+                    source = source
+                )
+                if (out.size >= limit) break
+            }
+            return out
+        }
+
+        private fun formatHttpError(code: Int, detail: String = ""): String {
+            val suffix = if (detail.isNotBlank()) ": $detail" else ""
+            return when (code) {
+                404 -> "Pinterest mengembalikan 404 (metode/konten tidak ditemukan)$suffix"
+                403 -> "Pinterest menolak sesi (403 Forbidden — CSRF/cookie tidak valid)$suffix"
+                429 -> "Terlalu banyak permintaan ke Pinterest (429 Rate Limit)$suffix"
+                else -> "Pinterest resource gagal ($code)$suffix"
+            }
         }
     }
 
@@ -384,13 +630,10 @@ class PinterestRepository(
     // Network layer
     // ---------------------------------------------------------------------
 
+    private val cleanBase: String get() = baseUrl.trimEnd('/')
+
     private fun parseJsonObject(json: String): Map<String, Any?> =
         mapAdapter.fromJson(json) ?: emptyMap()
-
-    private fun baseHeaders(): Headers.Builder = Headers.Builder()
-        .add("user-agent", USER_AGENT)
-        .add("accept-language", ACCEPT_LANGUAGE)
-        .add("referer", BASE)
 
     private fun executeWithRetry(builder: () -> Request): Response {
         var lastError: IOException? = null
@@ -423,101 +666,168 @@ class PinterestRepository(
     }
 
     @Synchronized
-    private fun ensureSession(): Pair<String, String> {
-        cachedCsrf?.takeIf { it.isNotBlank() && cachedCookie?.isNotBlank() == true }?.let {
-            return it to cachedCookie.orEmpty()
+    fun ensureSession(forceRefresh: Boolean = false): Pair<String, String> {
+        if (!forceRefresh) {
+            cachedCsrf?.takeIf { it.isNotBlank() && cachedCookie?.isNotBlank() == true }?.let {
+                return it to cachedCookie.orEmpty()
+            }
         }
         val cookies = linkedMapOf<String, String>()
         val request = Request.Builder()
-            .url("$BASE/")
-            .headers(HEAD)
+            .url("$cleanBase/")
+            .headers(
+                Headers.Builder()
+                    .add("User-Agent", USER_AGENT)
+                    .add("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .add("Accept-Language", ACCEPT_LANGUAGE)
+                    .build()
+            )
             .get()
             .build()
         val response = executeWithRetry { request }
         response.use { resp ->
-            if (!resp.isSuccessful) throw PinterestException("Gagal membuka sesi Pinterest (${resp.code})")
+            if (!resp.isSuccessful) {
+                throw PinterestException(formatHttpError(resp.code, "saat membuka sesi"), resp.code)
+            }
             cookies.putAll(captureCookies(resp.headers))
         }
         val csrf = cookies["csrftoken"]
-        if (csrf.isNullOrBlank()) throw PinterestException("csrftoken tidak ditemukan dari sesi Pinterest")
+        if (csrf.isNullOrBlank()) {
+            throw PinterestException("csrftoken tidak ditemukan dari sesi Pinterest", 403)
+        }
         val cookieHeader = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
         cachedCookie = cookieHeader
         cachedCsrf = csrf
         return csrf to cookieHeader
     }
 
-    /** POST/GET to Pinterest's internal resource endpoint. */
-    fun resource(
+    /** GET to Pinterest's internal resource endpoint; returns full resource_response map. */
+    fun resourceEnvelope(
         name: String,
         sourceUrl: String,
         options: Map<String, Any?>,
-        handler: String
-    ): Map<String, Any?> {
+        handler: String,
+        allowSessionRefresh: Boolean = true
+    ): Map<*, *> {
         val (csrf, cookie) = ensureSession()
         val payload = mapOf("options" to options, "context" to emptyMap<String, Any?>())
         val json = mapAdapter.toJson(payload)
         val encodedSource = URLEncoder.encode(sourceUrl, "UTF-8")
         val encodedData = URLEncoder.encode(json, "UTF-8")
-        val url = "$BASE/resource/$name/get/?source_url=$encodedSource&data=$encodedData"
+        val url = "$cleanBase/resource/$name/get/?source_url=$encodedSource&data=$encodedData"
         val request = Request.Builder()
             .url(url)
-            .headers(
-                baseHeaders()
-                    .add("accept", "application/json, text/javascript, */*, q=0.01")
-                    .add("x-csrftoken", csrf)
-                    .add("cookie", cookie)
-                    .add("x-requested-with", "XMLHttpRequest")
-                    .add("x-pinterest-pws-handler", handler)
-                    .add("referer", BASE + sourceUrl)
-                    .build()
-            )
+            .headers(getHeaders(handler = handler, sourceUrl = sourceUrl, csrf = csrf, cookie = cookie, base = cleanBase))
             .get()
             .build()
         val response = executeWithRetry { request }
-        val body = response.use { resp ->
-            if (!resp.isSuccessful) throw PinterestException("Pinterest resource gagal (${resp.code})")
-            resp.body?.string().orEmpty()
+        val (httpCode, body) = response.use { resp ->
+            resp.code to resp.body?.string().orEmpty()
+        }
+        if (httpCode == 403 && allowSessionRefresh) {
+            clearSession()
+            return resourceEnvelope(name, sourceUrl, options, handler, allowSessionRefresh = false)
+        }
+        if (httpCode !in 200..299) {
+            throw PinterestException(formatHttpError(httpCode), httpCode)
         }
         val parsed = runCatching { parseJsonObject(body) }.getOrElse {
             throw PinterestException("Gagal membaca respons Pinterest: ${it.message}")
         }
         val resourceResponse = parsed["resource_response"] as? Map<*, *>
             ?: throw PinterestException("Respons Pinterest tidak valid")
-        val status = resourceResponse["status"]?.toString().orEmpty()
-        if (status != "success") {
-            val msg = resourceResponse["message"]?.toString() ?: "status=$status"
-            throw PinterestException("Pinterest menolak permintaan: $msg")
+        val errorMap = resourceResponse["error"] as? Map<*, *>
+        if (errorMap != null) {
+            val errStatus = (errorMap["http_status"] as? Number)?.toInt() ?: 404
+            val errMsg = errorMap["message"]?.toString().orEmpty()
+            throw PinterestException(formatHttpError(errStatus, errMsg), errStatus)
         }
+        val status = resourceResponse["status"]?.toString().orEmpty()
+        if (status.isNotBlank() && status != "success") {
+            val msg = resourceResponse["message"]?.toString() ?: "status=$status"
+            val errStatus = (resourceResponse["http_status"] as? Number)?.toInt()
+            throw PinterestException("Pinterest menolak permintaan: $msg", errStatus)
+        }
+        return resourceResponse
+    }
+
+    /** Convenience wrapper returning `resource_response.data`. */
+    fun resource(
+        name: String,
+        sourceUrl: String,
+        options: Map<String, Any?>,
+        handler: String
+    ): Map<String, Any?> {
+        val envelope = resourceEnvelope(name, sourceUrl, options, handler)
         @Suppress("UNCHECKED_CAST")
-        val data = resourceResponse["data"] as? Map<String, Any?> ?: emptyMap()
-        return data
+        return envelope["data"] as? Map<String, Any?> ?: emptyMap()
+    }
+
+    /**
+     * Resolves a Pinterest HLS master `.m3u8` URL into a direct `.cmfv` / `.mp4` URL
+     * by traversing master -> highest-bandwidth sub-playlist -> `#EXT-X-MAP` / `.cmfv`.
+     */
+    fun resolveVideoDirectUrl(m3u8Url: String): String {
+        val trimmed = m3u8Url.trim()
+        if (!trimmed.contains(".m3u8", ignoreCase = true)) return trimmed
+        val masterBody = executeWithRetry {
+            Request.Builder().url(trimmed).headers(HEAD).get().build()
+        }.use { resp ->
+            if (!resp.isSuccessful) throw PinterestException(formatHttpError(resp.code, "saat membaca playlist HLS"), resp.code)
+            resp.body?.string().orEmpty()
+        }
+        // Sometimes the passed URL is already a sub-playlist containing .cmfv directly.
+        extractDirectMediaFromSubPlaylist(masterBody, trimmed)?.let { return it }
+        val subUrl = pickBestSubPlaylist(masterBody, trimmed) ?: return trimmed
+        val subBody = executeWithRetry {
+            Request.Builder().url(subUrl).headers(HEAD).get().build()
+        }.use { resp ->
+            if (!resp.isSuccessful) throw PinterestException(formatHttpError(resp.code, "saat membaca sub-playlist HLS"), resp.code)
+            resp.body?.string().orEmpty()
+        }
+        return extractDirectMediaFromSubPlaylist(subBody, subUrl) ?: subUrl
     }
 
     fun searchResource(
         query: String,
-        scope: String = "all",
+        scope: String = "pins",
         limit: Int = 24,
         bookmark: String = "",
-        flags: Map<String, Any?> = emptyMap()
+        flags: Map<String, Any?> = emptyMap(),
+        imagesOnly: Boolean = false
     ): PinterestSearchPage {
         val safeLimit = limit.coerceIn(1, 50)
-        val safeScope = scope.ifBlank { "all" }
+        val safeScope = when (scope.trim().lowercase()) {
+            "videos", "video" -> "videos"
+            "boards", "board" -> "boards"
+            "users", "user" -> "users"
+            else -> "pins"
+        }
+        val bookmarksList = if (bookmark.isBlank()) emptyList() else listOf(bookmark)
         val options = linkedMapOf<String, Any?>(
             "query" to query,
             "scope" to safeScope,
-            "bookmarks" to bookmark,
             "page_size" to safeLimit,
-            "redux_normalize_feed" to true
+            "bookmarks" to bookmarksList
         )
         options.putAll(flags)
-        val sourceUrl = "/search/$safeScope/?q=" + URLEncoder.encode(query, "UTF-8")
-        val response = resource(
+        val encodedQuery = URLEncoder.encode(query, "UTF-8")
+        val sourceUrl = "/search/$safeScope/?q=$encodedQuery"
+        val envelope = resourceEnvelope(
             name = "BaseSearchResource",
             sourceUrl = sourceUrl,
             options = options,
-            handler = "www/search/$safeScope.js"
+            handler = searchHandlerForScope(safeScope)
         )
-        return mapSearchResponse(response)
+        @Suppress("UNCHECKED_CAST")
+        val data = envelope["data"] as? Map<String, Any?> ?: emptyMap()
+        val topBookmark = envelope["bookmark"]?.toString().orEmpty()
+        val page = mapSearchResponse(data, topBookmark)
+        return if (imagesOnly) {
+            page.copy(items = page.items.filter { it.mediaType != "video" && it.type != "video" })
+        } else {
+            page
+        }
     }
 
     /** Extracts a numeric pin id; pin.it links are resolved via redirect. */
@@ -532,12 +842,12 @@ class PinterestRepository(
         val response = executeWithRetry { request }
         response.use { resp ->
             val finalUrl = resp.request.url.toString()
-            return extractPinId(resp.request.url.toString(), finalUrl)
+            return extractPinId(finalUrl, finalUrl)
         }
     }
 
     fun getPin(input: String): PinterestPin {
-        val id = pinId(input) ?: throw PinterestException("ID pin Pinterest tidak ditemukan")
+        val id = pinId(input) ?: throw PinterestException("ID pin Pinterest tidak ditemukan", 404)
         val response = resource(
             name = "PinResource",
             sourceUrl = "/pin/$id/",
@@ -545,7 +855,49 @@ class PinterestRepository(
             handler = "www/pin/[id].js"
         )
         val pinRaw = response["data"] as? Any ?: response
-        return mapPin(pinRaw) ?: throw PinterestException("Data pin kosong")
+        val mapped = mapPin(pinRaw) ?: throw PinterestException("Data pin kosong", 404)
+        if (mapped.downloadFormat == "hls" && mapped.downloadUrl.contains(".m3u8", ignoreCase = true)) {
+            val resolved = runCatching { resolveVideoDirectUrl(mapped.downloadUrl) }.getOrDefault(mapped.downloadUrl)
+            val resolvedFormat = when {
+                resolved.contains(".cmfv", ignoreCase = true) -> "cmfv"
+                resolved.contains(".mp4", ignoreCase = true) -> "mp4"
+                else -> mapped.downloadFormat
+            }
+            return mapped.copy(downloadUrl = resolved, downloadFormat = resolvedFormat)
+        }
+        return mapped
+    }
+
+    fun uploadLocalImage(
+        bytes: ByteArray,
+        fileName: String = "jayra_lens.jpg",
+        mimeType: String = "image/jpeg"
+    ): String {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart(
+                "files[]",
+                fileName,
+                bytes.toRequestBody(mimeType.toMediaType())
+            )
+            .build()
+        val request = Request.Builder()
+            .url(uguuUploadUrl)
+            .headers(Headers.Builder().add("User-Agent", USER_AGENT).build())
+            .post(body)
+            .build()
+        val raw = executeWithRetry { request }.use { resp ->
+            if (!resp.isSuccessful) {
+                throw PinterestException("Gagal unggah gambar ke uguu.se (${resp.code})", resp.code)
+            }
+            resp.body?.string().orEmpty()
+        }
+        val parsed = runCatching { parseJsonObject(raw) }.getOrNull()
+        val files = parsed?.get("files") as? List<*>
+        val first = files?.firstOrNull() as? Map<*, *>
+        val uploadedUrl = first?.get("url")?.toString().orEmpty()
+        if (uploadedUrl.isBlank()) throw PinterestException("uguu.se tidak mengembalikan URL gambar")
+        return uploadedUrl
     }
 
     fun verify(url: String): PinterestVerifyResult {
@@ -567,7 +919,7 @@ class PinterestRepository(
     }
 
     // ---------------------------------------------------------------------
-    // Suspend actions (same surface as the Node CLI actions)
+    // Suspend actions
     // ---------------------------------------------------------------------
 
     suspend fun search(
@@ -576,49 +928,122 @@ class PinterestRepository(
         limit: Int = 24,
         bookmark: String = ""
     ): Result<PinterestSearchPage> = withContext(Dispatchers.IO) {
-        runCatching { searchResource(query, searchScope(type), limit, bookmark) }
-            .recoverCatching { e -> throw PinterestException(e.message ?: "Gagal mencari di Gallery Jayra") }
+        val normalizedType = type.trim().lowercase()
+        val imagesOnly = normalizedType in setOf("image", "images", "gambar")
+        runCatching { searchResource(query, searchScope(type), limit, bookmark, imagesOnly = imagesOnly) }
+            .recoverCatching { e ->
+                if (e is PinterestException) throw e
+                throw PinterestException(e.message ?: "Gagal mencari di Gallery Jayra")
+            }
     }
 
     suspend fun detail(input: String): Result<PinterestPin> = withContext(Dispatchers.IO) {
         runCatching { getPin(input) }
-            .recoverCatching { e -> throw PinterestException(e.message ?: "Gagal memuat detail pin") }
+            .recoverCatching { e ->
+                if (e is PinterestException) throw e
+                throw PinterestException(e.message ?: "Gagal memuat detail pin")
+            }
+    }
+
+    suspend fun stalk(username: String, limit: Int = 20): Result<PinterestStalkResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cleanUser = username.trim().removePrefix("@")
+                if (cleanUser.isBlank()) throw PinterestException("Username Pinterest tidak valid")
+                val profileData = resource(
+                    name = "UserProfileResource",
+                    sourceUrl = "/$cleanUser/",
+                    options = mapOf("username" to cleanUser),
+                    handler = "www/user/[username].js"
+                )
+                val user = mapUser(profileData["data"] ?: profileData["user"] ?: profileData)
+                    ?: throw PinterestException("Profil Pinterest tidak ditemukan", 404)
+                val pinsPage = runCatching {
+                    val envelope = resourceEnvelope(
+                        name = "UserPinsResource",
+                        sourceUrl = "/$cleanUser/pins/",
+                        options = mapOf(
+                            "username" to cleanUser,
+                            "page_size" to limit.coerceIn(1, 50),
+                            "bookmarks" to emptyList<String>()
+                        ),
+                        handler = "www/[username]/pins.js"
+                    )
+                    @Suppress("UNCHECKED_CAST")
+                    val d = envelope["data"] as? Map<String, Any?> ?: emptyMap()
+                    mapSearchResponse(d, envelope["bookmark"]?.toString().orEmpty())
+                }.getOrDefault(PinterestSearchPage())
+                PinterestStalkResult(user = user, pins = pinsPage.items)
+            }
+        }
+
+    suspend fun lens(
+        imageUrlOrBytes: Any,
+        limit: Int = 20,
+        fileName: String = "jayra_lens.jpg",
+        mimeType: String = "image/jpeg"
+    ): Result<List<PinterestLensItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val publicUrl = when (imageUrlOrBytes) {
+                is ByteArray -> uploadLocalImage(imageUrlOrBytes, fileName, mimeType)
+                is File -> uploadLocalImage(imageUrlOrBytes.readBytes(), imageUrlOrBytes.name, mimeType)
+                is String -> imageUrlOrBytes.trim()
+                else -> throw PinterestException("Input lens tidak didukung")
+            }
+            if (publicUrl.isBlank()) throw PinterestException("URL gambar untuk lens kosong")
+            val encoded = URLEncoder.encode("imgurl:$publicUrl", "UTF-8")
+            val request = Request.Builder()
+                .url("$bingSearchUrl?view=detailv2&iss=sbi&q=$encoded")
+                .headers(
+                    Headers.Builder()
+                        .add("User-Agent", USER_AGENT)
+                        .add("Accept", "text/html,application/xhtml+xml")
+                        .add("Accept-Language", ACCEPT_LANGUAGE)
+                        .build()
+                )
+                .get()
+                .build()
+            val html = executeWithRetry { request }.use { resp ->
+                if (!resp.isSuccessful) {
+                    throw PinterestException("Bing visual search gagal (${resp.code})", resp.code)
+                }
+                resp.body?.string().orEmpty()
+            }
+            parseBingLensHtml(html, limit.coerceIn(1, 50))
+        }
     }
 
     suspend fun boards(query: String, limit: Int = 24, bookmark: String = ""): Result<List<PinterestBoard>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val page = searchResource(query, "boards", limit, bookmark)
-                // Boards search results share the feed shape; parse defensively.
+                val bookmarksList = if (bookmark.isBlank()) emptyList() else listOf(bookmark)
                 val response = resource(
                     "BaseSearchResource",
                     "/search/boards/?q=" + URLEncoder.encode(query, "UTF-8"),
                     mapOf(
                         "query" to query,
                         "scope" to "boards",
-                        "bookmarks" to bookmark,
-                        "page_size" to limit.coerceIn(1, 50),
-                        "redux_normalize_feed" to true
+                        "bookmarks" to bookmarksList,
+                        "page_size" to limit.coerceIn(1, 50)
                     ),
                     "www/search/boards.js"
                 )
-                val list = (response["results"] as? List<*>).orEmpty().mapNotNull { mapBoard(it) }
-                if (list.isNotEmpty()) list else page.items.mapNotNull { it.board }
+                (response["results"] as? List<*>).orEmpty().mapNotNull { mapBoard(it) }
             }
         }
 
     suspend fun users(query: String, limit: Int = 24, bookmark: String = ""): Result<List<PinterestUser>> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val bookmarksList = if (bookmark.isBlank()) emptyList() else listOf(bookmark)
                 val response = resource(
                     "BaseSearchResource",
                     "/search/users/?q=" + URLEncoder.encode(query, "UTF-8"),
                     mapOf(
                         "query" to query,
                         "scope" to "users",
-                        "bookmarks" to bookmark,
-                        "page_size" to limit.coerceIn(1, 50),
-                        "redux_normalize_feed" to true
+                        "bookmarks" to bookmarksList,
+                        "page_size" to limit.coerceIn(1, 50)
                     ),
                     "www/search/users.js"
                 )
@@ -629,22 +1054,10 @@ class PinterestRepository(
             }
         }
 
-    suspend fun user(username: String): Result<PinterestUser> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanUser = username.trim().removePrefix("@")
-            val response = resource(
-                "UserProfileResource",
-                "/$cleanUser/",
-                mapOf("username" to cleanUser),
-                "www/user/[username].js"
-            )
-            val data = response["data"] as? Any ?: response
-            mapUser(data) ?: mapUser(response["user"])
-                ?: throw PinterestException("Profil Pinterest tidak ditemukan")
-        }
-    }
+    suspend fun user(username: String): Result<PinterestUser> =
+        stalk(username, limit = 1).map { it.user }
 
-    /** Downloads the pin's best media URL. HLS streams are rejected clearly. */
+    /** Downloads the pin's best media URL (resolving HLS -> direct .cmfv when needed). */
     suspend fun download(
         input: String,
         destFile: File? = null,
@@ -652,12 +1065,18 @@ class PinterestRepository(
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val pin = getPin(input)
-            val url = pin.downloadUrl
+            var url = pin.downloadUrl
             if (url.isBlank()) throw PinterestException("Media pin tidak tersedia")
             if (url.contains(".m3u8", ignoreCase = true) || pin.downloadFormat == "hls") {
-                throw PinterestException("Format HLS belum didukung untuk unduhan langsung. Pilih pin gambar atau video MP4.")
+                url = resolveVideoDirectUrl(url)
             }
-            val target = destFile ?: File.createTempFile("jayra_pin_", if (pin.downloadFormat == "mp4") ".mp4" else ".jpg")
+            val ext = when {
+                url.contains(".cmfv", ignoreCase = true) -> ".mp4"
+                pin.downloadFormat == "mp4" || pin.downloadFormat == "cmfv" -> ".mp4"
+                pin.downloadFormat == "gif" -> ".gif"
+                else -> ".jpg"
+            }
+            val target = destFile ?: File.createTempFile("jayra_pin_", ext)
             downloadUrlToFile(url, target, onProgress)
             target
         }
@@ -665,10 +1084,8 @@ class PinterestRepository(
 
     suspend fun downloadUrl(url: String, destFile: File): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            if (url.contains(".m3u8", ignoreCase = true)) {
-                throw PinterestException("Format HLS belum didukung untuk unduhan langsung.")
-            }
-            downloadUrlToFile(url, destFile, null)
+            val resolved = if (url.contains(".m3u8", ignoreCase = true)) resolveVideoDirectUrl(url) else url
+            downloadUrlToFile(resolved, destFile, null)
             destFile
         }
     }
@@ -676,12 +1093,12 @@ class PinterestRepository(
     private fun downloadUrlToFile(url: String, destFile: File, onProgress: ((Long, Long) -> Unit)?) {
         val request = Request.Builder()
             .url(url)
-            .headers(baseHeaders().build())
+            .headers(HEAD)
             .get()
             .build()
         val response = executeWithRetry { request }
         response.use { resp ->
-            if (!resp.isSuccessful) throw PinterestException("Gagal mengunduh media (${resp.code})")
+            if (!resp.isSuccessful) throw PinterestException("Gagal mengunduh media (${resp.code})", resp.code)
             val body = resp.body ?: throw PinterestException("Media kosong")
             val total = body.contentLength()
             destFile.parentFile?.mkdirs()
@@ -703,19 +1120,28 @@ class PinterestRepository(
 
     /**
      * Saves the pin media to the device gallery (Pictures/JayraGallery or
-     * Movies/JayraGallery). Images are supported; HLS is rejected.
+     * Movies/JayraGallery). Resolves HLS playlists into direct video URLs first.
      */
     suspend fun saveToGallery(context: Context, pin: PinterestPin, fileName: String? = null): Result<Uri> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = pin.downloadUrl
+                var url = pin.downloadUrl
                 if (url.isBlank()) throw PinterestException("Media pin tidak tersedia")
                 if (url.contains(".m3u8", ignoreCase = true) || pin.downloadFormat == "hls") {
-                    throw PinterestException("Format HLS belum didukung untuk diunduh.")
+                    url = resolveVideoDirectUrl(url)
                 }
-                val isVideo = pin.downloadFormat == "mp4"
-                val extension = if (isVideo) "mp4" else "jpg"
-                val mime = if (isVideo) "video/mp4" else "image/jpeg"
+                val isVideo = pin.type == "video" || pin.downloadFormat in setOf("mp4", "cmfv", "hls")
+                val isGif = pin.mediaType == "gif" || pin.downloadFormat == "gif"
+                val extension = when {
+                    isVideo -> "mp4"
+                    isGif -> "gif"
+                    else -> "jpg"
+                }
+                val mime = when {
+                    isVideo -> "video/mp4"
+                    isGif -> "image/gif"
+                    else -> "image/jpeg"
+                }
                 val safeName = (fileName?.takeIf { it.isNotBlank() }
                     ?: "jayra_pin_${pin.id.ifBlank { System.currentTimeMillis() }}") + ".$extension"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -735,9 +1161,9 @@ class PinterestRepository(
                     }
                     val uri = context.contentResolver.insert(collection, values)
                         ?: throw PinterestException("Galeri tidak dapat ditulis")
-                    val request = Request.Builder().url(url).headers(baseHeaders().build()).get().build()
+                    val request = Request.Builder().url(url).headers(HEAD).get().build()
                     executeWithRetry { request }.use { resp ->
-                        if (!resp.isSuccessful) throw PinterestException("Gagal mengunduh media (${resp.code})")
+                        if (!resp.isSuccessful) throw PinterestException("Gagal mengunduh media (${resp.code})", resp.code)
                         val body = resp.body ?: throw PinterestException("Media kosong")
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             body.byteStream().use { input -> input.copyTo(out) }

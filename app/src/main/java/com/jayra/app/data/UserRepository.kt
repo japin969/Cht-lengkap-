@@ -319,6 +319,28 @@ class UserRepository(
         }.onFailure { Log.e("FirebaseError", it.message ?: it.toString(), it) }.isSuccess
         if (!ok) return false
         _currentUser.update { it.copy(name = cleanName) }
+        runCatching { com.jayra.app.di.AppModule.chatRepository.setMyDisplayName(uid, cleanName) }
+        // Keep participantProfiles fallback in DM chat docs fresh for other devices.
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val chatDocs = Tasks.await(
+                    db.collection("chats").whereArrayContains("participants", uid).get()
+                )
+                val batch = db.batch()
+                var count = 0
+                for (doc in chatDocs.documents) {
+                    if (doc.getBoolean("isGroup") == true) continue
+                    batch.set(
+                        doc.reference,
+                        mapOf("participantProfiles" to mapOf(uid to mapOf("name" to cleanName))),
+                        com.google.firebase.firestore.SetOptions.merge()
+                    )
+                    count++
+                    if (count >= 450) break
+                }
+                if (count > 0) Tasks.await(batch.commit())
+            }
+        }.onFailure { Log.w("UserRepo", "batch participantProfiles update gagal: ${it.message}") }
         JayraApp.appContextOrNull()?.let { ctx ->
             withContext(Dispatchers.IO) {
                 EncryptionHelper.saveEncryptedPref(ctx, sessionKey(KEY_SESSION_NAME, uid), cleanName)

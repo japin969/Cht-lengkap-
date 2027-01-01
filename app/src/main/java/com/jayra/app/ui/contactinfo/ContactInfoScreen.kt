@@ -1107,7 +1107,7 @@ private fun EditContactSheet(
     val secondary = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
     val labelColor = if (isDark) Color.White else Color.Black
     val cardBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-    var name by remember(contact.id) { mutableStateOf(contact.name) }
+    var name by remember(contact.id, contact.name) { mutableStateOf(contact.name) }
     val immutableId = contact.jayraId.ifBlank { "—" }
     IosBottomSheet(visible = true, onDismiss = onDismiss) {
         Column(
