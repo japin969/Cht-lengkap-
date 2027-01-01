@@ -844,6 +844,28 @@ class ChatRoomViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Deletes and returns whether the operation succeeded. The UI only shows
+     * the undo snackbar after this returns true, so a failed "delete for
+     * everyone" can never be undone into a re-insert.
+     */
+    suspend fun deleteMessageConfirmed(messageId: String, forEveryone: Boolean): Boolean {
+        if (currentChatId.isBlank()) return false
+        return try {
+            chatRepository.deleteMessage(
+                currentChatId,
+                messageId,
+                if (forEveryone) com.jayra.app.model.DeleteScope.FOR_EVERYONE else com.jayra.app.model.DeleteScope.FOR_ME
+            )
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _sendError.value = e.message ?: "Gagal menghapus pesan"
+            false
+        }
+    }
+
     fun onUndoDelete(messageId: String, forEveryone: Boolean = false) {
         if (currentChatId.isBlank()) return
         viewModelScope.launch {

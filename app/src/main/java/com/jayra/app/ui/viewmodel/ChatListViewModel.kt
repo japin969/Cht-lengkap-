@@ -157,11 +157,8 @@ class ChatListViewModel(
     }
 
     val archivedChats: StateFlow<List<Chat>> = _rawChats
-        .combine(StateFlowStub()) { chats, _ ->
-            chats.filter { it.isArchived }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private fun StateFlowStub() = kotlinx.coroutines.flow.flowOf(Unit)
+        .map { chats -> chats.filter { it.isArchived } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun onUnarchiveChat(chatId: String) {
         viewModelScope.launch {

@@ -490,13 +490,11 @@ class ContactInfoViewModel(
             }
         } else {
             val peer = _peerUid.value.ifBlank { resolvePeerUid(currentContactId) }
-            val ok = contactRepository.updateContactProfile(currentContactId, clean)
+            val targetContactId = peer.ifBlank { currentContactId }
+            val ok = contactRepository.updateContactProfile(targetContactId, clean)
             if (!ok) {
                 showToast("Gagal memperbarui nama", true)
                 return false
-            }
-            if (peer.isNotBlank() && peer != currentContactId) {
-                contactRepository.updateContactProfile(peer, clean)
             }
             chatRepository.updateLocalContactDisplayName(currentContactId, peer, clean)
             baseContact = baseContact.copy(name = clean, hasLocalAlias = true)

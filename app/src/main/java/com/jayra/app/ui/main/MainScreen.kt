@@ -1279,6 +1279,8 @@ private fun MainNavigationGraph(
                 initialMessageId = targetMessageId.takeIf { it.isNotBlank() },
                 onBack = { navController.popBackStack() },
                 onContactInfoClick = { cId -> navigateToInfo(cId) },
+                onCall = { peerId -> navController.navigate("call/$peerId/voice") },
+                onVideo = { peerId -> navController.navigate("call/$peerId/video") },
                 onNavigateToCreatePoll = { cId -> navController.navigate("create_poll/$cId") },
                 onNavigateToCreateChecklist = { cId -> navController.navigate("create_checklist/$cId") },
                 onNavigateToVoiceTrimmer = { cId -> navController.navigate("voice_trimmer/$cId") },

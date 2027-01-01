@@ -140,6 +140,8 @@ fun ChatRoomScreen(
     initialMessageId: String? = null,
     onBack: () -> Unit,
     onContactInfoClick: (String) -> Unit,
+    onCall: (String) -> Unit = {},
+    onVideo: (String) -> Unit = {},
     onNavigateToCreatePoll: (String) -> Unit = {},
     onNavigateToCreateChecklist: (String) -> Unit = {},
     onNavigateToVoiceTrimmer: (String) -> Unit = {},
@@ -196,6 +198,8 @@ fun ChatRoomScreen(
         onApplyFormat = viewModel::onApplyFormat,
         onBack = onBack,
         onContactInfoClick = { onContactInfoClick(chatId) },
+        onCall = onCall,
+        onVideo = onVideo,
         onSendMessage = viewModel::onSendMessage,
         onSendVoiceNote = viewModel::onSendVoiceNote,
         onRetrySend = viewModel::onRetrySend,
@@ -203,6 +207,7 @@ fun ChatRoomScreen(
         onToggleChecklistItem = viewModel::onToggleChecklistItem,
         onReply = viewModel::onReply,
         onDelete = viewModel::onDelete,
+        onDeleteConfirmed = viewModel::deleteMessageConfirmed,
         onUndoDelete = viewModel::onUndoDelete,
         onEditMessage = viewModel::onEditMessage,
         onPinMessage = { msg, hours -> viewModel.onPinMessage(msg, hours) },
@@ -253,12 +258,15 @@ fun ChatRoomContent(
     initialMessageId: String? = null,
     screenCaptureBlocker: Boolean = false,
     onContactInfoClick: () -> Unit,
+    onCall: (String) -> Unit = {},
+    onVideo: (String) -> Unit = {},
     onSendMessage: (String) -> Unit,
     onSendVoiceNote: ((String, Long, List<Float>) -> Unit)? = null,
     onRetrySend: (String) -> Unit = {},
     onReaction: (String, String) -> Unit,
     onReply: (Message?) -> Unit,
     onDelete: (String, Boolean) -> Unit,
+    onDeleteConfirmed: suspend (String, Boolean) -> Boolean = { _, _ -> false },
     onUndoDelete: (String, Boolean) -> Unit = { _, _ -> },
     currentChat: Chat? = null,
     topics: List<ChatTopic> = ChatTopic.DEFAULT_TOPICS,
@@ -321,6 +329,21 @@ fun ChatRoomContent(
     }
     val overWallpaper = customWallpaperPath != null
     val headerForeground = if (overWallpaper) Color.White else if (isDark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
+    // Adaptive local scrims: wallpaper stays visible, but text/icons sit on a
+    // thin dark glass pill so light wallpapers remain readable.
+    val headerGlassScrim = if (overWallpaper) {
+        Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black.copy(alpha = 0.34f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    } else Modifier
+    val headerIconScrim = if (overWallpaper) {
+        Modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.28f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+    } else Modifier
     DisposableEffect(screenCaptureBlocker) {
         val activity = context.findActivitySafe()
         if (activity != null) {
@@ -801,6 +824,7 @@ fun ChatRoomContent(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
+                        .then(headerIconScrim)
                         .iosBounceClickable(scaleDown = 0.88f, onClick = onBack)
                         .testTag("chat_room_back"),
                     contentAlignment = Alignment.Center
@@ -821,6 +845,7 @@ fun ChatRoomContent(
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(headerGlassScrim) {
                     // Avatar 36dp
                     Box(
                         modifier = Modifier
@@ -869,12 +894,46 @@ fun ChatRoomContent(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    }
+                }
+
+                // Voice / video actions (real navigation to the existing call flows)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .then(headerIconScrim)
+                        .iosBounceClickable(scaleDown = 0.88f) { onCall(chatId) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosIcon(
+                        imageVector = CupertinoIcons.Default.Phone,
+                        contentDescription = "Panggil",
+                        tint = if (overWallpaper) Color.White else iosBlue,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .then(headerIconScrim)
+                        .iosBounceClickable(scaleDown = 0.88f) { onVideo(chatId) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosIcon(
+                        imageVector = CupertinoIcons.Default.Video,
+                        contentDescription = "Panggil video",
+                        tint = if (overWallpaper) Color.White else iosBlue,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
 
                 // Top-right overflow menu (iOS action popover)
                 val iosActionTint = if (overWallpaper) Color.White else if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
                 Box {
-                    Box(modifier = Modifier.size(44.dp).clip(CircleShape).iosBounceClickable(scaleDown = 0.88f) { showTopMenu = true }, contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(44.dp).clip(CircleShape).then(headerIconScrim)
+                        .iosBounceClickable(scaleDown = 0.88f) { showTopMenu = true }, contentAlignment = Alignment.Center) {
                         IosIcon(
                             imageVector = CupertinoIcons.Default.Ellipsis,
                             contentDescription = "Menu",
@@ -1766,8 +1825,11 @@ fun ChatRoomContent(
                         isDestructive = true
                     ) {
                         deleteConfirmTarget = null
-                        onDelete(deleteTarget.id, true)
-                        undoDeleteState = deleteTarget to true
+                        scope.launch {
+                            if (onDeleteConfirmed(deleteTarget.id, true)) {
+                                undoDeleteState = deleteTarget to true
+                            }
+                        }
                     }
                 )
             }
@@ -1778,8 +1840,11 @@ fun ChatRoomContent(
                         isDestructive = true
                     ) {
                         deleteConfirmTarget = null
-                        onDelete(deleteTarget.id, false)
-                        undoDeleteState = deleteTarget to false
+                        scope.launch {
+                            if (onDeleteConfirmed(deleteTarget.id, false)) {
+                                undoDeleteState = deleteTarget to false
+                            }
+                        }
                     }
                 )
             }

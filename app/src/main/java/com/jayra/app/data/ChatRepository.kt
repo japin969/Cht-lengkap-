@@ -2872,15 +2872,37 @@ class ChatRepository(
     fun clearDummyChats() {}
 
     suspend fun toggleFavorite(chatId: String) {
-        scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
+        val current = runCatching { chatDao.getChat(chatId).first() }.getOrNull()
+        val next = !(current?.isFavorite ?: false)
+        withContext(Dispatchers.IO) {
+            runCatching { chatDao.setChatFavorite(chatId, next) }
+        }
+        // `isFavorite` is local-only (not in the Firestore chat update schema),
+        // so it stays a per-device preference without risking PERMISSION_DENIED.
     }
 
     suspend fun archiveChat(chatId: String) {
-        scope.launch { try { chatDao.deleteChat(chatId) } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
+        val current = runCatching { chatDao.getChat(chatId).first() }.getOrNull()
+        val next = !(current?.isArchived ?: false)
+        withContext(Dispatchers.IO) {
+            runCatching { chatDao.setChatArchived(chatId, next) }
+        }
+        runCatching {
+            withContext(Dispatchers.IO) {
+                firestore?.collection("chats")?.document(chatId)?.update(mapOf("isArchived" to next))
+            }
+        }.onFailure { Log.w("ChatRepo", "archive sync gagal: ${it.message}") }
     }
 
     suspend fun unarchiveChat(chatId: String) {
-        scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
+        withContext(Dispatchers.IO) {
+            runCatching { chatDao.setChatArchived(chatId, false) }
+        }
+        runCatching {
+            withContext(Dispatchers.IO) {
+                firestore?.collection("chats")?.document(chatId)?.update(mapOf("isArchived" to false))
+            }
+        }.onFailure { Log.w("ChatRepo", "unarchive sync gagal: ${it.message}") }
     }
 
     suspend fun deleteChat(chatId: String) {
@@ -2888,7 +2910,16 @@ class ChatRepository(
     }
 
     suspend fun togglePin(chatId: String) {
-        scope.launch { try {} catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
+        val current = runCatching { chatDao.getChat(chatId).first() }.getOrNull()
+        val next = !(current?.isPinned ?: false)
+        withContext(Dispatchers.IO) {
+            runCatching { chatDao.setChatPinned(chatId, next) }
+        }
+        runCatching {
+            withContext(Dispatchers.IO) {
+                firestore?.collection("chats")?.document(chatId)?.update(mapOf("isPinned" to next))
+            }
+        }.onFailure { Log.w("ChatRepo", "pin sync gagal: ${it.message}") }
     }
 
     suspend fun toggleMute(chatId: String) {

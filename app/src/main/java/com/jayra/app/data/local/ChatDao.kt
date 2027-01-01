@@ -104,6 +104,15 @@ interface ChatDao {
     @Query("UPDATE chats SET isMuted = :muted WHERE chatId = :chatId")
     suspend fun setChatMuted(chatId: String, muted: Boolean)
 
+    @Query("UPDATE chats SET isPinned = :pinned WHERE chatId = :chatId")
+    suspend fun setChatPinned(chatId: String, pinned: Boolean)
+
+    @Query("UPDATE chats SET isArchived = :archived WHERE chatId = :chatId")
+    suspend fun setChatArchived(chatId: String, archived: Boolean)
+
+    @Query("UPDATE chats SET isFavorite = :favorite WHERE chatId = :chatId")
+    suspend fun setChatFavorite(chatId: String, favorite: Boolean)
+
     @Query("UPDATE chats SET otherUserName = :displayName WHERE otherUserId = :otherUserId AND isGroup = 0")
     suspend fun updatePartnerDisplayName(displayName: String, otherUserId: String)
 
