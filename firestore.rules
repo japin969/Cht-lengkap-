@@ -511,9 +511,9 @@ service cloud.firestore {
                               existing().senderId == request.auth.uid) &&
                              incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedAt', 'pinnedBy', 'pinnedUntil']) &&
                              incoming().pinned is bool &&
-                             (!('pinnedAt' in incoming()) || (incoming().pinnedAt is int && incoming().pinnedAt >= 0)) &&
+                             (!('pinnedAt' in incoming()) || (incoming().pinnedAt is Long && incoming().pinnedAt >= 0)) &&
                              (!('pinnedBy' in incoming()) || (incoming().pinnedBy is string && incoming().pinnedBy.size() <= 128)) &&
-                             (!('pinnedUntil' in incoming()) || (incoming().pinnedUntil is int && incoming().pinnedUntil >= 0)) &&
+                             (!('pinnedUntil' in incoming()) || (incoming().pinnedUntil is Long && incoming().pinnedUntil >= 0)) &&
                              (
                                !('pinnedUntil' in incoming()) ||
                                incoming().pinnedUntil == 0 ||

@@ -656,7 +656,10 @@ class ChatRepository(
         uid: String,
         peerId: String
     ) {
-        if (peerId.isBlank() || peerId == uid || partnerProfileListeners.containsKey(peerId)) return
+        if (peerId.isBlank() || peerId == uid) return
+        // Remove any existing listener before re-registering so name changes
+        // are always observed even after account switch or re-open.
+        partnerProfileListeners.remove(peerId)?.remove()
         val listener = try {
             db.collection("users").document(peerId)
                 .addSnapshotListener { snapshot, error ->
