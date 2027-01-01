@@ -86,6 +86,7 @@ import com.jayra.app.ui.ios.IosToggle
 import com.jayra.app.ui.theme.JayraTheme
 import com.jayra.app.ui.theme.iosBounceClickable
 import com.jayra.app.ui.viewmodel.ContactInfoViewModel
+import com.jayra.app.ui.wallpaper.PinterestSearchScreen
 import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
 import io.github.alexzhirkevich.cupertino.icons.outlined.*
 import java.io.File
@@ -285,6 +286,7 @@ fun ContactInfoContent(
     var showStarredSheet by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showWallpaperSoundSheet by remember { mutableStateOf(false) }
+    var showGalleryJayra by remember { mutableStateOf(false) }
     var showDisappearingSheet by remember { mutableStateOf(false) }
     var showBirthdaySheet by remember { mutableStateOf(false) }
     var showVerifySheet by remember { mutableStateOf(false) }
@@ -786,9 +788,22 @@ fun ContactInfoContent(
             contact = contactSuccess,
             onWallpaperChange = onWallpaperChange,
             onWallpaperPicked = onWallpaperPicked,
+            onOpenGalleryJayra = { showGalleryJayra = true },
             onWallpaperFitChange = onWallpaperFitChange,
             onSoundChange = onSoundChange,
             onDismiss = { showWallpaperSoundSheet = false }
+        )
+    }
+
+    if (showGalleryJayra) {
+        PinterestSearchScreen(
+            isDark = isDark,
+            onBack = { showGalleryJayra = false },
+            onUseAsWallpaper = { path ->
+                onWallpaperChange(path)
+                showGalleryJayra = false
+                showWallpaperSoundSheet = false
+            }
         )
     }
 
@@ -1551,6 +1566,7 @@ private fun WallpaperSoundSheet(
     contact: Contact,
     onWallpaperChange: (String) -> Unit,
     onWallpaperPicked: (Uri) -> Boolean,
+    onOpenGalleryJayra: () -> Unit = {},
     onWallpaperFitChange: (Boolean) -> Unit,
     onSoundChange: (String) -> Unit,
     onDismiss: () -> Unit
@@ -1658,6 +1674,19 @@ private fun WallpaperSoundSheet(
                 contentAlignment = Alignment.Center
             ) {
                 IosText("Pilih Gambar dari Galeri", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = IosBlue)
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(fieldBg)
+                    .clickable { onOpenGalleryJayra() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("open_gallery_jayra"),
+                contentAlignment = Alignment.Center
+            ) {
+                IosText("Cari di Gallery Jayra", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = IosBlue)
             }
             if (isCustom) {
                 Spacer(Modifier.height(8.dp))
