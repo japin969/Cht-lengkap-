@@ -75,7 +75,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.jayra.app.model.Chat
 import com.jayra.app.ui.ios.IosColors
-import com.jayra.app.ui.ios.IosDivider
 import com.jayra.app.ui.ios.IosIcon
 import com.jayra.app.ui.ios.IosMonogramAvatar
 import com.jayra.app.ui.ios.IosSymbols
@@ -99,7 +98,6 @@ internal object TgChatListColors {
     fun pressedBg(isDark: Boolean, pinned: Boolean) = when {
         isDark && pinned -> Color(0xFF2B2B2C)
         isDark -> Color(0xFF121212)
-        pinned -> Color(0xFFE5E5EA)
         else -> Color(0xFFE5E5EA)
     }
     fun selectedBg(isDark: Boolean) = if (isDark) Color(0xFF191919) else Color(0xFFE9F0FA)
@@ -118,6 +116,13 @@ internal object TgChatListColors {
     fun badgeMutedBg(isDark: Boolean) = if (isDark) Color(0xFF666666) else Color(0xFFB6B6BB)
     fun badgeMutedFg(isDark: Boolean) = if (isDark) Color(0xFF000000) else Color(0xFFFFFFFF)
     fun onlineDot(isDark: Boolean) = if (isDark) Color(0xFF4CC91F) else Color(0xFF4CC91F)
+    fun secretTitle(isDark: Boolean) = Color(0xFF00B12C)
+    fun messageHighlighted(isDark: Boolean) = if (isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
+    fun failedFill(isDark: Boolean) = if (isDark) Color(0xFFEB5545) else Color(0xFFFF3B30)
+    fun failedFg(isDark: Boolean) = Color(0xFFFFFFFF)
+    fun reactionBadgeBg(isDark: Boolean) = Color(0xFFFF2D55)
+    fun pinnedSearchBar(isDark: Boolean) = if (isDark) Color(0xFF1C1C1D) else Color(0xFFE5E5E5)
+    fun regularSearchBar(isDark: Boolean) = if (isDark) Color(0xFF1C1C1D) else Color(0xFFE9E9E9)
 
     // Exact DefaultDarkPresentationTheme.swift:440-448 & DefaultDayPresentationTheme.swift:496-504
     fun actionRead(isDark: Boolean) = if (isDark) Color(0xFF666666) else Color(0xFF4892F2)
@@ -303,11 +308,7 @@ internal fun ArchivedFolderRow(
             }
         }
         if (offsetX.value >= -0.5f) {
-            IosDivider(
-                startIndent = 84.dp,
-                color = TgChatListColors.separator(isDark),
-                modifier = Modifier.align(Alignment.BottomStart)
-            )
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 84.dp).height(with(LocalDensity.current) { 1f.toDp() }).background(TgChatListColors.separator(isDark)))
         }
     }
 }
@@ -443,7 +444,7 @@ fun SwipeableChatRow(
             onClick = onMarkReadToggle
         ),
         RevealCircleAction(
-            label = if (chat.isPinned) "Lepas" else "Pin",
+            label = if (chat.isPinned) "Lepaskan" else "Semat",
             icon = if (chat.isPinned) IosSymbols.PinFill else IosSymbols.Pin,
             fill = TgChatListColors.actionPin(isDark),
             onClick = onPin
@@ -456,7 +457,7 @@ fun SwipeableChatRow(
             RevealCircleAction("Pulihkan", IosSymbols.Unarchive, TgChatListColors.actionArchive(isDark), onArchive),
             RevealCircleAction("Hapus", IosSymbols.Trash, TgChatListColors.actionDelete(isDark), onRequestDelete),
             RevealCircleAction(
-                label = if (chat.isPinned) "Lepas" else "Pin",
+                label = if (chat.isPinned) "Lepaskan" else "Semat",
                 icon = if (chat.isPinned) IosSymbols.PinFill else IosSymbols.Pin,
                 fill = TgChatListColors.actionPin(isDark),
                 onClick = onPin
@@ -657,11 +658,7 @@ fun SwipeableChatRow(
 
         // Static 1px separator on outer container (hidden during swipe rounding)
         if (revealSide == 0) {
-            IosDivider(
-                startIndent = if (isSelectionMode) 118.dp else 84.dp,
-                color = TgChatListColors.separator(isDark),
-                modifier = Modifier.align(Alignment.BottomStart)
-            )
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = if (isSelectionMode) 118.dp else 84.dp).height(with(LocalDensity.current) { 1f.toDp() }).background(TgChatListColors.separator(isDark)))
         }
     }
 }
@@ -855,7 +852,7 @@ fun ChatRowContent(
                     modifier = Modifier
                         .size(15.dp)
                         .clip(CircleShape)
-                        .background(if (isPreview) (if (isDark) Color(0xFF1C1C1D) else Color(0xFFFFFFFF)) else if (chat.isPinned) TgChatListColors.pinnedBg(isDark) else TgChatListColors.listBg(isDark))
+                        .background(if (isPreview) (if (isDark) Color(0xFF1C1C1D) else Color(0xFFFFFFFF)) else rowBg)
                         .padding(2.5.dp)
                         .clip(CircleShape)
                         .background(TgChatListColors.onlineDot(isDark))

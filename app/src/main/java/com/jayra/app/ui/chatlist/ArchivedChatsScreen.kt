@@ -42,7 +42,6 @@ import com.jayra.app.ui.ios.IosBannerData
 import com.jayra.app.ui.ios.IosColors
 import com.jayra.app.ui.ios.IosContextMenuItem
 import com.jayra.app.ui.ios.IosContextMenuOverlay
-import com.jayra.app.ui.ios.IosDivider
 import com.jayra.app.ui.ios.IosIcon
 import com.jayra.app.ui.ios.IosSymbols
 import com.jayra.app.ui.ios.IosText
@@ -53,6 +52,17 @@ import com.jayra.app.ui.viewmodel.ChatListViewModel
 import io.github.alexzhirkevich.cupertino.icons.CupertinoIcons
 import io.github.alexzhirkevich.cupertino.icons.outlined.ChevronBackward
 import kotlinx.coroutines.launch
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.draw.clip
 
 @Composable
 fun ArchivedChatsScreen(
@@ -60,7 +70,10 @@ fun ArchivedChatsScreen(
     onChatClick: (String) -> Unit = {},
     viewModel: ChatListViewModel = viewModel()
 ) {
-    BackHandler { onBack() }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    val selectedChats = remember { mutableStateListOf<String>() }
+    var showBulkDelete by remember { mutableStateOf(false) }
+    BackHandler { if (isSelectionMode) { isSelectionMode = false; selectedChats.clear() } else onBack() }
     val isDark = IosColors.isDark
     val archived by viewModel.archivedChats.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -72,6 +85,7 @@ fun ArchivedChatsScreen(
     var contextAnchor by remember { mutableStateOf<Rect?>(null) }
     var deleteTarget by remember { mutableStateOf<Chat?>(null) }
     var toastBanner by remember { mutableStateOf<IosBannerData?>(null) }
+    if (archived.isEmpty() && isSelectionMode) { isSelectionMode = false; selectedChats.clear() }
 
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress && openSwipeChatId != null) {
@@ -122,10 +136,15 @@ fun ArchivedChatsScreen(
                             scope.launch { listState.animateScrollToItem(0) }
                         }
                 )
+                if (archived.isNotEmpty() || isSelectionMode) {
+                    IosText(
+                        text = if (isSelectionMode) "Batal" else "Edit", color = navTint, fontSize = 17.sp,
+                        modifier = Modifier.align(Alignment.CenterEnd).iosBounceClickable(scaleDown = 0.94f) { isSelectionMode = !isSelectionMode; if (!isSelectionMode) selectedChats.clear() }.padding(horizontal = 6.dp, vertical = 6.dp)
+                    )
+                }
             }
-            IosDivider(
-                color = TgChatListColors.separator(isDark),
-                modifier = Modifier.graphicsLayer {
+            Box(
+                modifier = Modifier.fillMaxWidth().height(with(density) { 1f.toDp() }).background(TgChatListColors.separator(isDark)).graphicsLayer {
                     val off = if (listState.firstVisibleItemIndex > 0) dividerFadePx
                     else listState.firstVisibleItemScrollOffset.toFloat()
                     alpha = (off / dividerFadePx).coerceIn(0f, 1f)
@@ -165,15 +184,14 @@ fun ArchivedChatsScreen(
                     items(archived, key = { it.id }, contentType = { "archived_chat" }) { chat ->
                         SwipeableChatRow(
                             chat = chat,
-                            isSelectionMode = false,
-                            isSelected = false,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = chat.id in selectedChats,
                             isSwipeOpen = openSwipeChatId == chat.id,
                             onSwipeOpenChange = { open ->
                                 openSwipeChatId = if (open) chat.id else if (openSwipeChatId == chat.id) null else openSwipeChatId
                             },
                             onClick = {
-                                if (openSwipeChatId != null) openSwipeChatId = null
-                                else onChatClick(chat.id)
+                                if (isSelectionMode) { if (chat.id in selectedChats) selectedChats.remove(chat.id) else selectedChats.add(chat.id) } else if (openSwipeChatId != null) openSwipeChatId = null else onChatClick(chat.id)
                             },
                             onLongPressMenu = {
                                 contextAnchor = null
@@ -195,7 +213,7 @@ fun ArchivedChatsScreen(
                             },
                             onPin = { viewModel.togglePin(chat.id) },
                             onMute = { viewModel.toggleMute(chat.id) },
-                            onMarkReadToggle = {},
+                            onMarkReadToggle = { if (chat.unreadCount > 0 || (!chat.isRead && !chat.lastMessageIsOutgoing)) viewModel.onMarkAsRead(chat.id) else viewModel.onMarkAsUnread(chat.id) },
                             isArchivedMode = true,
                             modifier = Modifier.animateItem()
                         )
@@ -219,11 +237,18 @@ fun ArchivedChatsScreen(
                         onAction = { viewModel.archiveChat(menuChat.id) }
                     )
                 })
-                add(IosContextMenuItem(if (menuChat.isPinned) "Lepas Pin" else "Sematkan", if (menuChat.isPinned) IosSymbols.PinFill else IosSymbols.Pin) {
+                add(IosContextMenuItem(if (menuChat.isPinned) "Lepaskan Sematan" else "Sematkan", if (menuChat.isPinned) IosSymbols.PinFill else IosSymbols.Pin) {
                     viewModel.togglePin(menuChat.id)
                 })
                 add(IosContextMenuItem(if (menuChat.isMuted) "Bunyikan" else "Bisukan", if (menuChat.isMuted) IosSymbols.Bell else IosSymbols.BellSlash) {
                     viewModel.toggleMute(menuChat.id)
+                })
+                val arUnread = menuChat.unreadCount > 0 || (!menuChat.isRead && !menuChat.lastMessageIsOutgoing)
+                add(IosContextMenuItem(if (arUnread) "Tandai Dibaca" else "Tandai Belum Dibaca", if (arUnread) IosSymbols.EnvelopeOpen else IosSymbols.Bubble) {
+                    if (arUnread) viewModel.onMarkAsRead(menuChat.id) else viewModel.onMarkAsUnread(menuChat.id)
+                })
+                add(IosContextMenuItem("Pilih Chat", IosSymbols.Checklist) {
+                    isSelectionMode = true; selectedChats.clear(); selectedChats.add(menuChat.id)
                 })
                 add(IosContextMenuItem("Hapus", IosSymbols.Trash, isDestructive = true) {
                     deleteTarget = menuChat
@@ -257,6 +282,35 @@ fun ArchivedChatsScreen(
             onDismiss = { deleteTarget = null }
         )
 
+        AnimatedVisibility(
+            visible = isSelectionMode,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 24.dp),
+            enter = slideInVertically(initialOffsetY = { it }, animationSpec = spring(0.82f, 390f)) + fadeIn(tween(180)),
+            exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(160)) + fadeOut(tween(140))
+        ) {
+            val selObjs = archived.filter { it.id in selectedChats.toSet() }
+            val canRead = selObjs.any { it.unreadCount > 0 || (!it.isRead && !it.lastMessageIsOutgoing) }
+            val hasSel = selectedChats.isNotEmpty()
+            val barBg = if (isDark) Color(0xEC1C1C1D) else Color(0xF5F7F7F9)
+            val barBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+            Row(
+                Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(22.dp)).background(barBg).border(0.5.dp, barBorder, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+            ) {
+                IosText("Baca", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (canRead) navTint else TgChatListColors.metaText(isDark).copy(alpha = 0.45f),
+                    modifier = Modifier.then(if (canRead) Modifier.iosBounceClickable(scaleDown = 0.94f) { selObjs.forEach { viewModel.onMarkAsRead(it.id) }; selectedChats.clear(); isSelectionMode = false } else Modifier).padding(8.dp))
+                IosText("Pulihkan", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (hasSel) navTint else TgChatListColors.metaText(isDark).copy(alpha = 0.45f),
+                    modifier = Modifier.then(if (hasSel) Modifier.iosBounceClickable(scaleDown = 0.94f) { val snap = selectedChats.toList(); snap.forEach { viewModel.onUnarchiveChat(it) }; selectedChats.clear(); isSelectionMode = false; toastBanner = IosBannerData("${snap.size} chat dipulihkan", actionLabel = "Batal", durationMillis = 3200L, onAction = { snap.forEach { viewModel.archiveChat(it) } }) } else Modifier).padding(8.dp))
+                IosText("Hapus", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (hasSel) Color(0xFFEB5545) else Color(0xFFEB5545).copy(alpha = 0.40f),
+                    modifier = Modifier.then(if (hasSel) Modifier.iosBounceClickable(scaleDown = 0.94f) { showBulkDelete = true } else Modifier).padding(8.dp))
+            }
+        }
+        IosAlertDialog(
+            visible = showBulkDelete, title = "Hapus ${selectedChats.size} chat?", message = "Percakapan terpilih akan dihapus permanen.",
+            confirmLabel = "Hapus", isConfirmDestructive = true,
+            onConfirm = { selectedChats.toList().forEach { viewModel.deleteChat(it) }; selectedChats.clear(); isSelectionMode = false; showBulkDelete = false },
+            onDismiss = { showBulkDelete = false }
+        )
         IosToastBanner(
             data = toastBanner,
             onDismiss = { toastBanner = null },

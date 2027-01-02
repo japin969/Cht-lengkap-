@@ -1,6 +1,7 @@
 package com.jayra.app.ui.chatlist
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,7 +64,6 @@ import com.jayra.app.R
 import com.jayra.app.model.ChatFilter
 import com.jayra.app.model.MessageStatus
 import com.jayra.app.ui.ios.IosColors
-import com.jayra.app.ui.ios.IosDivider
 import com.jayra.app.ui.ios.IosIcon
 import com.jayra.app.ui.ios.IosSymbols
 import com.jayra.app.ui.ios.IosText
@@ -77,6 +77,14 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 
 internal fun ChatFilter.indonesianLabel(): String = when (this) {
     ChatFilter.ALL -> "Semua"
@@ -99,10 +107,12 @@ fun JayraSearchBar(
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
     onActivate: (() -> Unit)? = null,
-    onSearchSubmit: () -> Unit = {}
+    onSearchSubmit: () -> Unit = {},
+    isPinnedStyle: Boolean = false,
+    isGlassStyle: Boolean = false
 ) {
     val isDark = IosColors.isDark
-    val barBg = if (isDark) Color(0xFF272728) else Color(0xFFE9E9E9)
+    val barBg = if (isPinnedStyle) TgChatListColors.pinnedSearchBar(isDark) else TgChatListColors.regularSearchBar(isDark)
     val placeholderTint = if (isDark) Color(0xFF98989E) else Color(0xFF8E8E93)
     val textColor = if (isDark) Color.White else Color.Black
     val clearBg = if (isDark) Color(0xFF8B9197) else Color(0xFF8E8E93)
@@ -112,8 +122,8 @@ fun JayraSearchBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .height(if (isGlassStyle) 44.dp else 36.dp)
+            .clip(RoundedCornerShape(if (isGlassStyle) 22.dp else 10.5.dp))
             .background(barBg)
             .clickable(
                 enabled = !enabled && onActivate != null,
@@ -121,7 +131,7 @@ fun JayraSearchBar(
                 indication = null,
                 onClick = { onActivate?.invoke() }
             )
-            .padding(horizontal = 10.dp),
+            .padding(start = 10.dp, end = if (query.isNotEmpty()) 6.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (!showCenteredIdle) {
@@ -143,7 +153,7 @@ fun JayraSearchBar(
             keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
             textStyle = TextStyle(
                 fontFamily = SFProFontFamily,
-                fontSize = 16.sp,
+                fontSize = 17.sp, letterSpacing = (-0.2).sp,
                 color = textColor
             ),
             modifier = fieldModifier
@@ -167,10 +177,10 @@ fun JayraSearchBar(
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
-                                IosText("Cari", fontSize = 16.sp, color = placeholderTint, maxLines = 1)
+                                IosText("Cari", fontSize = 17.sp, letterSpacing = (-0.2).sp, color = placeholderTint, maxLines = 1)
                             }
                         } else {
-                            IosText("Cari", fontSize = 16.sp, color = placeholderTint, maxLines = 1)
+                            IosText("Cari", fontSize = 17.sp, letterSpacing = (-0.2).sp, color = placeholderTint, maxLines = 1)
                         }
                     }
                     innerTextField()
@@ -211,6 +221,7 @@ private data class TabFrame(val leftPx: Float, val widthPx: Float)
  * - Title Font.medium(14sp), tab spacing 26dp, badge 18dp gap 4dp (line 216, 304, 360, 879)
  * - Badge selection rule: unreadHasUnmuted ? 1 : selectionFraction, alpha = f^2 (line 316-320)
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilterChipRow(
     selectedFilter: ChatFilter,
@@ -220,7 +231,9 @@ fun FilterChipRow(
     counts: Map<ChatFilter, Int> = emptyMap(),
     mutedFilters: Set<ChatFilter> = emptySet(),
     pagerProgress: Float? = null,
-    unmutedFilters: Set<ChatFilter>? = null
+    unmutedFilters: Set<ChatFilter>? = null,
+    shortAllLabel: String? = null,
+    onTabLongPress: ((ChatFilter) -> Unit)? = null
 ) {
     val isDark = IosColors.isDark
     val density = LocalDensity.current
@@ -237,9 +250,14 @@ fun FilterChipRow(
     val pillBg = if (isDark) Color(0xFF333336) else Color.White
     val pillBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
     val activeTitleColor = if (isDark) Color.White else Color.Black
-    val inactiveTitleColor = if (isDark) Color(0xFF8D8E93) else Color(0xFF8E8E93)
-
+    val haptic = LocalHapticFeedback.current
+    val longWidthCache = remember { mutableStateMapOf<Int, Float>() }
+    val inactiveTitleColor = Color(0xFF8D8E93)
+    val outerInsetDp = 14.dp; val halfGapDp = 13.dp; val scrollPadDp = outerInsetDp - halfGapDp
+    val scrollPadPx = with(density) { scrollPadDp.toPx() }; val halfGapPx = with(density) { halfGapDp.toPx() }
     val pillPadPx = with(density) { 10.dp.toPx() }
+    val useShortAll = shortAllLabel != null && viewportWidthPx > 0 && longWidthCache.size >= entries.size &&
+        (entries.indices.sumOf { (longWidthCache[it] ?: 0f).toDouble() }.toFloat() + halfGapPx * 2f * (entries.size - 1) + with(density) { (outerInsetDp * 2).toPx() }) > viewportWidthPx
     val lowIdx = floor(continuousPos).toInt().coerceIn(0, entries.lastIndex)
     val highIdx = ceil(continuousPos).toInt().coerceIn(0, entries.lastIndex)
     val t = (continuousPos - lowIdx).coerceIn(0f, 1f)
@@ -254,13 +272,24 @@ fun FilterChipRow(
         (lowFrame!!.widthPx * (1f - t) + highFrame!!.widthPx * t) + pillPadPx * 2f
     } else 0f
 
+    val flex = remember { Animatable(0f) }; val lastT = remember { longArrayOf(0L) }; val lastX = remember { floatArrayOf(-1f) }
+    LaunchedEffect(pillLeftPx, hasPillBounds) {
+        if (!hasPillBounds) return@LaunchedEffect
+        val now = System.nanoTime(); val dt = now - lastT[0]; val px = lastX[0]; lastT[0] = now; lastX[0] = pillLeftPx
+        if (px >= 0f && dt in 1_000_000L..60_000_000L && abs(pillLeftPx - px) > 1.5f) {
+            flex.snapTo((with(density) { (abs(pillLeftPx - px) / (dt / 1_000_000_000f)).toDp().value } / 1400f).coerceIn(0f, 1f))
+            flex.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 420f))
+        }
+    }
     LaunchedEffect(selectedIndex, tabFrames.size, viewportWidthPx) {
         val frame = tabFrames[selectedIndex] ?: return@LaunchedEffect
-        if (viewportWidthPx <= 0) return@LaunchedEffect
-        val targetScroll = (frame.leftPx + frame.widthPx * 0.5f - viewportWidthPx * 0.5f)
-            .roundToInt()
-            .coerceIn(0, scrollState.maxValue)
-        scrollState.animateScrollTo(targetScroll, tween(260))
+        if (viewportWidthPx <= 0 || scrollState.isScrollInProgress) return@LaunchedEffect
+        val target = when (selectedIndex) {
+            0 -> 0
+            entries.lastIndex -> scrollState.maxValue
+            else -> (frame.leftPx + scrollPadPx + frame.widthPx * 0.5f - viewportWidthPx * 0.5f).roundToInt().coerceIn(0, scrollState.maxValue)
+        }
+        if (abs(target - scrollState.value) > 1) scrollState.animateScrollTo(target, spring(dampingRatio = 0.82f, stiffness = 360f))
     }
 
     Box(
@@ -277,16 +306,17 @@ fun FilterChipRow(
             modifier = Modifier
                 .fillMaxHeight()
                 .horizontalScroll(scrollState)
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = scrollPadDp)
         ) {
             // Sliding selection pill (height 36dp, vertically centered inside 44dp capsule)
             if (hasPillBounds && pillWidthPx > 1f) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .offset { IntOffset(pillLeftPx.roundToInt().coerceAtLeast(0), 0) }
+                        .offset { IntOffset(pillLeftPx.roundToInt(), 0) }
                         .width(with(density) { pillWidthPx.toDp() })
                         .height(36.dp)
+                        .graphicsLayer { scaleX = 1f + flex.value * 0.09f; scaleY = 1f - flex.value * 0.07f }
                         .clip(RoundedCornerShape(18.dp))
                         .background(pillBg)
                         .border(0.5.dp, pillBorder, RoundedCornerShape(18.dp))
@@ -296,72 +326,42 @@ fun FilterChipRow(
             Row(
                 modifier = Modifier.fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(26.dp)
+                horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 entries.forEachIndexed { index, filter ->
-                    val selectionFraction = (1f - abs(continuousPos - index)).coerceIn(0f, 1f)
-                    val titleColor = lerp(inactiveTitleColor, activeTitleColor, selectionFraction)
-
-                    val badgeCount = if (counts.isNotEmpty()) {
-                        counts[filter] ?: 0
-                    } else {
-                        if (filter == ChatFilter.UNREAD) unreadCount else 0
-                    }
-                    val hasUnmuted = when {
-                        unmutedFilters != null -> filter in unmutedFilters
-                        else -> filter !in mutedFilters
-                    }
-                    // Exact ChatListFilterTabContainerNode.swift:316-320 rule
-                    val badgeSelFraction = if (hasUnmuted) 1f else selectionFraction
-                    val badgeBg = lerp(
-                        TgChatListColors.badgeMutedBg(isDark),
-                        TgChatListColors.badgeActiveBg(isDark),
-                        badgeSelFraction * badgeSelFraction
-                    )
-                    val badgeFg = lerp(
-                        TgChatListColors.badgeMutedFg(isDark),
-                        TgChatListColors.badgeActiveFg(isDark),
-                        badgeSelFraction * badgeSelFraction
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .onGloballyPositioned { coords ->
-                                tabFrames[index] = TabFrame(coords.positionInParent().x, coords.size.width.toFloat())
+                    val selF = (1f - abs(continuousPos - index)).coerceIn(0f, 1f); val selSq = selF * selF
+                    val useShort = index == 0 && useShortAll && shortAllLabel != null
+                    val label = if (useShort && shortAllLabel != null) shortAllLabel else filter.indonesianLabel()
+                    val badgeCount = if (counts.isNotEmpty()) (counts[filter] ?: 0) else if (filter == ChatFilter.UNREAD) unreadCount else 0
+                    val bF = if (if (unmutedFilters != null) filter in unmutedFilters else filter !in mutedFilters) 1f else selF; val bSq = bF * bF
+                    val badgeFg = lerp(TgChatListColors.badgeMutedFg(isDark), TgChatListColors.badgeActiveFg(isDark), bSq)
+                    val ix = remember { MutableInteractionSource() }; val pressed by ix.collectIsPressedAsState()
+                    val pScale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(0.72f, 500f), label = "tp")
+                    Box(
+                        modifier = Modifier.fillMaxHeight()
+                            .onGloballyPositioned { c ->
+                                val w = (c.size.width - halfGapPx * 2f).coerceAtLeast(0f)
+                                tabFrames[index] = TabFrame(c.positionInParent().x + halfGapPx, w)
+                                if (!useShort) longWidthCache[index] = w
                             }
-                            .iosBounceClickable(scaleDown = 0.94f, haptic = false) {
-                                onFilterSelected(filter)
-                            },
-                        verticalAlignment = Alignment.CenterVertically
+                            .combinedClickable(ix, null, onClick = { onFilterSelected(filter) }, onLongClick = if (onTabLongPress != null) { { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onTabLongPress(filter) } } else null)
+                            .padding(horizontal = halfGapDp).graphicsLayer { scaleX = pScale; scaleY = pScale },
+                        contentAlignment = Alignment.Center
                     ) {
-                        IosText(
-                            text = filter.indonesianLabel(),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = (-0.15).sp,
-                            color = titleColor,
-                            maxLines = 1
-                        )
-                        if (badgeCount > 0) {
-                            Spacer(Modifier.width(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 18.dp)
-                                    .height(18.dp)
-                                    .clip(CircleShape)
-                                    .background(badgeBg)
-                                    .padding(horizontal = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                IosText(
-                                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = badgeFg,
-                                    maxLines = 1,
-                                    tabular = true
-                                )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(contentAlignment = Alignment.Center) {
+                                IosText(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.15).sp, color = inactiveTitleColor, maxLines = 1)
+                                Box(Modifier.graphicsLayer { alpha = selSq }) { IosText(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.15).sp, color = activeTitleColor, maxLines = 1) }
+                            }
+                            AnimatedVisibility(badgeCount > 0, enter = fadeIn(tween(250)) + scaleIn(spring<Float>(0.72f, 380f), 0.1f), exit = fadeOut(tween(250)) + scaleOut(spring<Float>(0.72f, 380f), 0.1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Box(Modifier.defaultMinSize(minWidth = 18.dp).height(18.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.matchParentSize().background(TgChatListColors.badgeMutedBg(isDark)))
+                                        Box(Modifier.matchParentSize().graphicsLayer { alpha = bSq }.background(TgChatListColors.badgeActiveBg(isDark)))
+                                        BasicText(if (badgeCount > 99) "99+" else badgeCount.toString(), maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp), style = TextStyle(fontFamily = SFProFontFamily, fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum", color = badgeFg))
+                                    }
+                                }
                             }
                         }
                     }
@@ -463,7 +463,7 @@ fun ShimmerChatList(itemCount: Int = 8) {
                         .iosShimmer(baseColor = base, highlightColor = highlight)
                 )
             }
-            IosDivider(startIndent = 84.dp, color = TgChatListColors.separator(isDark))
+            Box(Modifier.fillMaxWidth().padding(start = 84.dp).height(with(LocalDensity.current) { 1f.toDp() }).background(TgChatListColors.separator(isDark)))
         }
     }
 }

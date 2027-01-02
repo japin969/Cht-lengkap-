@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -182,28 +183,50 @@ fun LiquidNavBar(
             )
 
             if (expandedAlpha > 0.02f) {
-                Row(
+                val itemCount = jayraNavItems.size
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 5.dp, vertical = 4.dp)
-                        .graphicsLayer { alpha = expandedAlpha },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        .graphicsLayer { alpha = expandedAlpha }
                 ) {
-                    jayraNavItems.forEachIndexed { i, item ->
-                        val selected = i == selectedIndex
-                        val interaction = remember { MutableInteractionSource() }
-                        val pillBg by animateColorAsState(
-                            targetValue = if (selected) Color(0x4AFFFFFF) else Color.Transparent,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "nav_item_bg"
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(pillBg)
+                    val gap = 2.dp
+                    val itemWidth = (maxWidth - gap * (itemCount - 1)) / itemCount
+                    val indicatorOffset by animateDpAsState(
+                        targetValue = (itemWidth + gap) * selectedIndex,
+                        animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = 380f
+                        ),
+                        label = "nav_sliding_pill_offset"
+                    )
+                    // Sliding glass capsule
+                    Box(
+                        modifier = Modifier
+                            .offset(x = indicatorOffset)
+                            .width(itemWidth)
+                            .height(56.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0x4AFFFFFF))
+                            .border(
+                                width = 0.6.dp,
+                                color = Color.White.copy(alpha = 0.28f),
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(gap)
+                    ) {
+                        jayraNavItems.forEachIndexed { i, item ->
+                            val selected = i == selectedIndex
+                            val interaction = remember { MutableInteractionSource() }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(56.dp)
+                                    .clip(RoundedCornerShape(24.dp))
                                 .clickable(
                                     interactionSource = interaction,
                                     indication = null,
@@ -235,12 +258,13 @@ fun LiquidNavBar(
                             Text(
                                 text = item.label,
                                 color = Color.White,
-                                fontSize = 10.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 fontFamily = com.jayra.app.ui.theme.SFProFontFamily,
                                 lineHeight = 11.sp
                             )
                         }
+                    }
                     }
                 }
             }

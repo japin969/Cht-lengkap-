@@ -86,7 +86,6 @@ import com.jayra.app.ui.ios.IosColors
 import com.jayra.app.ui.ios.IosContextMenuItem
 import com.jayra.app.ui.ios.IosContextMenuOverlay
 import com.jayra.app.ui.ios.IosDialogTextField
-import com.jayra.app.ui.ios.IosDivider
 import com.jayra.app.ui.ios.IosIcon
 import com.jayra.app.ui.ios.IosMenuItem
 import com.jayra.app.ui.ios.IosPullDownMenu
@@ -177,6 +176,7 @@ fun ChatListScreen(
     var contextChat by remember { mutableStateOf<Chat?>(null) }
     var contextAnchor by remember { mutableStateOf<Rect?>(null) }
     var singleDeleteTarget by remember { mutableStateOf<Chat?>(null) }
+    var menuTab by remember { mutableStateOf<ChatFilter?>(null) }
 
     var recoveryInput by remember { mutableStateOf("") }
     var recoveryError by remember { mutableStateOf<String?>(null) }
@@ -238,6 +238,8 @@ fun ChatListScreen(
         if (searchActive) {
             activeListState.animateScrollToItem(0)
             runCatching { searchFocus.requestFocus() }
+        } else {
+            runCatching { focusManager.clearFocus(force = true); keyboardController?.hide() }
         }
     }
 
@@ -276,6 +278,11 @@ fun ChatListScreen(
         else -> "Chat"
     }
 
+    LaunchedEffect(pageListStates[0].firstVisibleItemIndex, pagerState.currentPage, isArchiveHidden, archivePulledReveal) {
+        if (archivePulledReveal && (pagerState.currentPage != 0 || pageListStates[0].firstVisibleItemIndex > 1)) {
+            archivePulledReveal = false
+        }
+    }
     val pullRevealConnection = remember(isArchiveHidden, archivedChats.size, pagerState.currentPage) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -290,7 +297,7 @@ fun ChatListScreen(
                     pullOverscrollPx += available.y
                     if (pullOverscrollPx >= pullThresholdPx && !archivePulledReveal) {
                         archivePulledReveal = true
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     }
                 }
                 return Offset.Zero
@@ -422,13 +429,16 @@ fun ChatListScreen(
                 }
 
                 // Hairline scroll-edge divider
-                IosDivider(
-                    color = TgChatListColors.separator(isDark),
-                    modifier = Modifier.graphicsLayer {
-                        val off = if (activeListState.firstVisibleItemIndex > 0) dividerFadePx
-                        else activeListState.firstVisibleItemScrollOffset.toFloat()
-                        alpha = (off / dividerFadePx).coerceIn(0f, 1f)
-                    }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(with(LocalDensity.current) { 1f.toDp() })
+                        .background(TgChatListColors.separator(isDark))
+                        .graphicsLayer {
+                            val off = if (activeListState.firstVisibleItemIndex > 0) dividerFadePx
+                            else activeListState.firstVisibleItemScrollOffset.toFloat()
+                            alpha = (off / dividerFadePx).coerceIn(0f, 1f)
+                        }
                 )
 
                 // Large Title + Search Bar + Floating Folder Capsule
@@ -470,6 +480,9 @@ fun ChatListScreen(
                         onSearchSubmit = {
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
+                            if (searchQuery.isBlank()) {
+                                searchActive = false
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -501,11 +514,13 @@ fun ChatListScreen(
                     selectedFilter = filters[pagerState.currentPage],
                     onFilterSelected = { target ->
                         val idx = filters.indexOf(target)
-                        if (idx >= 0) coroutineScope.launch { pagerState.animateScrollToPage(idx, animationSpec = tween(260)) }
+                        if (idx >= 0) coroutineScope.launch { pagerState.animateScrollToPage(idx, animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f)) }
                     },
                     counts = unreadByFilter,
                     unmutedFilters = filtersWithUnmuted,
                     pagerProgress = pagerProgress,
+                    shortAllLabel = "Semua",
+                    onTabLongPress = { menuTab = it },
                     modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
                 )
 
@@ -703,7 +718,7 @@ fun ChatListScreen(
 
             // ========== SMART SELECTION ACTION BAR (No-blur glass) ==========
             AnimatedVisibility(
-                visible = isSelectionMode && selectedChats.isNotEmpty(),
+                visible = isSelectionMode,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -727,7 +742,21 @@ fun ChatListScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ActionBarItem(IosSymbols.Archive, "Arsip") {
+                    val canArchiveSel = selectedChats.isNotEmpty() && selectedChatObjects.none { it.id == "777000" || it.id.contains("saved", ignoreCase = true) }
+                    if (selectedChats.isEmpty()) {
+                        val hasUnreadTab = currentPageChats.any { it.unreadCount > 0 || (!it.isRead && !it.lastMessageIsOutgoing) }
+                        IosText(
+                            text = "Baca Semua", fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                            color = if (hasUnreadTab) accent else TgChatListColors.metaText(isDark),
+                            modifier = Modifier.then(if (hasUnreadTab) Modifier.iosBounceClickable(scaleDown = 0.94f) {
+                                currentPageChats.filter { it.unreadCount > 0 || (!it.isRead && !it.lastMessageIsOutgoing) }.forEach { viewModel.onMarkAsRead(it.id) }
+                                isSelectionMode = false
+                            } else Modifier).padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                        IosText("Arsip", fontSize = 15.sp, color = TgChatListColors.metaText(isDark).copy(alpha = 0.45f), modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                        IosText("Hapus", fontSize = 15.sp, color = Color(0xFFEB5545).copy(alpha = 0.40f), modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                    } else {
+                    if (canArchiveSel) ActionBarItem(IosSymbols.Archive, "Arsip") {
                         val snapshot = selectedChats.toList()
                         snapshot.forEach { viewModel.archiveChat(it) }
                         selectedChats.clear()
@@ -768,6 +797,7 @@ fun ChatListScreen(
                     ActionBarItem(IosSymbols.Trash, "Hapus", isDestructive = true) {
                         showBulkDeleteConfirm = true
                     }
+                    }
                 }
             }
 
@@ -789,7 +819,7 @@ fun ChatListScreen(
                 add(IosContextMenuItem(if (isUnread) "Tandai Dibaca" else "Tandai Belum Dibaca", if (isUnread) IosSymbols.EnvelopeOpen else IosSymbols.Bubble) {
                     if (isUnread) viewModel.onMarkAsRead(menuChat.id) else viewModel.onMarkAsUnread(menuChat.id)
                 })
-                add(IosContextMenuItem(if (menuChat.isPinned) "Lepas Pin" else "Sematkan", if (menuChat.isPinned) IosSymbols.PinFill else IosSymbols.Pin) {
+                add(IosContextMenuItem(if (menuChat.isPinned) "Lepaskan Sematan" else "Sematkan", if (menuChat.isPinned) IosSymbols.PinFill else IosSymbols.Pin) {
                     viewModel.togglePin(menuChat.id)
                 })
                 add(IosContextMenuItem(if (menuChat.isMuted) "Bunyikan" else "Bisukan", if (menuChat.isMuted) IosSymbols.Bell else IosSymbols.BellSlash) {
@@ -800,6 +830,11 @@ fun ChatListScreen(
                 })
                 add(IosContextMenuItem("Info Kontak", IosSymbols.InfoCircle) {
                     onContactInfoClick(menuChat.id)
+                })
+                add(IosContextMenuItem("Pilih Chat", IosSymbols.Checklist) {
+                    isSelectionMode = true
+                    selectedChats.clear()
+                    selectedChats.add(menuChat.id)
                 })
                 add(IosContextMenuItem("Arsipkan", IosSymbols.Archive) {
                     viewModel.archiveChat(menuChat.id)
@@ -828,6 +863,29 @@ fun ChatListScreen(
             }
         )
 
+        val tabMenu = menuTab
+        IosContextMenuOverlay(
+            visible = tabMenu != null,
+            anchorBoundsInRoot = null,
+            onDismiss = { menuTab = null },
+            preview = null,
+            items = if (tabMenu == null) emptyList() else buildList {
+                val tc = filterChatsForTab(allActiveChats, tabMenu, "")
+                val uc = tc.filter { it.unreadCount > 0 || (!it.isRead && !it.lastMessageIsOutgoing) }
+                val allMuted = tc.isNotEmpty() && tc.all { it.isMuted }
+                if (uc.isNotEmpty()) add(IosContextMenuItem("Tandai Semua Dibaca", IosSymbols.EnvelopeOpen) { uc.forEach { viewModel.onMarkAsRead(it.id) } })
+                if (tc.isNotEmpty()) {
+                    add(IosContextMenuItem(if (allMuted) "Bunyikan Semua" else "Bisukan Semua", if (allMuted) IosSymbols.Bell else IosSymbols.BellSlash) {
+                        tc.filter { it.isMuted == allMuted }.forEach { viewModel.toggleMute(it.id) }
+                    })
+                    add(IosContextMenuItem("Pilih Chat", IosSymbols.Checklist) {
+                        val idx = filters.indexOf(tabMenu)
+                        if (idx >= 0) coroutineScope.launch { pagerState.scrollToPage(idx) }
+                        isSelectionMode = true; selectedChats.clear()
+                    })
+                }
+            }
+        )
         // Single delete confirmation
         val delOne = singleDeleteTarget
         IosAlertDialog(
