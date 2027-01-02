@@ -36,3 +36,7 @@ backup_before_*/
 backup_liquid_glass_v2/
 backup_qa_auth_fix/
 *.bak_*
+telegram-ios-mapping.md
+qa-evidence/
+refs/
+/tmp/
