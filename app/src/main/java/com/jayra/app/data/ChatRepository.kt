@@ -847,8 +847,18 @@ class ChatRepository(
                 _syncError.value = null
                 scope.launch(Dispatchers.IO) {
                     for (doc in snapshot.documents) {
-                        knownExistingChats.add(doc.id)
                         val data = doc.data ?: continue
+                        val rawCloudTs = (data["lastMessageTime"] as? Number)?.toLong()
+                            ?: (data["timestampMillis"] as? Number)?.toLong()
+                            ?: 0L
+                        val deletedAt = getDeletedChatTimestamp(uid, doc.id)
+                        if (deletedAt != null && rawCloudTs <= deletedAt) {
+                            knownExistingChats.remove(doc.id)
+                            continue
+                        } else if (deletedAt != null && rawCloudTs > deletedAt) {
+                            clearDeletedChatTimestamp(uid, doc.id)
+                        }
+                        knownExistingChats.add(doc.id)
                         val isGroup = data["isGroup"] as? Boolean ?: false
                         val participants = (data["participants"] as? List<*>)
                             ?.filterIsInstance<String>() ?: emptyList()
@@ -989,8 +999,42 @@ class ChatRepository(
                             participants = Converters().listStringToDb(participants) ?: "",
                             timestampMillis = resolvedTime
                         )
-                        chatDao.insertChat(entity)
-                        chatSnapshotCache[doc.id] = toChat(entity)
+                        val latestDeletedAt = getDeletedChatTimestamp(uid, doc.id)
+                        if (latestDeletedAt != null && rawCloudTs <= latestDeletedAt) {
+                            knownExistingChats.remove(doc.id)
+                            continue
+                        }
+                        val latestExisting = chatDao.getChatOnce(doc.id)
+                        val latestLocalTs = maxOf(
+                            latestExisting?.lastMessageTime ?: 0L,
+                            latestExisting?.timestampMillis ?: 0L
+                        )
+                        val hasNewerCloudMsg = latestExisting != null && rawCloudTs > latestLocalTs
+                        val cloudUnread = ((data["unreadCounts"] as? Map<*, *>)?.get(uid) as? Number)
+                            ?.toInt()
+                            ?.coerceAtLeast(0)
+                        val cloudIsIncoming = (data["lastSenderId"] as? String)
+                            ?.let { it.isNotBlank() && it != uid }
+                            ?: isIncoming
+                        val finalEntity = if (latestExisting != null) {
+                            val effectiveMuted = latestExisting.isMuted || isChatMuted(doc.id)
+                            val nextTime = if (hasNewerCloudMsg) maxOf(entity.timestampMillis, rawCloudTs) else entity.timestampMillis
+                            entity.copy(
+                                lastMessageTime = nextTime,
+                                timestampMillis = nextTime,
+                                lastMessageIsOutgoing = if (hasNewerCloudMsg) !cloudIsIncoming else entity.lastMessageIsOutgoing,
+                                isPinned = latestExisting.isPinned,
+                                isMuted = effectiveMuted,
+                                isArchived = if (hasNewerCloudMsg && cloudIsIncoming && !effectiveMuted) false else latestExisting.isArchived,
+                                isFavorite = latestExisting.isFavorite,
+                                unreadCount = if (hasNewerCloudMsg && cloudUnread != null) cloudUnread else latestExisting.unreadCount,
+                                isRead = if (hasNewerCloudMsg) !cloudIsIncoming else latestExisting.isRead,
+                                hasDraft = latestExisting.hasDraft,
+                                draftText = latestExisting.draftText
+                            )
+                        } else entity
+                        chatDao.insertChat(finalEntity)
+                        chatSnapshotCache[doc.id] = toChat(finalEntity)
                         syncDeltaAndReceiptIfNeeded(db, doc.id, ts, latestRoomMsg)
                     }
                 }
@@ -2871,59 +2915,114 @@ class ChatRepository(
 
     fun clearDummyChats() {}
 
-    suspend fun toggleFavorite(chatId: String) {
-        val current = runCatching { chatDao.getChat(chatId).first() }.getOrNull()
-        val next = !(current?.isFavorite ?: false)
-        withContext(Dispatchers.IO) {
-            runCatching { chatDao.setChatFavorite(chatId, next) }
+    private fun deletedChatPrefs(uid: String) =
+        JayraApp.appContextOrNull()?.getSharedPreferences(
+            "jayra_deleted_chats_${uid.ifBlank { "default" }}",
+            android.content.Context.MODE_PRIVATE
+        )
+
+    private fun getDeletedChatTimestamp(uid: String, chatId: String): Long? {
+        val prefs = deletedChatPrefs(uid) ?: return null
+        return if (prefs.contains(chatId)) prefs.getLong(chatId, 0L) else null
+    }
+
+    private fun saveDeletedChatTimestamp(uid: String, chatId: String, timestamp: Long) {
+        deletedChatPrefs(uid)?.edit()?.putLong(chatId, timestamp)?.apply()
+    }
+
+    private fun clearDeletedChatTimestamp(uid: String, chatId: String) {
+        deletedChatPrefs(uid)?.edit()?.remove(chatId)?.apply()
+    }
+
+    private suspend fun resolveChatIdForMutation(chatId: String): String {
+        val canonical = runCatching { resolveCanonicalChatId(chatId) }.getOrDefault(chatId)
+        return when {
+            chatDao.getChatOnce(chatId) != null -> chatId
+            chatDao.getChatOnce(canonical) != null -> canonical
+            else -> canonical
         }
+    }
+
+    suspend fun toggleFavorite(chatId: String) = withContext(Dispatchers.IO) {
+        val targetId = resolveChatIdForMutation(chatId)
+        val existing = chatDao.getChatOnce(targetId) ?: return@withContext
+        val next = !existing.isFavorite
+        chatDao.setChatFavorite(targetId, next)
+        chatSnapshotCache[targetId] = toChat(existing.copy(isFavorite = next))
         // `isFavorite` is local-only (not in the Firestore chat update schema),
         // so it stays a per-device preference without risking PERMISSION_DENIED.
     }
 
-    suspend fun archiveChat(chatId: String) {
-        val current = runCatching { chatDao.getChat(chatId).first() }.getOrNull()
-        val next = !(current?.isArchived ?: false)
-        withContext(Dispatchers.IO) {
-            runCatching { chatDao.setChatArchived(chatId, next) }
-        }
+    suspend fun archiveChat(chatId: String) = withContext(Dispatchers.IO) {
+        val targetId = resolveChatIdForMutation(chatId)
+        val existing = chatDao.getChatOnce(targetId) ?: return@withContext
+        chatDao.setChatArchived(targetId, true)
+        chatSnapshotCache[targetId] = toChat(existing.copy(isArchived = true))
         runCatching {
-            withContext(Dispatchers.IO) {
-                firestore?.collection("chats")?.document(chatId)?.update(mapOf("isArchived" to next))
-            }
+            firestore?.collection("chats")?.document(targetId)?.update(mapOf("isArchived" to true))
         }.onFailure { Log.w("ChatRepo", "archive sync gagal: ${it.message}") }
     }
 
-    suspend fun unarchiveChat(chatId: String) {
-        withContext(Dispatchers.IO) {
-            runCatching { chatDao.setChatArchived(chatId, false) }
-        }
+    suspend fun unarchiveChat(chatId: String) = withContext(Dispatchers.IO) {
+        val targetId = resolveChatIdForMutation(chatId)
+        val existing = chatDao.getChatOnce(targetId) ?: return@withContext
+        chatDao.setChatArchived(targetId, false)
+        chatSnapshotCache[targetId] = toChat(existing.copy(isArchived = false))
         runCatching {
-            withContext(Dispatchers.IO) {
-                firestore?.collection("chats")?.document(chatId)?.update(mapOf("isArchived" to false))
-            }
+            firestore?.collection("chats")?.document(targetId)?.update(mapOf("isArchived" to false))
         }.onFailure { Log.w("ChatRepo", "unarchive sync gagal: ${it.message}") }
     }
 
-    suspend fun deleteChat(chatId: String) {
-        scope.launch { try { chatDao.deleteChat(chatId) } catch (e: Exception) { Log.e("FirebaseError", e.message ?: e.toString(), e) } }
+    suspend fun deleteChat(chatId: String) = withContext(Dispatchers.IO) {
+        val targetId = resolveChatIdForMutation(chatId)
+        val canonical = runCatching { resolveCanonicalChatId(chatId) }.getOrDefault(chatId)
+        val existing = chatDao.getChatOnce(targetId)
+        val tombstoneTs = maxOf(
+            System.currentTimeMillis(),
+            existing?.lastMessageTime ?: 0L,
+            existing?.timestampMillis ?: 0L
+        )
+        val uid = currentUserId
+        listOf(chatId, targetId, canonical).distinct().forEach { id ->
+            saveDeletedChatTimestamp(uid, id, tombstoneTs)
+            knownExistingChats.remove(id)
+            chatSnapshotCache.remove(id)
+        }
+        runCatching { messageDao.deleteMessagesForChat(targetId) }
+        if (chatId != targetId) runCatching { messageDao.deleteMessagesForChat(chatId) }
+        chatDao.deleteChat(targetId)
+        if (chatId != targetId) chatDao.deleteChat(chatId)
     }
 
-    suspend fun togglePin(chatId: String) {
-        val current = runCatching { chatDao.getChat(chatId).first() }.getOrNull()
-        val next = !(current?.isPinned ?: false)
-        withContext(Dispatchers.IO) {
-            runCatching { chatDao.setChatPinned(chatId, next) }
-        }
+    suspend fun togglePin(chatId: String) = withContext(Dispatchers.IO) {
+        val targetId = resolveChatIdForMutation(chatId)
+        val existing = chatDao.getChatOnce(targetId) ?: return@withContext
+        val next = !existing.isPinned
+        chatDao.setChatPinned(targetId, next)
+        chatSnapshotCache[targetId] = toChat(existing.copy(isPinned = next))
         runCatching {
-            withContext(Dispatchers.IO) {
-                firestore?.collection("chats")?.document(chatId)?.update(mapOf("isPinned" to next))
-            }
+            firestore?.collection("chats")?.document(targetId)?.update(mapOf("isPinned" to next))
         }.onFailure { Log.w("ChatRepo", "pin sync gagal: ${it.message}") }
     }
 
-    suspend fun toggleMute(chatId: String) {
-        setChatMuted(chatId, !isChatMuted(chatId))
+    suspend fun toggleMute(chatId: String) = withContext(Dispatchers.IO) {
+        val targetId = resolveChatIdForMutation(chatId)
+        val existing = chatDao.getChatOnce(targetId)
+        val currentMuted = (existing?.isMuted == true) || isChatMuted(targetId) || isChatMuted(chatId)
+        val next = !currentMuted
+        setChatMuted(targetId, next)
+        runCatching { chatDao.setChatMuted(targetId, next) }
+        if (existing != null) {
+            chatSnapshotCache[targetId] = toChat(existing.copy(isMuted = next))
+        }
+    }
+
+    suspend fun markAsUnread(chatId: String) = withContext(Dispatchers.IO) {
+        val targetId = resolveChatIdForMutation(chatId)
+        val existing = chatDao.getChatOnce(targetId) ?: return@withContext
+        chatDao.markAsUnread(targetId)
+        val nextCount = if (existing.unreadCount > 0) existing.unreadCount else 1
+        chatSnapshotCache[targetId] = toChat(existing.copy(unreadCount = nextCount, isRead = false))
     }
 
     /**

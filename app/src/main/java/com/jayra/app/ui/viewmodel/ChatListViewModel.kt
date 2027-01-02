@@ -8,7 +8,10 @@ import com.jayra.app.model.Chat
 import com.jayra.app.model.ChatFilter
 import com.jayra.app.model.ChatListUiState
 import com.jayra.app.model.MessageStatus
+import com.jayra.app.security.AccountSessionManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +26,7 @@ class ChatListViewModel(
     private val repository: ChatRepository = AppModule.chatRepository
 ) : ViewModel() {
 
+    private var loadJob: Job? = null
     private val receiptSyncKeys = mutableSetOf<String>()
     private val _rawChats = MutableStateFlow<List<Chat>>(emptyList())
     private val _isLoading = MutableStateFlow(true)
@@ -38,6 +42,9 @@ class ChatListViewModel(
     val searchQuery = MutableStateFlow("")
     val selectedFilter = MutableStateFlow(ChatFilter.ALL)
 
+    private fun Chat.isUnreadForList(): Boolean =
+        unreadCount > 0 || (!isRead && !lastMessageIsOutgoing)
+
     val uiState: StateFlow<ChatListUiState> = combine(
         _rawChats,
         searchQuery,
@@ -46,27 +53,27 @@ class ChatListViewModel(
         _errorMessage
     ) { chats, query, filter, loading, error ->
         when {
-            // Keep the cached list visible during reloads/sync errors: the
-            // raw error is shown as a banner instead of blanking the list.
             loading && chats.isEmpty() -> ChatListUiState.Loading
             error != null && chats.isEmpty() -> ChatListUiState.Error(error)
             chats.isEmpty() -> ChatListUiState.Empty
             else -> {
-                val nonArchived = chats.filter { !it.isArchived }
+                val nonArchived = chats.filterNot { it.isArchived }
                 val filteredByTab = when (filter) {
                     ChatFilter.ALL -> nonArchived
-                    ChatFilter.UNREAD -> nonArchived.filter { it.unreadCount > 0 || !it.isRead }
-                    ChatFilter.FAVORITES -> nonArchived.filter { it.isFavorite || it.isPinned }
+                    ChatFilter.UNREAD -> nonArchived.filter { it.isUnreadForList() }
+                    ChatFilter.FAVORITES -> nonArchived.filter { it.isFavorite }
                     ChatFilter.GROUPS -> nonArchived.filter { it.isGroup }
                     ChatFilter.CHANNELS -> nonArchived.filter { it.isChannel }
                     ChatFilter.DRAFTS -> nonArchived.filter { it.hasDraft }
                 }
-                val filtered = if (query.isBlank()) {
+                val trimmed = query.trim()
+                val filtered = if (trimmed.isEmpty()) {
                     filteredByTab
                 } else {
                     filteredByTab.filter {
-                        it.name.contains(query, ignoreCase = true) ||
-                                it.lastMessage.contains(query, ignoreCase = true)
+                        it.name.contains(trimmed, ignoreCase = true) ||
+                            it.lastMessage.contains(trimmed, ignoreCase = true) ||
+                            (it.hasDraft && it.draftText.contains(trimmed, ignoreCase = true))
                     }
                 }
                 if (filtered.isEmpty()) {
@@ -83,17 +90,71 @@ class ChatListViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatListUiState.Loading)
 
-    /**
-     * Derived index of first unread chat in current uiState.chats list.
-     * - Returns -1 if no unread or state not Success.
-     * - Reactive to filter + sort changes (derived from uiState, not _rawChats).
-     * - Contract for Designer: consume via collectAsStateWithLifecycle(),
-     *   insert "Pesan belum dibaca" divider at this index in LazyColumn itemsIndexed.
-     */
+    /** Global unread count across all non-archived chats (independent of active tab/search). */
+    val totalUnreadCount: StateFlow<Int> = _rawChats
+        .map { chats -> chats.count { !it.isArchived && it.isUnreadForList() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    /** Sorted non-archived chats for live HorizontalPager folder tabs. */
+    val allActiveChats: StateFlow<List<Chat>> = _rawChats
+        .map { chats ->
+            chats.filterNot { it.isArchived }
+                .sortedWith(
+                    compareByDescending<Chat> { it.isPinned }
+                        .thenByDescending { it.timestampMillis }
+                )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Badge counts per folder tab (draft tab shows draft count). */
+    val unreadByFilter: StateFlow<Map<ChatFilter, Int>> = _rawChats
+        .map { chats ->
+            val active = chats.filterNot { it.isArchived }
+            mapOf(
+                ChatFilter.ALL to active.count { it.isUnreadForList() },
+                ChatFilter.UNREAD to active.count { it.isUnreadForList() },
+                ChatFilter.FAVORITES to active.count { it.isFavorite && it.isUnreadForList() },
+                ChatFilter.GROUPS to active.count { it.isGroup && it.isUnreadForList() },
+                ChatFilter.CHANNELS to active.count { it.isChannel && it.isUnreadForList() },
+                ChatFilter.DRAFTS to active.count { it.hasDraft }
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /** Folders containing at least one unmuted unread chat (ChatListFilterTabContainerNode.swift:316). */
+    val filtersWithUnmutedUnread: StateFlow<Set<ChatFilter>> = _rawChats
+        .map { chats ->
+            val active = chats.filterNot { it.isArchived }
+            buildSet {
+                if (active.any { it.isUnreadForList() && !it.isMuted }) add(ChatFilter.ALL)
+                if (active.any { it.isUnreadForList() && !it.isMuted }) add(ChatFilter.UNREAD)
+                if (active.any { it.isFavorite && it.isUnreadForList() && !it.isMuted }) add(ChatFilter.FAVORITES)
+                if (active.any { it.isGroup && it.isUnreadForList() && !it.isMuted }) add(ChatFilter.GROUPS)
+                if (active.any { it.isChannel && it.isUnreadForList() && !it.isMuted }) add(ChatFilter.CHANNELS)
+                if (active.any { it.hasDraft }) add(ChatFilter.DRAFTS)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val archivedChats: StateFlow<List<Chat>> = _rawChats
+        .map { chats ->
+            chats.filter { it.isArchived }
+                .sortedWith(
+                    compareByDescending<Chat> { it.isPinned }
+                        .thenByDescending { it.timestampMillis }
+                )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val archivedUnreadCount: StateFlow<Int> = _rawChats
+        .map { chats -> chats.count { it.isArchived && it.isUnreadForList() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    /** Derived index of first unread chat in current uiState.chats list (-1 if none). */
     val firstUnreadIndex: StateFlow<Int> = uiState
         .map { state ->
             when (state) {
-                is ChatListUiState.Success -> state.chats.indexOfFirst { it.unreadCount > 0 }
+                is ChatListUiState.Success -> state.chats.indexOfFirst { it.isUnreadForList() }
                 else -> -1
             }
         }
@@ -110,24 +171,22 @@ class ChatListViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun loadChats() {
+        loadJob?.cancel()
         receiptSyncKeys.clear()
         _isLoading.value = true
         _errorMessage.value = null
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             try {
-                // Re-subscribe whenever the active account changes: the previous
-                // account's Room Flow must stop emitting immediately, otherwise
-                // the list keeps showing the prior account's chats after a switch.
-                com.jayra.app.security.AccountSessionManager.activeUserId
-                    .flatMapLatest { repository.getChats() }
+                AccountSessionManager.activeUserId
+                    .flatMapLatest {
+                        receiptSyncKeys.clear()
+                        repository.getChats()
+                    }
                     .collect { list ->
                         _rawChats.value = list
                         _isLoading.value = false
                         _errorMessage.value = null
-                        // Catch up read/delivery receipts for outgoing previews
-                        // so ticks turn blue from the list without opening the
-                        // room (the realtime receipts listener only runs while
-                        // a ChatRoom is collecting). Once per chat+message+status.
+                        if (receiptSyncKeys.size > 400) receiptSyncKeys.clear()
                         list.filter {
                             it.lastMessageIsOutgoing &&
                                 (it.lastMessageStatus == MessageStatus.SENT ||
@@ -136,14 +195,33 @@ class ChatListViewModel(
                             val key = "${chat.id}:${chat.timestampMillis}:${chat.lastMessageStatus}"
                             if (receiptSyncKeys.add(key)) {
                                 viewModelScope.launch {
-                                    try { repository.syncReceipts(chat.id) } catch (_: Exception) {}
+                                    try {
+                                        repository.syncReceipts(chat.id)
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (_: Exception) {
+                                    }
                                 }
                             }
                         }
                     }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "Failed to load chats"
+                _errorMessage.value = e.message?.takeIf { it.isNotBlank() } ?: "Gagal memuat chat"
                 _isLoading.value = false
+            }
+        }
+    }
+
+    private fun runAction(fallbackError: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _errorMessage.value = e.message?.takeIf { it.isNotBlank() } ?: fallbackError
             }
         }
     }
@@ -156,89 +234,43 @@ class ChatListViewModel(
         selectedFilter.value = filter
     }
 
-    val archivedChats: StateFlow<List<Chat>> = _rawChats
-        .map { chats -> chats.filter { it.isArchived } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    fun onRetry() = loadChats()
 
-    fun onUnarchiveChat(chatId: String) {
-        viewModelScope.launch {
-            try {
-                repository.unarchiveChat(chatId)
-            } catch (e: Exception) {
-                _errorMessage.value = e.message
-            }
-        }
+    fun onUnarchiveChat(chatId: String) = runAction("Gagal membatalkan arsip") {
+        repository.unarchiveChat(chatId)
     }
 
-    fun onSwipeArchive(chatId: String) {
-        viewModelScope.launch {
-            try {
-                repository.archiveChat(chatId)
-            } catch (e: Exception) {
-                _errorMessage.value = e.message
-            }
-        }
+    fun archiveChat(chatId: String) = runAction("Gagal mengarsipkan chat") {
+        repository.archiveChat(chatId)
     }
 
-    fun onSwipeDelete(chatId: String) {
-        viewModelScope.launch {
-            try {
-                repository.deleteChat(chatId)
-            } catch (e: Exception) {
-                _errorMessage.value = e.message
-            }
-        }
+    fun deleteChat(chatId: String) = runAction("Gagal menghapus chat") {
+        repository.deleteChat(chatId)
     }
 
-    fun onPinToggle(chatId: String) {
-        viewModelScope.launch {
-            try { repository.togglePin(chatId) } catch (_: Exception) {}
-        }
+    fun togglePin(chatId: String) = runAction("Gagal mengubah status pin") {
+        repository.togglePin(chatId)
     }
 
-    fun onMuteToggle(chatId: String) {
-        viewModelScope.launch {
-            try { repository.toggleMute(chatId) } catch (_: Exception) {}
-        }
+    fun toggleMute(chatId: String) = runAction("Gagal mengubah notifikasi chat") {
+        repository.toggleMute(chatId)
     }
 
-    fun onMarkAsRead(chatId: String) {
-        viewModelScope.launch {
-            try { repository.markAsRead(chatId) } catch (_: Exception) {}
-        }
+    fun toggleFavorite(chatId: String) = runAction("Gagal mengubah favorit") {
+        repository.toggleFavorite(chatId)
     }
 
-    fun onRetry() {
-        loadChats()
+    fun onMarkAsRead(chatId: String) = runAction("Gagal menandai dibaca") {
+        repository.markAsRead(chatId)
     }
 
-    fun deleteChat(chatId: String) {
-        viewModelScope.launch {
-            try { repository.deleteChat(chatId) } catch (_: Exception) {}
-        }
+    fun onMarkAsUnread(chatId: String) = runAction("Gagal menandai belum dibaca") {
+        repository.markAsUnread(chatId)
     }
 
-    fun archiveChat(chatId: String) {
-        viewModelScope.launch {
-            try { repository.archiveChat(chatId) } catch (_: Exception) {}
-        }
-    }
-
-    fun toggleFavorite(chatId: String) {
-        viewModelScope.launch {
-            try { repository.toggleFavorite(chatId) } catch (_: Exception) {}
-        }
-    }
-
-    fun togglePin(chatId: String) {
-        viewModelScope.launch {
-            try { repository.togglePin(chatId) } catch (_: Exception) {}
-        }
-    }
-
-    fun toggleMute(chatId: String) {
-        viewModelScope.launch {
-            try { repository.toggleMute(chatId) } catch (_: Exception) {}
-        }
-    }
+    // Backward-compatible aliases
+    fun onSwipeArchive(chatId: String) = archiveChat(chatId)
+    fun onSwipeDelete(chatId: String) = deleteChat(chatId)
+    fun onPinToggle(chatId: String) = togglePin(chatId)
+    fun onMuteToggle(chatId: String) = toggleMute(chatId)
 }

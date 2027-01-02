@@ -119,6 +119,24 @@ interface ChatDao {
     @Query("UPDATE chats SET otherUserName = :displayName WHERE chatId = :chatId AND isGroup = 0")
     suspend fun updateChatDisplayName(displayName: String, chatId: String)
 
+    @Query("SELECT * FROM chats WHERE chatId = :chatId LIMIT 1")
+    suspend fun getChatOnce(chatId: String): ChatEntity?
+
+    @Query("UPDATE chats SET isArchived = :archived WHERE chatId = :chatId")
+    suspend fun setArchived(chatId: String, archived: Boolean)
+
+    @Query("UPDATE chats SET isPinned = :pinned WHERE chatId = :chatId")
+    suspend fun setPinned(chatId: String, pinned: Boolean)
+
+    @Query("UPDATE chats SET isMuted = :muted WHERE chatId = :chatId")
+    suspend fun setMuted(chatId: String, muted: Boolean)
+
+    @Query("UPDATE chats SET isFavorite = :favorite WHERE chatId = :chatId")
+    suspend fun setFavorite(chatId: String, favorite: Boolean)
+
+    @Query("UPDATE chats SET unreadCount = CASE WHEN unreadCount > 0 THEN unreadCount ELSE 1 END, isRead = 0 WHERE chatId = :chatId")
+    suspend fun markAsUnread(chatId: String)
+
     @Query("DELETE FROM chats WHERE chatId = :chatId")
     suspend fun deleteChat(chatId: String)
 }

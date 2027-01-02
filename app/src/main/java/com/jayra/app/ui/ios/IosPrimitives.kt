@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathFillType
@@ -129,6 +130,19 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sign
 import kotlin.math.sin
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.runtime.mutableStateMapOf
 
 object IosColors {
     val isDark: Boolean
@@ -451,25 +465,26 @@ fun Modifier.iosRubberBandOverscroll(
         .graphicsLayer { translationY = translation.value }
 }
 
-private val avatarPalette = listOf(
-    IOSBlue,
-    IOSIndigo,
-    Color(0xFFAF52DE),
-    Color(0xFFFF2D55),
-    IOSOrange,
-    IOSGreen,
-    IOSTeal
+// Exact Telegram-iOS AvatarPlaceholderColors.swift pairs (stored [bottom, top], drawn top -> bottom)
+private val avatarGradients = listOf(
+    listOf(Color(0xFFFF885E), Color(0xFFFF516A)), // 0: Red/Coral
+    listOf(Color(0xFFFFCD6A), Color(0xFFFFA85C)), // 1: Orange
+    listOf(Color(0xFF82B1FF), Color(0xFF665FFF)), // 2: Violet
+    listOf(Color(0xFFA0DE7E), Color(0xFF54CB68)), // 3: Green
+    listOf(Color(0xFF00FCFD), Color(0xFF4ACCCD)), // 4: Cyan
+    listOf(Color(0xFF72D5FD), Color(0xFF2A9EF1)), // 5: Blue / Saved Messages
+    listOf(Color(0xFFE0A2F3), Color(0xFFD669ED))  // 6: Pink
 )
 
 @Composable
 fun IosMonogramAvatar(
     name: String,
-    size: Dp = 56.dp,
-    fontSize: TextUnit = 20.sp,
+    size: Dp = 60.dp,
+    fontSize: TextUnit = 26.sp,
     modifier: Modifier = Modifier
 ) {
-    val bgColor = remember(name) {
-        avatarPalette[abs(name.hashCode()) % avatarPalette.size]
+    val gradientStops = remember(name) {
+        avatarGradients[abs(name.hashCode()) % avatarGradients.size]
     }
     val initials = remember(name) {
         val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -483,7 +498,7 @@ fun IosMonogramAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(bgColor),
+            .background(Brush.verticalGradient(gradientStops)),
         contentAlignment = Alignment.Center
     ) {
         IosText(
@@ -491,6 +506,7 @@ fun IosMonogramAvatar(
             color = Color.White,
             fontSize = fontSize,
             fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.4).sp,
             maxLines = 1
         )
     }
@@ -2172,6 +2188,313 @@ fun IosBottomSheet(
                     content()
                 }
             }
+        }
+    }
+}
+
+
+data class IosContextMenuItem(
+    val label: String,
+    val icon: ImageVector,
+    val isDestructive: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/**
+ * Telegram-iOS Liquid Glass context menu (No-Blur adaptation).
+ * Constants matched to:
+ * - ContextControllerImpl.swift (no-blur dim alpha 0.40, spring enter)
+ * - ContextActionNode.swift (verticalInset 12dp, font 17sp, standardIconWidth 32dp)
+ * - ContextControllerActionsStackNode.swift (24dp icon, inset pill highlight, cornerRadius <= 24-30dp)
+ * - DefaultDarkPresentationTheme.swift (bg 0x252525, sep white@0.15, highlight white@0.15, destructive 0xEB5545)
+ */
+@Composable
+fun IosContextMenuOverlay(
+    visible: Boolean,
+    items: List<IosContextMenuItem>,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    anchorBoundsInRoot: Rect? = null,
+    preview: (@Composable () -> Unit)? = null
+) {
+    val isDark = IosColors.isDark
+    val view = androidx.compose.ui.platform.LocalView.current
+    val density = LocalDensity.current
+    val primaryItems = remember(items) { items.filterNot { it.isDestructive } }
+    val destructiveItems = remember(items) { items.filter { it.isDestructive } }
+
+    // No-blur translucency tuned for legibility without RenderEffect
+    val dimColor = if (isDark) Color.Black.copy(alpha = 0.60f) else Color(0xFF000A26).copy(alpha = 0.20f)
+    val menuBg = if (isDark) Color(0xE8252525) else Color(0xF2F9F9F9)
+    val menuBorder = if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.08f)
+    val sepColor = if (isDark) Color.White.copy(alpha = 0.15f) else Color(0xFF3C3C43).copy(alpha = 0.20f)
+    val previewBg = if (isDark) Color(0xFA1C1C1D) else Color(0xFAFFFFFF)
+
+    var overlayOriginY by remember { mutableFloatStateOf(0f) }
+    var containerHeightPx by remember { mutableIntStateOf(0) }
+    var previewHeightPx by remember { mutableIntStateOf(0) }
+    var menuHeightPx by remember { mutableIntStateOf(0) }
+
+    val gapPx = with(density) { 10.dp.roundToPx() }
+    val topSafePx = with(density) { 48.dp.roundToPx() }
+    val bottomSafePx = with(density) { 36.dp.roundToPx() }
+
+    val hasAnchor = anchorBoundsInRoot != null && containerHeightPx > 0
+    val openAbove = remember(anchorBoundsInRoot, overlayOriginY, containerHeightPx, previewHeightPx, menuHeightPx) {
+        if (!hasAnchor || anchorBoundsInRoot == null) false
+        else {
+            val anchorTop = anchorBoundsInRoot.top - overlayOriginY
+            val spaceBelow = containerHeightPx - (anchorTop + previewHeightPx) - bottomSafePx
+            val spaceAbove = anchorTop - topSafePx
+            spaceBelow < menuHeightPx + gapPx && spaceAbove > spaceBelow
+        }
+    }
+
+    val stackTopPx = remember(anchorBoundsInRoot, overlayOriginY, containerHeightPx, previewHeightPx, menuHeightPx, openAbove) {
+        if (!hasAnchor || anchorBoundsInRoot == null) 0
+        else {
+            val anchorTop = (anchorBoundsInRoot.top - overlayOriginY).roundToInt()
+            val totalHeight = (if (preview != null) previewHeightPx + gapPx else 0) + menuHeightPx
+            val rawTop = if (openAbove) anchorTop - menuHeightPx - gapPx else anchorTop
+            val maxTop = (containerHeightPx - bottomSafePx - totalHeight).coerceAtLeast(topSafePx)
+            rawTop.coerceIn(topSafePx, maxTop)
+        }
+    }
+
+    BackHandler(enabled = visible) { onDismiss() }
+
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { overlayOriginY = it.positionInRoot().y }
+            .onSizeChanged { containerHeightPx = it.height },
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(140))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(dimColor)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        ) {
+            val menuCard: @Composable () -> Unit = {
+                val orderedItems = remember(primaryItems, destructiveItems) { primaryItems + destructiveItems }
+                val rowBounds = remember(orderedItems) { mutableStateMapOf<Int, Rect>() }
+                var highlightedIdx by remember(visible, orderedItems) { mutableStateOf<Int?>(null) }
+
+                Column(
+                    modifier = Modifier
+                        .width(250.dp)
+                        .onSizeChanged { menuHeightPx = it.height }
+                        .animateEnterExit(
+                            enter = scaleIn(
+                                initialScale = 0.1f,
+                                transformOrigin = TransformOrigin(0.16f, if (openAbove) 1f else 0f),
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                            ) + fadeIn(tween(150)),
+                            exit = scaleOut(
+                                targetScale = 0.1f,
+                                transformOrigin = TransformOrigin(0.16f, if (openAbove) 1f else 0f),
+                                animationSpec = tween(130)
+                            ) + fadeOut(tween(110))
+                        )
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(menuBg)
+                        .border(0.5.dp, menuBorder, RoundedCornerShape(22.dp))
+                        .pointerInput(orderedItems) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                fun hitTest(posY: Float): Int? {
+                                    return rowBounds.entries.firstOrNull { (_, r) ->
+                                        posY >= r.top && posY <= r.bottom
+                                    }?.key
+                                }
+                                var active = hitTest(down.position.y)
+                                highlightedIdx = active
+                                if (active != null) {
+                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                }
+                                var cancelled = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val ch = event.changes.firstOrNull() ?: break
+                                    if (ch.isConsumed) {
+                                        cancelled = true
+                                        break
+                                    }
+                                    if (!ch.pressed) {
+                                        ch.consume()
+                                        break
+                                    }
+                                    ch.consume()
+                                    val next = hitTest(ch.position.y)
+                                    if (next != active) {
+                                        active = next
+                                        highlightedIdx = next
+                                        if (next != null) {
+                                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                        }
+                                    }
+                                }
+                                highlightedIdx = null
+                                if (!cancelled && active != null && active in orderedItems.indices) {
+                                    val chosen = orderedItems[active]
+                                    onDismiss()
+                                    chosen.onClick()
+                                }
+                            }
+                        }
+                        .padding(vertical = 6.dp)
+                ) {
+                    primaryItems.forEachIndexed { idx, item ->
+                        IosContextMenuRow(
+                            item = item,
+                            isHighlighted = highlightedIdx == idx,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                rowBounds[idx] = coords.boundsInParent()
+                            }
+                        )
+                        if (idx < primaryItems.lastIndex) {
+                            IosDivider(startIndent = 16.dp, endIndent = 16.dp, color = sepColor)
+                        }
+                    }
+                    if (primaryItems.isNotEmpty() && destructiveItems.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .height(6.dp)
+                                .background(if (isDark) Color.Black.copy(alpha = 0.20f) else Color(0xFF8A8A8A).copy(alpha = 0.20f))
+                        )
+                    }
+                    destructiveItems.forEachIndexed { idx, item ->
+                        val globalIdx = primaryItems.size + idx
+                        IosContextMenuRow(
+                            item = item,
+                            isHighlighted = highlightedIdx == globalIdx,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                rowBounds[globalIdx] = coords.boundsInParent()
+                            }
+                        )
+                        if (idx < destructiveItems.lastIndex) {
+                            IosDivider(startIndent = 16.dp, endIndent = 16.dp, color = sepColor)
+                        }
+                    }
+                }
+            }
+
+            val previewCard: @Composable () -> Unit = {
+                if (preview != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { previewHeightPx = it.height }
+                            .animateEnterExit(
+                                enter = scaleIn(
+                                    initialScale = 0.96f,
+                                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 430f)
+                                ) + fadeIn(tween(130)),
+                                exit = scaleOut(targetScale = 0.97f, animationSpec = tween(120)) + fadeOut(tween(100))
+                            )
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(previewBg)
+                            .border(0.5.dp, menuBorder, RoundedCornerShape(30.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss
+                            )
+                    ) {
+                        preview()
+                    }
+                }
+            }
+
+            val stackModifier = if (hasAnchor) {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .offset { IntOffset(0, stackTopPx) }
+            } else {
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+            }
+
+            Column(
+                modifier = stackModifier,
+                horizontalAlignment = Alignment.Start
+            ) {
+                if (openAbove) {
+                    menuCard()
+                    if (preview != null) {
+                        Spacer(Modifier.height(10.dp))
+                        previewCard()
+                    }
+                } else {
+                    if (preview != null) {
+                        previewCard()
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    menuCard()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosContextMenuRow(
+    item: IosContextMenuItem,
+    isHighlighted: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isDark = IosColors.isDark
+    val highlightColor = if (isDark) Color.White.copy(alpha = 0.15f) else Color(0xFF3C3C43).copy(alpha = 0.20f)
+    val bg by animateColorAsState(
+        targetValue = if (isHighlighted) highlightColor else Color.Transparent,
+        animationSpec = tween(65),
+        label = "ctx_row_press"
+    )
+    val contentColor = if (item.isDestructive) (if (isDark) Color(0xFFEB5545) else Color(0xFFFF3B30)) else if (isDark) Color.White else Color.Black
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(bg)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        IosText(
+            text = item.label,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Normal,
+            letterSpacing = (-0.3).sp,
+            color = contentColor,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(12.dp))
+        Box(
+            modifier = Modifier.size(32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            IosIcon(
+                imageVector = item.icon,
+                contentDescription = item.label,
+                tint = contentColor,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
